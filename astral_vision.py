@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Astral Vision - instalador de perfis para o Engine.ini do AION 2 Global (Steam).
 
-Mescla um perfil (pastas 1- a 5-) e as opções extras (.txt) no Engine.ini do jogo,
+Mescla um perfil (pastas 1- a 6-) e as opções extras (.txt) no Engine.ini do jogo,
 mantendo um backup original ao lado do arquivo. Usa apenas a biblioteca padrão.
 
 Uso:  AstralVision.exe [--ini CAMINHO\\Engine.ini] [--profiles PASTA]
@@ -62,13 +62,14 @@ FSR_CURRENT_KEYS = {
     "sharpness",
     "dedither",
 }
-LEVEL_RE = re.compile(r"^[1-5]-")
+LEVEL_RE = re.compile(r"^[1-6]-")
 LEVEL_INFO = {
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
     "3": "Mais sombras e AO melhor; Astral Shadows e nuvens opcionais",
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
+    "6": "Só remove profundidade de campo, granulação, aberração cromática e motion blur",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -91,6 +92,9 @@ OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation"),
     ("F", "FSR, DLSS, XESS.txt", "FSR / DLSS / XeSS otimizados"),
     ("S", "Reduce Stutters.txt", "Reduce Stutters"),
+    ("V", "VSync.txt", "VSync desligado"),
+    ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
+    ("X", "Experimental.txt", "Experimental: menos travadas, mais nitidez (usa mais memória)"),
 )
 
 
@@ -306,6 +310,11 @@ def subdirs(folder: Path) -> list[Path]:
 
 def pretty_profile(rel: str | None) -> str:
     return rel.replace("/", " / ") if rel else "nenhum"
+
+
+def in_level(profile: str | None, level: Path) -> bool:
+    """O perfil instalado é deste nível. Um perfil sem variantes é a própria pasta do nível."""
+    return bool(profile) and (profile == level.name or profile.startswith(level.name + "/"))
 
 
 # --------------------------------------------------------------------------- #
@@ -772,8 +781,8 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
     for level in level_dirs(mgr.root):
         number = level.name[0]
         name = level.name.split("-", 1)[1].strip()
-        items.append(MenuItem(number, f"{name:<10} {LEVEL_INFO[number]}", "Perfis (um por vez; Enter instala)",
-                              profile.startswith(level.name + "/")))
+        items.append(MenuItem(number, f"{name:<13} {LEVEL_INFO[number]}", "Perfis (um por vez; Enter instala)",
+                              in_level(profile, level)))
     for option in mgr.options:
         active = option.key in mgr.state["options"]
         items.append(MenuItem(option.key, f"[{'X' if active else ' '}] {option.label}",
@@ -833,11 +842,12 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
 # Os quatro primeiros tópicos são o Readme.txt do mod, traduzido.
 TIPS = {
     "Perfis": """\
-Very Low    Denoisers e SSR desativados
-Default     Sombras e reflexos estáveis
-Normal      Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais
-High        Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
-Very High   Lumen e Nanite ativados, com todas as otimizações de nitidez""",
+Very Low       Denoisers e SSR desativados
+Default        Sombras e reflexos estáveis
+Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais
+High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
+Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
+Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -942,8 +952,9 @@ def restore_menu(mgr: Manager) -> str:
 def level_action(mgr: Manager, level: Path) -> str:
     options = list(mgr.state["options"])
     profile = mgr.state["profile"] or ""
-    if profile.startswith(level.name + "/"):
-        choice = select(f"Já instalado: {pretty_profile(profile)}", ["Trocar variante", "Desinstalar este perfil"])
+    if in_level(profile, level):
+        again = "Reinstalar" if find_engine_ini(level) else "Trocar variante"
+        choice = select(f"Já instalado: {pretty_profile(profile)}", [again, "Desinstalar este perfil"])
         if choice is None:
             return ""
         if choice == 1:
@@ -1086,7 +1097,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (1- a 5-) encontrada.")
+        return fail("Nenhuma pasta de perfil (1- a 6-) encontrada.")
 
     manager = Manager(ini, root)
     message = manager.ensure_original() or ""

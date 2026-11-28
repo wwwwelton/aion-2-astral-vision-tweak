@@ -1,0 +1,55 @@
+"""Testes do instalador. Rodam só no Windows, onde o programa roda: python -m unittest"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+if sys.platform != "win32":
+    raise unittest.SkipTest("o instalador só roda no Windows")
+
+import astral_vision as av
+
+REPO = Path(__file__).resolve().parent
+
+
+def installed(profile, options=()):
+    """O Engine.ini que o programa gravaria sobre um original com só o [Core.System] do jogo."""
+    with tempfile.TemporaryDirectory() as folder:
+        manager = av.Manager(Path(folder) / "Engine.ini", REPO)
+        manager.original.write_text("[Core.System]\r\nPaths=keep\r\n", encoding="utf-8")
+        text = manager.build(profile, list(options))
+    return {
+        section.name: {av.line_key(line): line.split("=", 1)[1].strip() for line in section.lines if av.line_key(line)}
+        for section in av.parse_ini(text) if section.name
+    }
+
+
+class ClearVisualsProfile(unittest.TestCase):
+    def test_removes_the_effects_in_every_main_section_and_keeps_the_game_sections(self):
+        ini = installed("6- Clear Visuals")
+        for name in av.MAIN_SECTIONS:
+            self.assertEqual("0", ini[name]["r.filmgrain"], name)
+            self.assertEqual("0", ini[name]["r.depthoffieldquality"], name)
+        self.assertEqual("keep", ini["Core.System"]["paths"])
+
+    def test_a_profile_without_variants_counts_as_installed(self):
+        levels = {level.name[0]: level for level in av.level_dirs(REPO)}
+        self.assertTrue(av.in_level("6- Clear Visuals", levels["6"]))
+        self.assertTrue(av.in_level("3- Normal/Lumen ON/Astral Shadows/Astral Clouds/TAA", levels["3"]))
+        self.assertFalse(av.in_level("6- Clear Visuals", levels["3"]))
+        self.assertFalse(av.in_level(None, levels["6"]))
+
+
+class ExtraOptions(unittest.TestCase):
+    def test_vsync_distance_and_experimental_can_be_chosen_and_write_their_keys(self):
+        manager = av.Manager(Path(tempfile.gettempdir()) / "Engine.ini", REPO)
+        self.assertEqual([], manager.problems)
+        self.assertLessEqual({"V", "T", "X"}, {option.key for option in manager.options})
+        system = installed("6- Clear Visuals", ["V", "T", "X"])["SystemSettings"]
+        self.assertEqual("0", system["r.vsync"])
+        self.assertEqual("0.4", system["r.viewdistancescale"])
+        self.assertEqual("1", system["r.createshadersonload"])
+
+
+if __name__ == "__main__":
+    unittest.main()

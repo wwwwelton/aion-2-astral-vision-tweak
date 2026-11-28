@@ -53,14 +53,12 @@ if ($Stage -ne "Sign") {
         Remove-Item $Data -Recurse -Force
     }
     $null = New-Item -ItemType Directory $Data
-    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[1-5]-') {
+    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[1-6]-') {
         Copy-Item -LiteralPath $Level.FullName -Destination $Data -Recurse
     }
-    foreach ($File in "Additions.txt", "FSR Frame Generation.txt", "FSR, DLSS, XESS.txt", "Reduce Stutters.txt", "VSync.txt", "Distance View Low.txt") {
-        $FilePath = Join-Path $PSScriptRoot $File
-        if (Test-Path $FilePath) {
-            Copy-Item -LiteralPath $FilePath -Destination $Data
-        }
+    # Sem Test-Path: se um arquivo faltar, o build falha em vez de publicar um .exe sem a opção.
+    foreach ($File in "Additions.txt", "FSR Frame Generation.txt", "FSR, DLSS, XESS.txt", "Reduce Stutters.txt", "VSync.txt", "Distance View Low.txt", "Experimental.txt") {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $File) -Destination $Data
     }
     Get-ChildItem $Data -Recurse -Force -Filter desktop.ini | Remove-Item -Force
 

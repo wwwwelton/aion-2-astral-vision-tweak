@@ -1,0 +1,21 @@
+-Copy to engine.ini under all 4 main [brackets] to ensure they apply
+                                   1 [/Script/Engine.Engine]
+                                   2 [ConsoleVariables]
+                                   3 [/Script/Engine.RendererSettings]
+                                   4 [SystemSettings]
+
+Experimental: trades memory for fewer stutters and sharper textures. Marked, these lines override the in-game settings.
+Every key is in Epic's console variable reference, but nothing here is confirmed to be honored by AION 2 (Unreal Engine 5.3.2).
+Recommended with 8 GB of VRAM or more.
+
+Create shaders when assets load instead of on first use (Epic: can reduce hitching, but uses more memory):
+r.CreateShadersOnLoad=1
+
+Keep the precached D3D12 PSO blobs in memory (Epic: consumes more memory but reduces stalls):
+D3D12.PSOPrecache.KeepLowLevel=1
+
+Wait 120 seconds between garbage collection purges instead of 61.1 (fewer spikes, more memory held):
+gc.TimeBetweenPurgingPendingKillObjects=120
+
+Anisotropic filtering at 16x (sharper textures at an angle, small GPU cost):
+r.MaxAnisotropy=16
