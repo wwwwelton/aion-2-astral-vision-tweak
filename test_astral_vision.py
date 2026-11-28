@@ -12,10 +12,10 @@ import astral_vision as av
 REPO = Path(__file__).resolve().parent
 
 
-def installed(profile, options=()):
+def installed(profile, options=(), gpu=None):
     """O Engine.ini que o programa gravaria sobre um original com só o [Core.System] do jogo."""
     with tempfile.TemporaryDirectory() as folder:
-        manager = av.Manager(Path(folder) / "Engine.ini", REPO)
+        manager = av.Manager(Path(folder) / "Engine.ini", REPO, gpu)
         manager.original.write_text("[Core.System]\r\nPaths=keep\r\n", encoding="utf-8")
         text = manager.build(profile, list(options))
     return {
@@ -49,6 +49,22 @@ class ExtraOptions(unittest.TestCase):
         self.assertEqual("0", system["r.vsync"])
         self.assertEqual("0.4", system["r.viewdistancescale"])
         self.assertEqual("1", system["r.createshadersonload"])
+
+
+class GpuMemory(unittest.TestCase):
+    def test_pool_follows_the_vram_the_driver_reports(self):
+        # Placas reais informam um pouco menos que a etiqueta: a RTX 5070 de 12 GB informa 11943 MB.
+        pools = {24464: 6144, 11943: 4096, 8176: 3500, 5984: 2600, 4096: 1800, 128: 1400}
+        for memory_mb, pool in pools.items():
+            self.assertIn(f"r.Streaming.PoolSize={pool}", av.memory_lines(av.Gpu("GPU", memory_mb)), memory_mb)
+
+    def test_the_gpu_pool_replaces_the_fixed_pool_of_reduce_stutters_in_every_main_section(self):
+        fixed = installed("6- Clear Visuals", ["S"])
+        sized = installed("6- Clear Visuals", ["S"], av.Gpu("RTX 5070", 11943))
+        for name in av.MAIN_SECTIONS:
+            self.assertEqual("768", fixed[name]["r.streaming.poolsize"], name)  # sem GPU detectada, vale o do arquivo
+            self.assertEqual("4096", sized[name]["r.streaming.poolsize"], name)
+            self.assertEqual("512", sized[name]["r.streaming.maxtempmemoryallowed"], name)
 
 
 if __name__ == "__main__":

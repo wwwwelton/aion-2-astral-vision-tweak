@@ -296,6 +296,98 @@ def apply_option(sections: list[Section], option: Option) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Memória da GPU
+# --------------------------------------------------------------------------- #
+# VRAM mínima em GB -> (pool de texturas, memória temporária do streaming), em MB. Os pools são os limites por
+# VRAM que o gerador de engine.ini do NotMeter usa para o AION 2; a memória temporária é pool/8 em múltiplos de
+# 64, de 256 a 1024. Cada faixa começa 1 GB abaixo do valor da etiqueta, porque o DXGI informa menos que ela.
+VRAM_TIERS = (
+    (15, 6144, 768),
+    (11, 4096, 512),
+    (7, 3500, 448),
+    (5, 2600, 320),
+    (3, 1800, 256),
+    (0, 1400, 256),
+)
+DXGI_ADAPTER_FLAG_SOFTWARE = 2
+
+
+@dataclass
+class Gpu:
+    name: str
+    memory_mb: int
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8)]
+
+
+class LUID(ctypes.Structure):
+    _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+
+class DXGI_ADAPTER_DESC1(ctypes.Structure):
+    _fields_ = [
+        ("Description", ctypes.c_wchar * 128), ("VendorId", wintypes.UINT), ("DeviceId", wintypes.UINT),
+        ("SubSysId", wintypes.UINT), ("Revision", wintypes.UINT), ("DedicatedVideoMemory", ctypes.c_size_t),
+        ("DedicatedSystemMemory", ctypes.c_size_t), ("SharedSystemMemory", ctypes.c_size_t),
+        ("AdapterLuid", LUID), ("Flags", wintypes.UINT),
+    ]
+
+
+IID_IDXGIFACTORY1 = GUID(0x770AAE78, 0xF26F, 0x4DBA,
+                         (ctypes.c_ubyte * 8)(0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))
+
+
+def com_method(obj: ctypes.c_void_p, index: int, restype, *argtypes):
+    """Método de uma interface COM pelo índice na vtable, com o ponteiro da interface já preso."""
+    vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
+    return lambda *args: function(obj, *args)
+
+
+def detect_gpu() -> Gpu | None:
+    """A GPU com mais memória dedicada, lida pelo DXGI: o WMI limita o AdapterRAM a 4 GB. None se não der."""
+    try:
+        dxgi = ctypes.WinDLL("dxgi")
+        dxgi.CreateDXGIFactory1.argtypes = [ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)]
+        dxgi.CreateDXGIFactory1.restype = ctypes.c_long
+        factory = ctypes.c_void_p()
+        if dxgi.CreateDXGIFactory1(ctypes.byref(IID_IDXGIFACTORY1), ctypes.byref(factory)) != 0:
+            return None
+        found: list[Gpu] = []
+        enum_adapters = com_method(factory, 12, ctypes.c_long, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))
+        index = 0
+        while True:
+            adapter = ctypes.c_void_p()
+            if enum_adapters(index, ctypes.byref(adapter)) != 0:  # DXGI_ERROR_NOT_FOUND: fim da lista
+                break
+            index += 1
+            desc = DXGI_ADAPTER_DESC1()
+            read = com_method(adapter, 10, ctypes.c_long, ctypes.POINTER(DXGI_ADAPTER_DESC1))(ctypes.byref(desc)) == 0
+            com_method(adapter, 2, ctypes.c_ulong)()  # Release
+            if read and not desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE:
+                found.append(Gpu(desc.Description, desc.DedicatedVideoMemory // 2**20))
+        com_method(factory, 2, ctypes.c_ulong)()  # Release
+        return max(found, key=lambda gpu: gpu.memory_mb, default=None)
+    except (OSError, AttributeError):
+        return None
+
+
+def vram_tier(gpu: Gpu) -> tuple[int, int]:
+    """(pool de texturas, memória temporária) em MB para a VRAM da GPU."""
+    return next((pool, temp) for floor, pool, temp in VRAM_TIERS if gpu.memory_mb >= floor * 1024)
+
+
+def memory_lines(gpu: Gpu) -> list[str]:
+    """Chaves de streaming de texturas para a VRAM da GPU. O limite à VRAM impede o pool de passar dela."""
+    pool, temp = vram_tier(gpu)
+    return [f"r.Streaming.PoolSize={pool}", f"r.Streaming.MaxTempMemoryAllowed={temp}",
+            "r.Streaming.LimitPoolSizeToVRAM=1"]
+
+
+# --------------------------------------------------------------------------- #
 # Perfis
 # --------------------------------------------------------------------------- #
 def find_engine_ini(folder: Path) -> Path | None:
@@ -408,9 +500,10 @@ def require_game_closed() -> None:
 
 
 class Manager:
-    def __init__(self, ini: Path, root: Path):
+    def __init__(self, ini: Path, root: Path, gpu: Gpu | None = None):
         self.ini = ini
         self.root = root
+        self.gpu = gpu
         self.dir = ini.parent
         self.original = self.dir / ORIGINAL_BAK
         self.state_path = self.dir / STATE_NAME
@@ -495,7 +588,7 @@ class Manager:
         return "Somente leitura MARCADO: o jogo não consegue regravar o Engine.ini."
 
     def build(self, profile: str | None, option_keys: list[str]) -> str:
-        """Sempre recalcula: original + upscaler escolhido no jogo + perfil + opções (ordem do menu)."""
+        """Sempre recalcula: original + upscaler escolhido no jogo + perfil + opções (ordem do menu) + GPU."""
         sections = parse_ini(read_text(self.original))
         if self.state["upscaler"]:
             overlay(find_section(sections, RENDERER_SECTION), self.state["upscaler"])
@@ -510,6 +603,9 @@ class Manager:
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
+        if self.gpu:  # por último: a VRAM da GPU vale mais que os pools fixos de um perfil ou opção
+            for name in MAIN_SECTIONS:
+                overlay(find_section(sections, name), memory_lines(self.gpu))
         return render_ini(sections)
 
     def apply(self, profile: str | None, option_keys: list[str]) -> str:
@@ -809,6 +905,12 @@ def game_status() -> str:
     return paint(f"ABERTO ({name}): alterações bloqueadas", BOLD, RED) if name else paint("fechado", GREEN)
 
 
+def gpu_status(gpu: Gpu | None) -> str:
+    if gpu is None:
+        return paint("não detectada: os pools de memória ficam como estão", YELLOW)
+    return f"{gpu.name} | {gpu.memory_mb / 1024:.0f} GB | pool de texturas {vram_tier(gpu)[0]} MB"
+
+
 def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) -> None:
     source = "embutidos no programa" if mgr.root == embedded_root() else str(mgr.root)
     lines = [
@@ -818,6 +920,7 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
         f"{paint('Instalado:', DIM)} "
         + paint(pretty_profile(mgr.state["profile"]), GREEN if mgr.state["profile"] else DIM),
         f"{paint('Jogo:', DIM)} {game_status()}",
+        f"{paint('GPU:', DIM)} {gpu_status(mgr.gpu)}",
     ]
     if mgr.changed_outside:
         lines.append(paint("Aviso: o Engine.ini mudou fora do programa (o jogo pode tê-lo regravado). "
@@ -837,6 +940,26 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
     for part in (message or paint("Setas + Enter, ou a tecla do item", DIM)).splitlines():
         lines.append(paint(part, RED) if message.startswith(("Erro", "Bloqueado")) else part)
     draw(lines)
+
+
+def vram_tip() -> str:
+    rows, above = [], None
+    for floor, pool, temp in VRAM_TIERS:
+        band = f"{floor} GB ou mais" if above is None else f"{floor} a {above} GB" if floor else f"menos de {above} GB"
+        rows.append(f"{band:<15} {pool:>6} MB {temp:>9} MB")
+        above = floor
+    return "\n".join([
+        "O programa lê a memória dedicada da GPU com mais VRAM (pelo DXGI) e, em todo perfil ou opção que",
+        "instala, grava o pool de texturas e a memória temporária do streaming. Esses valores vencem os pools",
+        "fixos de um perfil ou opção, como o do Reduce Stutters.",
+        "",
+        f"{'VRAM':<15} {'Pool':>9} {'Temporária':>12}",
+        *rows,
+        "",
+        "r.Streaming.LimitPoolSizeToVRAM=1 impede o pool de passar da VRAM disponível.",
+        "Os pools seguem os limites por VRAM do gerador de engine.ini do NotMeter para o AION 2. A NCSOFT não",
+        "confirma que o jogo respeite essas chaves: se faltar textura, desinstale tudo para voltar ao original.",
+    ])
 
 
 # Os quatro primeiros tópicos são o Readme.txt do mod, traduzido.
@@ -906,6 +1029,7 @@ FSR / DLSS / XeSS grava também os nomes atuais, r.FidelityFX.FSR.*.
 r.FidelityFX.FSR.QualityMode=0 fixa o FSR em Native AA, igual à intenção do mod.
 
 A instalação Steam não traz DLL do XeSS: as chaves de XeSS não devem ter efeito.""",
+    "Memória da GPU": vram_tip(),
     "Como este programa funciona": f"""\
 Um perfil por vez: instalar outro substitui o atual.
 O 1º uso cria {ORIGINAL_BAK} ao lado do Engine.ini.
@@ -1099,7 +1223,7 @@ def main() -> int:
     if root is None:
         return fail("Nenhuma pasta de perfil (1- a 6-) encontrada.")
 
-    manager = Manager(ini, root)
+    manager = Manager(ini, root, detect_gpu())
     message = manager.ensure_original() or ""
 
     sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")

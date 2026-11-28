@@ -71,6 +71,21 @@ São opções separadas: só entram no `Engine.ini` se você as marcar, e valem 
 | `gc.TimeBetweenPurgingPendingKillObjects=120` | Espera 120 s entre as limpezas de objetos, em vez de 61,1 s: menos picos, mais memória retida. O NotMeter usa 120 como base |
 | `r.MaxAnisotropy=16` | Filtro anisotrópico 16x: texturas mais nítidas em ângulo, com custo pequeno de GPU |
 
+### Memória da GPU
+
+O programa lê a memória dedicada da GPU pelo DXGI, que já vem no Windows, sem programa ou arquivo extra, e escolhe a placa com mais memória dedicada: a integrada, que informa pouca, não conta. Em todo perfil ou opção que instala, grava `r.Streaming.PoolSize` (pool de texturas), `r.Streaming.MaxTempMemoryAllowed` (memória temporária do streaming) e `r.Streaming.LimitPoolSizeToVRAM=1`. Esses valores vencem os pools fixos de um perfil ou opção, como o `r.Streaming.PoolSize=768` do Reduce Stutters. A linha **GPU** da tela principal mostra a placa e o pool escolhido.
+
+| VRAM | Pool de texturas | Memória temporária |
+|---|---|---|
+| 15 GB ou mais | 6144 MB | 768 MB |
+| 11 a 15 GB | 4096 MB | 512 MB |
+| 7 a 11 GB | 3500 MB | 448 MB |
+| 5 a 7 GB | 2600 MB | 320 MB |
+| 3 a 5 GB | 1800 MB | 256 MB |
+| menos de 3 GB | 1400 MB | 256 MB |
+
+Os pools são os limites por VRAM do [gerador de configurações do NotMeter](https://notmeter.com/optimization.html) para o AION 2, e a memória temporária é um oitavo do pool, em múltiplos de 64, de 256 a 1024. A Epic documenta as três chaves na [referência de variáveis de console](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-console-variables-reference) e na [configuração do streaming de texturas](https://dev.epicgames.com/documentation/unreal-engine/texture-streaming-configuration-in-unreal-engine). Cada faixa começa 1 GB abaixo do valor da etiqueta, porque o DXGI informa menos que ela: a RTX 5070 de 12 GB informa 11943 MB. Se o DXGI falhar, nada é gravado e valem os valores do perfil. A NCSOFT não tem posição oficial sobre o jogo respeitar essas chaves.
+
 ## Backups e somente leitura
 
 Os arquivos ficam em `%LOCALAPPDATA%\AION2\Saved_Steam\Config\Windows`:
