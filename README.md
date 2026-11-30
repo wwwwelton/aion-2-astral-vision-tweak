@@ -13,14 +13,14 @@ As versões anteriores estão em [Releases](https://github.com/wwwwelton/aion-2-
 1. **Feche o jogo.** Com o `AION2.exe` aberto, o programa bloqueia qualquer alteração no `Engine.ini`.
 2. Abra o `AstralVision.exe`. Se o SmartScreen avisar, clique em **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o `.exe` usa um certificado autoassinado, sem reputação no Windows.
 3. Na primeira execução, o programa cria o `Engine.ini.original.bak` e pergunta sobre o certificado. Veja [Assinatura](#assinatura) antes de responder; se preferir, escolha **Agora não**, pois o programa funciona do mesmo jeito.
-4. Pressione uma tecla de `1` a `6` para instalar um perfil e escolha a variante, quando houver. Só um perfil fica instalado por vez: instalar outro substitui o atual.
+4. Pressione uma tecla de `1` a `7` para instalar um perfil e escolha a variante, quando houver. Só um perfil fica instalado por vez: instalar outro substitui o atual.
 5. Marque as opções extras que quiser e abra o jogo pela Steam.
 
 Use as setas e Enter, ou as teclas abaixo:
 
 | Tecla | Ação |
 |---|---|
-| `1` a `6` | Instala um perfil. Na tecla do perfil já instalado, troca a variante (ou reinstala, no 6) ou desinstala |
+| `1` a `7` | Instala um perfil. Na tecla do perfil já instalado, troca a variante (ou reinstala, nos perfis 6 e 7) ou desinstala |
 | `A` `E` `L` | Additions: melhorar iluminação, remover efeitos de skills e reduzir latência |
 | `G` | FSR Frame Generation |
 | `F` | FSR, DLSS e XeSS otimizados |
@@ -28,6 +28,7 @@ Use as setas e Enter, ou as teclas abaixo:
 | `V` | VSync desligado |
 | `T` | Distance View Low: menos distância de desenho e de detalhe |
 | `X` | Experimental: menos travadas e texturas mais nítidas, usando mais memória |
+| `Y` | Experimental UE 5.3: PSO de recursos e Lumen assíncrono; teste opcional, pode piorar desempenho |
 | `P` | Marca ou desmarca o `Engine.ini` como somente leitura |
 | `U` | Desinstala tudo e restaura o `Engine.ini` original |
 | `B` / `R` | Cria um backup / restaura um backup |
@@ -45,8 +46,45 @@ Use as setas e Enter, ou as teclas abaixo:
 | 4. High | Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas |
 | 5. Very High | Lumen e Nanite ativados, com todas as otimizações de nitidez |
 | 6. Clear Visuals | Só remove profundidade de campo, granulação, aberração cromática e motion blur; o resto fica como o jogo traz |
+| 7. Ultra Realistic | Lumen Epic, reflexos em resolução completa, sombras suaves, texturas 16x e distância 10x; custo alto em cenas densas |
 
 O menu **Dicas** traz as variantes, as configurações recomendadas no jogo, o que fazer se a imagem ficar nítida demais ou você perder FPS, e o link do [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), que compila os shaders antes de jogar e deixa o jogo mais fluido. Se usá-lo, não ative o gravador dele no AION 2: ele coloca uma DLL na pasta do jogo, e o próprio SCSKiller avisa que isso pode dar ban em jogos com anti-cheat.
+
+### Ultra Realistic: qualidade alta e distância máxima deste conjunto
+
+O [Engine.ini do perfil 7](7-%20Ultra%20Realistic/Engine.ini) é independente dos perfis antigos. Não herda seus cortes de cabelo, nuvens, reflexos ou filtros temporais. “Ultra Realistic” é o nome do preset, não uma conversão dos assets nem garantia de realismo fotográfico.
+
+- **Distância:** `r.ViewDistanceScale=10` multiplica por dez o MaxDrawDistance dos objetos sujeitos a esse controle. É a maior distância configurada neste conjunto, não um máximo universal da UE. LODs estáticos usam escala 0,5, LODs de vegetação 2 e grama tem distância 2x; o culling da vegetação mantém escala 1. Não força LOD0, não desliga oclusão e não altera alcance do servidor, World Partition ou limites dos assets.
+- **Luz/reflexos:** parâmetros Epic da UE 5.3, incluindo probes com downsample 16, orçamento de 300 probes, AO de curta distância e reflexos com downsample 1 e roughness até 0,4. Não força hardware ray tracing nem Path Tracing. Lumen precisa do suporte e dos dados compilados no jogo; um INI não os cria.
+- **Sombras/geometria:** Nanite e Virtual Shadow Maps, cache ligado, oito raios SMRT e quatro amostras por raio. São valores de qualidade para tempo real, em vez de 22 amostras/raios usados em partes do perfil 5. Não liga tesselação experimental nem exige reconstrução dos assets.
+- **Texturas:** anisotropia 16x, mip bias 0, streaming ativo e pool automático conforme a VRAM. Sem carregar todas as texturas permanentemente ou reservar toda a VRAM. Se a detecção falhar, fica o pool do jogo/original.
+- **Imagem:** bloom e exposição de qualidade alta, sem aberração cromática, motion blur ou profundidade de campo. Mantém a escolha de upscaler e sua escala no jogo; experimente DLSS/FSR Quality ou TSR para reduzir o custo.
+
+**Uso:** instale `7` inicialmente sem extras e selecione qualidade alta/Epic no jogo. As opções continuam tendo prioridade: `T` derruba a distância para 0,4 (o menu avisa); `A`, `F`, `S` e `X` também alteram iluminação, reconstrução ou memória. Não são um pacote obrigatório para o perfil 7.
+
+**Otimização não é ganho medido:** cache de sombras, LODs e streaming continuam ativos, mas distância 10x aumenta trabalho de CPU/GPU e tráfego de streaming. Em raids e cidades pode haver queda forte de FPS ou mais travadas. Não há validação em jogo, benchmark de 1% lows ou garantia de estabilidade. A Epic destina Cinematic ao Movie Render Queue; por isso este preset usa parâmetros Epic para iluminação em vez de maximizar todos os controles.
+
+### Novos experimentos UE 5.3 (`Y`)
+
+Separados do `X` existente e desligados por padrão. São experimentais **neste instalador/AION 2**, não necessariamente recursos classificados como experimentais pela Epic. O [arquivo completo](Experimental%20UE5.txt) contém:
+
+| Ajuste | Motivo e limite |
+|---|---|
+| `r.PSOPrecaching=1` e `r.PSOPrecache.Components=1` | Habilitam a base de precaching; já são padrão na UE 5.3 e dependem de suporte do RHI/build Windows D3D12 |
+| `r.PSOPrecache.Resources=1` | Amplia o precaching para recursos; padrão desligado, pode compilar PSOs sem estados completos, aumentar RAM e tempo de carregamento |
+| `r.Lumen.AsyncCompute=1` | Permite sobrepor trabalho na GPU; depende de GPU/driver/cena e também pode piorar os tempos de frame |
+| `r.Lumen.Reflections.RadianceCache=1` | Reutiliza raios da iluminação em reflexos; benefício depende de superfícies com roughness 0,2–0,4; compare a imagem |
+
+Compare `7` com e sem `Y` na mesma rota e na mesma batalha; observe FPS, 1% lows, RAM/VRAM, pop-in e falhas visuais. Desligue `Y` se piorar. Não alteramos a política de ocultar proxies enquanto PSOs compilam, quantidade de threads, timeouts, coleta de lixo ou logs neste novo conjunto. O `X` antigo continua independente e retém seus próprios riscos.
+
+Fontes consultadas, selecionadas explicitamente para **UE 5.3** (não comprovam a versão exata nem quais CVars a build do AION 2 aceita):
+
+- [Scalability Reference](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3): distância, AA, sombras, texturas e detalhe.
+- [Lumen Performance Guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3): tabelas Epic, custo em cenas densas, async compute e cache de reflexos.
+- [Virtual Shadow Maps](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.3): SMRT, cache e custo das invalidações por personagens/vegetação.
+- [Texture Streaming Configuration](https://dev.epicgames.com/documentation/en-us/unreal-engine/texture-streaming-configuration-in-unreal-engine?application_version=5.3): pools, atualização e riscos de manter todos os mips.
+- [PSO Precaching](https://dev.epicgames.com/documentation/unreal-engine/pso-precaching-for-unreal-engine?application_version=5.3): suporte D3D12, recursos, proxies e consumo de memória.
+
 
 ### Steam Launch Options
 
@@ -62,7 +100,7 @@ São opções separadas: só entram no `Engine.ini` se você as marcar, e valem 
 
 - **VSync desligado** (`V`) grava `r.VSync=0` e `RHI.SyncInterval=0`.
 - **Distance View Low** (`T`) reduz a distância de desenho e de detalhe de players, mobs, objetos, vegetação, terreno, sombras, luzes e decalques. As chaves estão em [Distance View Low.txt](Distance%20View%20Low.txt). Mobs e players aparecem mais perto. Não há confirmação de quais dessas chaves o AION 2 respeita.
-- **Experimental** (`X`) troca memória por menos travadas e mais nitidez. Recomendado com 8 GB de VRAM ou mais. Todas as chaves constam na [referência de variáveis de console da Epic](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-console-variables-reference), mas nenhuma está confirmada para o AION 2 (Unreal Engine 5.3.2):
+- **Experimental** (`X`) testa uma troca de memória por menos travadas e mais nitidez. Recomendado com 8 GB de VRAM ou mais. As chaves constam na [referência de variáveis de console da Epic](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-console-variables-reference), mas seu efeito e a versão exata da engine do AION 2 não foram confirmados:
 
 | Chave | Efeito |
 |---|---|
@@ -133,11 +171,11 @@ São necessários Windows, Python 3.14, PowerShell 7 e o Visual Studio Build Too
 
 O script cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild`, compila com o Nuitka em modo onefile e assina o `AstralVision.exe` com carimbo de tempo da DigiCert. Para usar outro certificado local, informe `-CertThumbprint`.
 
-O `.exe` é um arquivo só: os perfis (`1-` a `6-`), os arquivos de opção `.txt` e o certificado público vão embutidos pelo `build.ps1`, sem DLL nem pasta ao lado. O build falha se faltar um desses arquivos.
+O `.exe` é um arquivo só: os perfis (`1-` a `7-`), os arquivos de opção `.txt` (incluindo `Experimental UE5.txt`) e o certificado público vão embutidos pelo `build.ps1`, sem DLL nem pasta ao lado. O build falha se faltar um arquivo de opção listado; as pastas de perfil são copiadas quando presentes.
 
 Cada push na branch `main` gera automaticamente uma nova release `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml), compilando e assinando com o certificado fixo dos Secrets do repositório.
 
 ## Avisos
 
-- Os perfis e as opções são do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor.
+- Os perfis 1–5 e as opções originais são do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Clear Visuals, Ultra Realistic e os conjuntos experimentais são adições deste instalador.
 - Este projeto não é oficial nem afiliado à NCSOFT. Não encontramos uma posição oficial sobre o uso de `Engine.ini` modificado com o anti-cheat do jogo: use por sua conta e risco.

@@ -5,7 +5,7 @@
                                    4 [SystemSettings]
 
 Experimental: trades memory for fewer stutters and sharper textures. Marked, these lines override the in-game settings.
-Every key is in Epic's console variable reference, but nothing here is confirmed to be honored by AION 2 (Unreal Engine 5.3.2).
+Every key is in Epic's console variable reference, but support and effects in the shipped AION 2 build are unconfirmed.
 Recommended with 8 GB of VRAM or more.
 
 Create shaders when assets load instead of on first use (Epic: can reduce hitching, but uses more memory):

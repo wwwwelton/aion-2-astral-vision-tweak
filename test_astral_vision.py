@@ -1,4 +1,6 @@
 """Testes do instalador. Rodam só no Windows, onde o programa roda: python -m unittest"""
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -49,6 +51,39 @@ class ExtraOptions(unittest.TestCase):
         self.assertEqual("0", system["r.vsync"])
         self.assertEqual("0.4", system["r.viewdistancescale"])
         self.assertEqual("1", system["r.createshadersonload"])
+
+
+class UltraRealisticProfile(unittest.TestCase):
+    def test_quality_distance_and_gpu_budget_survive_installation(self):
+        ini = installed("7- Ultra Realistic", gpu=av.Gpu("RTX 5070", 11943))
+        for name in av.MAIN_SECTIONS:
+            self.assertEqual("10", ini[name]["r.viewdistancescale"])
+            self.assertEqual("1", ini[name]["r.lumen.reflections.downsamplefactor"])
+            self.assertEqual("1", ini[name]["r.shadow.virtual.cache"])
+            self.assertEqual("16", ini[name]["r.maxanisotropy"])
+            self.assertEqual("1", ini[name]["r.texturestreaming"])
+            self.assertEqual("4096", ini[name]["r.streaming.poolsize"])
+            self.assertNotIn("r.psoprecache.resources", ini[name])
+        self.assertEqual("keep", ini["Core.System"]["paths"])
+
+    def test_experiments_are_opt_in_and_distance_option_still_overrides(self):
+        ini = installed("7- Ultra Realistic", ["Y", "T"])
+        for name in av.MAIN_SECTIONS:
+            self.assertEqual("1", ini[name]["r.psoprecache.resources"])
+            self.assertEqual("1", ini[name]["r.lumen.asynccompute"])
+            self.assertEqual("1", ini[name]["r.lumen.reflections.radiancecache"])
+            self.assertEqual("0.4", ini[name]["r.viewdistancescale"])
+
+    def test_menu_exposes_profile_and_warns_about_reduced_distance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manager = av.Manager(Path(folder) / "Engine.ini", REPO)
+            manager.state.update(profile="7- Ultra Realistic", options=["T"])
+            items = av.menu_items(manager)
+            self.assertTrue(next(item for item in items if item.key == "7").active)
+            self.assertIn("Y", [item.key for item in items])
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                av.draw_main(manager, items, 0, "")
+            self.assertIn("Desative T para usar 10x", output.getvalue())
 
 
 class GpuMemory(unittest.TestCase):

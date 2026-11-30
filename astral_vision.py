@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Astral Vision - instalador de perfis para o Engine.ini do AION 2 Global (Steam).
 
-Mescla um perfil (pastas 1- a 6-) e as opções extras (.txt) no Engine.ini do jogo,
+Mescla um perfil (pastas 1- a 7-) e as opções extras (.txt) no Engine.ini do jogo,
 mantendo um backup original ao lado do arquivo. Usa apenas a biblioteca padrão.
 
 Uso:  AstralVision.exe [--ini CAMINHO\\Engine.ini] [--profiles PASTA]
@@ -62,7 +62,7 @@ FSR_CURRENT_KEYS = {
     "sharpness",
     "dedither",
 }
-LEVEL_RE = re.compile(r"^[1-6]-")
+LEVEL_RE = re.compile(r"^[1-7]-")
 LEVEL_INFO = {
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
@@ -70,6 +70,7 @@ LEVEL_INFO = {
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Só remove profundidade de campo, granulação, aberração cromática e motion blur",
+    "7": "Lumen Epic, sombras suaves e distância 10x (alto custo)",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -95,6 +96,7 @@ OPTION_FILES = (
     ("V", "VSync.txt", "VSync desligado"),
     ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
     ("X", "Experimental.txt", "Experimental: menos travadas, mais nitidez (usa mais memória)"),
+    ("Y", "Experimental UE5.txt", "Experimental UE 5.3: PSO e Lumen async (teste A/B)"),
 )
 
 
@@ -925,6 +927,8 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
     if mgr.changed_outside:
         lines.append(paint("Aviso: o Engine.ini mudou fora do programa (o jogo pode tê-lo regravado). "
                            "Reaplique se preciso.", YELLOW))
+    if (mgr.state["profile"] or "").startswith("7-") and "T" in mgr.state["options"]:
+        lines.append(paint("Aviso: T reduz a distância do Ultra Realistic. Desative T para usar 10x.", YELLOW))
     lines += [paint(f"Aviso: {problem}", YELLOW) for problem in mgr.problems]
     group = None
     for i, item in enumerate(items):
@@ -970,13 +974,24 @@ Default        Sombras e reflexos estáveis
 Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais
 High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
 Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
-Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur""",
+Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
+Ultra Realistic Lumen Epic, sombras suaves e distância 10x; alto custo em multidões""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
 Astral Shadows      Sombras nítidas exclusivas do Astral Vision
 Astral Clouds       Nuvens ocultas do AION 2; grande ganho de desempenho em placas antigas
 Volumetric Clouds   Nuvens padrão""",
+    "Ultra Realistic e experimentos UE 5.3": """\
+Perfil 7: iluminação/reflexos Lumen Epic, Nanite, sombras virtuais em cache e anisotropia 16x.
+Distância 10x para objetos com MaxDrawDistance; não muda limites do servidor ou assets.
+Mantém LODs e streaming, com pool ajustado à VRAM. Não promete FPS ou estabilidade em raids.
+No jogo: qualidade alta/Epic e DLSS/FSR Quality ou TSR; a escolha de upscaler é preservada.
+Comece sem extras. T reduz a distância; A/F/S/X também podem mudar o resultado do perfil.
+Y é opcional: PSO de recursos, Lumen async e reuso de raios para reflexos.
+Y pode aumentar RAM, carregamento ou travadas. Compare a mesma cena com Y ligado/desligado.
+Não força ray tracing por hardware, path tracing, LOD0, pool ilimitado ou tesselação.
+Requer suporte compilado no jogo; documentação da UE 5.3 não comprova suporte no AION 2.""",
     "Se algo não ficar bom": """\
 Nítido demais, prefere a suavidade padrão   No jogo: Upscaler TAA
 Continua nítido demais                      No jogo: Post-Processing Quality VeryLow
@@ -1221,7 +1236,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (1- a 6-) encontrada.")
+        return fail("Nenhuma pasta de perfil (1- a 7-) encontrada.")
 
     manager = Manager(ini, root, detect_gpu())
     message = manager.ensure_original() or ""

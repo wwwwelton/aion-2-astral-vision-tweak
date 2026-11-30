@@ -1,0 +1,18 @@
+Experimental UE 5.3: optional A/B tests, not a proven AION 2 performance fix.
+Main settings are copied under the four main sections by the installer.
+PSO precaching requires cooked Windows D3D12 support; more work during loading and more RAM.
+Resource precaching can compile unused PSOs or PSOs with incomplete render states.
+It does not replace component precaching. The game's proxy delay policy is left untouched.
+r.PSOPrecaching=1
+r.PSOPrecache.Components=1
+r.PSOPrecache.Resources=1
+
+Async compute can overlap GPU work, but can also regress frame times on some GPUs/scenes.
+r.Lumen.AsyncCompute=1
+
+Reuse GI rays for reflections: may help surfaces with roughness 0.2-0.4; compare image quality.
+r.Lumen.Reflections.RadianceCache=1
+
+Sources (UE 5.3, not proof that the shipped AION 2 build honors these keys):
+https://dev.epicgames.com/documentation/unreal-engine/pso-precaching-for-unreal-engine?application_version=5.3
+https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3
