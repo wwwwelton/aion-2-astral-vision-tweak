@@ -22,8 +22,8 @@ Use as setas e Enter, ou as teclas abaixo:
 |---|---|
 | `1` a `7` | Instala um perfil. Na tecla do perfil já instalado, troca a variante (ou reinstala, nos perfis 6 e 7) ou desinstala |
 | `A` `E` `L` | Additions: melhorar iluminação, remover efeitos de skills e reduzir latência |
-| `G` | FSR Frame Generation |
-| `F` | FSR, DLSS e XeSS otimizados |
+| `G` | FSR Frame Generation; não liga outro upscaler; use só um gerador por vez |
+| `F` | Base de estabilidade FSR; DLSS/XeSS mantêm os padrões e a qualidade do jogo |
 | `S` | Reduce Stutters |
 | `V` | VSync desligado |
 | `T` | Distance View Low: menos distância de desenho e de detalhe |
@@ -86,6 +86,34 @@ Fontes consultadas, selecionadas explicitamente para **UE 5.3** (não comprovam 
 - [PSO Precaching](https://dev.epicgames.com/documentation/unreal-engine/pso-precaching-for-unreal-engine?application_version=5.3): suporte D3D12, recursos, proxies e consumo de memória.
 
 
+### FSR, DLSS, XeSS e Frame Generation
+
+**Não existe uma configuração que maximize FPS e qualidade simultaneamente.** Comece com **Quality** no menu do jogo; use Balanced/Performance se precisar de mais desempenho e aceite a perda de detalhe. DLAA, FSR Native AA e XeSS Anti-Aliasing usam resolução nativa: priorizam imagem, não ganho por renderizar menos pixels. Em cenas limitadas pela CPU, reduzir resolução pode não melhorar FPS.
+
+**`F`: base conservadora, não um seletor de upscaler.** O [arquivo de ajustes](FSR,%20DLSS,%20XESS.txt) agora escreve CVars do plugin AMD atual nas seções principais, sem tradução automática de nomes FSR3 e sem misturar CVars com propriedades em seções de classes:
+
+| Tecnologia | Revisão e escolha |
+|---|---|
+| FSR | Não fixa mais `QualityMode=0` (Native AA). Mantém vetores de movimento, mip bias e histórico em precisão completa; usa exposição da UE. Restaura os pesos documentados de transparência/roughness da máscara reativa e DeDither só em cabelo, no renderer deferred |
+| DLSS | Retira presets `K` forçados em todos os modos, flags de backends e ajustes de exposição/Streamline sem validação na build do jogo. Usa os padrões da integração e deixa qualidade/preset sob controle do jogo |
+| XeSS | Retira `Quality=6` (Anti-Aliasing), `Supported=1` e PreExposure experimental. Um INI não cria suporte ao XeSS. No plugin Intel atual, a UE 5.1+ também precisa sincronizar a escala de resolução com o modo; prefira o menu do jogo |
+
+Os ajustes FSR são uma base de qualidade/estabilidade, em grande parte os próprios padrões AMD, **não um ganho de FPS demonstrado**. Histórico de maior precisão custa banda; vetores de movimento, máscara reativa e DeDither também têm custo. Os controles legados de máscara/DeDither afetam principalmente o caminho FSR 3 do plugin atual. Não forçamos nitidez, versão FSR, modelo DLSS, geração de quadros ou qualidade de upscaling através de `F`.
+
+**`G`: geração de quadros de verdade, separada do upscaler.** O [arquivo](FSR%20Frame%20Generation.txt) grava `r.FidelityFX.FI.Enabled=1`, não `r.FidelityFX.FSR.Enabled`. Pode coexistir com DLSS **Super Resolution** quando a integração do jogo permitir, mas não com outro gerador de quadros. Antes de ativar `G`, desligue **DLSS/XeSS Frame Generation** no jogo e reinicie. O instalador avisa, mas não detecta todos os provedores nem força a troca de swap chain.
+
+`G` usa `r.FidelityFX.FI.AllowAsyncWorkloads=0`: a AMD documenta que interpolação assíncrona pode melhorar throughput, mas força extração de UI, com possível piora de transparências no HUD. Escolhemos execução síncrona para priorizar a interface; isso pode custar FPS e não garante ausência de artefatos. O modo de composição e o backend restantes continuam sendo os do jogo. Frame Generation não corrige CPU lenta, baixa taxa de quadros reais ou latência de entrada.
+
+**Atualização:** reaplique o perfil/opções para substituir os ajustes gerados pelas versões anteriores. Desmarcar `F`/`G` retira seus overrides e volta aos valores do backup original; não força o recurso desligado se ele já estava ligado no backup. `G` antigo ligava FSR Upscaling, não a chave FI. As escolhas de ativação, qualidade e escala em `[/Script/Engine.RendererSettings]` são preservadas quando o jogo regrava o arquivo, inclusive com `G` marcado. Outras seções e `GameUserSettings.ini` não são capturadas por esse mecanismo.
+
+Não trocamos DLLs, injetamos plugins ou instalamos modelos. Versão da UE não determina a versão dos plugins embarcados; o jogo pode ignorar ou bloquear estas CVars. Compare a mesma rota com `F` ligado/desligado, incluindo vegetação, partículas, transparências e HUD; avalie tempos de frame e 1% lows, não apenas FPS com quadros interpolados.
+
+Fontes oficiais consultadas:
+- [AMD: guia atual do plugin Unreal FSR](https://gpuopen.com/learn/ue-fsr/) — modos, máscara reativa, exposição, separação de FI e riscos da composição assíncrona.
+- [NVIDIA: DLSS e plugins Unreal](https://developer.nvidia.com/rtx/dlss) — suporte e versões; não significa que o AION 2 inclua o plugin mais recente.
+- [NVIDIA: presets dependem de conteúdo/modo](https://developer.nvidia.com/blog/nvidia-dlss-updates-for-super-resolution-and-unreal-engine/) — referência de 2023; os presets antigos não são recomendação de modelo atual.
+- [Intel: guia oficial do plugin XeSS](https://github.com/GameTechDev/XeSSUnrealPlugin/blob/main/README.md) — modos, exposição, requisitos de escala e recomendação de usar a API integrada no jogo.
+
 ### Steam Launch Options
 
 O mod recomenda as opções abaixo, que você precisa colar manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicialização**:
@@ -135,7 +163,7 @@ Os arquivos ficam em `%LOCALAPPDATA%\AION2\Saved_Steam\Config\Windows`:
 | `Engine.ini.backup-*` | Backups criados com a tecla `B` ou automaticamente (`-auto`), quando o arquivo mudou fora do programa |
 | `Engine.ini.astralvision.json` | O que está instalado |
 
-O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, e a escolha de upscaler são mantidas. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
+O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, são mantidas. Ativação, qualidade e escala dos upscalers em `[/Script/Engine.RendererSettings]` acompanham o arquivo atual quando ele é alterado fora do instalador. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
 
 A página do mod orienta marcar o `Engine.ini` como somente leitura, para o jogo não regravá-lo. Nesse caso o jogo também não consegue salvar mudanças de upscaler ou de Frame Generation; se isso acontecer, desmarque com a tecla `P`, mude no jogo e marque de novo.
 

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 if sys.platform != "win32":
     raise unittest.SkipTest("o instalador só roda no Windows")
@@ -51,6 +52,60 @@ class ExtraOptions(unittest.TestCase):
         self.assertEqual("0", system["r.vsync"])
         self.assertEqual("0.4", system["r.viewdistancescale"])
         self.assertEqual("1", system["r.createshadersonload"])
+
+
+class UpscalerOptions(unittest.TestCase):
+    def test_f_preserves_quality_selection_and_restores_reactive_mask_contributions(self):
+        ini = installed("6- Clear Visuals", ["F"])
+        for name in av.MAIN_SECTIONS:
+            values = ini[name]
+            self.assertEqual("1.0", values["r.fidelityfx.fsr.reactivemasktranslucencybias"])
+            self.assertEqual("0.5", values["r.fidelityfx.fsr.reactivehistorytranslucencybias"])
+            self.assertEqual("0", values["r.fidelityfx.fsr.historyformat"])
+            for key in ("r.fidelityfx.fsr.qualitymode", "r.xess.quality", "r.xess.supported",
+                        "r.fidelityfx.fsr.enabled", "r.ngx.dlss.enable", "r.screenpercentage",
+                        "r.fidelityfx.fi.allowasyncworkloads"):
+                self.assertNotIn(key, values)
+        self.assertNotIn("/Script/DLSS.DLSSSettings", ini)
+        self.assertNotIn("/Script/FFXFSR3Settings.FFXFSR3Settings", ini)
+
+    def test_g_controls_interpolation_without_enabling_an_upscaler(self):
+        for options in (["G"], ["F", "G"]):
+            ini = installed("6- Clear Visuals", options)
+            for name in av.MAIN_SECTIONS:
+                self.assertEqual("1", ini[name]["r.fidelityfx.fi.enabled"])
+                self.assertEqual("0", ini[name]["r.fidelityfx.fi.allowasyncworkloads"])
+                self.assertNotIn("r.fidelityfx.fsr.enabled", ini[name])
+                self.assertNotIn("r.ngx.dlss.enable", ini[name])
+
+    def test_reapply_preserves_game_changes_with_g_enabled_and_removes_its_override(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = ("[/Script/Engine.RendererSettings]\n"
+                        "r.NGX.DLSS.Enable=1\nr.FidelityFX.FSR.Enabled=0\n"
+                        "r.FidelityFX.FSR.QualityMode=2\nr.XeSS.Enabled=0\n"
+                        "r.XeSS.Quality=3\nr.ScreenPercentage=58\n")
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.apply("6- Clear Visuals", ["F", "G"])
+            changed = path.read_text(encoding="utf-8").replace(
+                "r.FidelityFX.FSR.QualityMode=2", "r.FidelityFX.FSR.QualityMode=3").replace(
+                "r.ScreenPercentage=58", "r.ScreenPercentage=66")
+            path.write_text(changed, encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.apply("6- Clear Visuals", ["F"])
+            result = path.read_text(encoding="utf-8")
+            for line in ("r.NGX.DLSS.Enable=1", "r.FidelityFX.FSR.Enabled=0",
+                         "r.FidelityFX.FSR.QualityMode=3", "r.XeSS.Quality=3",
+                         "r.ScreenPercentage=66"):
+                self.assertIn(line, result)
+            self.assertNotIn("r.FidelityFX.FI.Enabled", result)
+            self.assertEqual(original, manager.original.read_text(encoding="utf-8"))
+            self.assertTrue(any(backup != manager.original and
+                                backup.read_text(encoding="utf-8") == changed
+                                for backup in manager.list_backups()))
+            manager.uninstall()
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
 
 
 class UltraRealisticProfile(unittest.TestCase):

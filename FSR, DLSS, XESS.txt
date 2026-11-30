@@ -1,55 +1,23 @@
--Copy to engine.ini (NOT under the main brackets)
+Upscaler stability baseline: select the upscaler and Quality/Balanced/Performance in the game.
+These current AMD plugin CVars go under the four main sections. They do not enable FSR.
+No DLSS preset, XeSS support flag, quality mode, screen percentage or sharpening is forced.
+DLSS and XeSS keep the game's integration defaults; an INI cannot install a missing plugin.
 
+FSR motion vectors, texture detail and full-precision history (quality over minimum bandwidth):
+r.FidelityFX.FSR.ForceVertexDeformationOutputsVelocity=1
+r.FidelityFX.FSR.AdjustMipBias=1
+r.FidelityFX.FSR.HistoryFormat=0
+r.FidelityFX.FSR.AutoExposure=0
 
-[/Script/DLSS.DLSSSettings]
-bEnableDLSSVulkan=1
-bEnableDLSSD3D12=1
-bEnableDLSSD3D11=1
-DLAAPreset=K
-DLSSQualityPreset=K
-DLSSBalancedPreset=K
-DLSSPerformancePreset=K
-DLSSUltraPerformancePreset=K
-r.NGX.DLSS.DisableSubsurfaceCheckerboard=1
-r.NGX.DLSS.WaterReflections.TemporalAA=1
-r.NGX.DLSS.Reflections.TemporalAA=1
-r.NGX.DLSS.ReleaseMemoryOnDelete=1
-r.NGX.DLSS.EnableAlphaUpscaling=0
-r.NGX.DLSS.DilateMotionVectors=1
-r.NGX.DLSS.EnableAutoExposure=1
-r.NGX.EnableOtherLoggingSinks=0
-r.NGX.DLSS.PreferNISSharpen=0
-r.NGX.DLSS.AutoExposure=1
-r.NGX.LogLevel=0
+AMD's reactive-mask defaults, rather than zeroing translucency and roughness contributions:
+r.FidelityFX.FSR.CreateReactiveMask=1
+r.FidelityFX.FSR.ReactiveMaskTranslucencyBias=1.0
+r.FidelityFX.FSR.ReactiveHistoryTranslucencyBias=0.5
+r.FidelityFX.FSR.ReactiveMaskPreDOFTranslucencyScale=1.0
+r.FidelityFX.FSR.ReactiveMaskRoughnessScale=0.15
+r.FidelityFX.FSR.DeDither=2
 
-[/Script/StreamlineRHI.StreamlineSettings]
-r.Streamline.ClearSceneColorAlpha=1
-r.Streamline.DilateMotionVectors=1
-r.Streamline.TagUIColorAlpha=1
-bEnableStreamlineD3D12=1
-bEnableStreamlineD3D11=1
-
-[/Script/XeSSCore.XeSSSettings]
-r.XeSS.Experimental.PreExposure=1
-r.XeSS.AutoExposure=1
-r.XeSS.Supported=1
-r.XeSS.Quality=6
-
-[/Script/FFXFSR3Settings.FFXFSR3Settings]
-r.FidelityFX.FSR3.ForceVertexDeformationOutputsVelocity=1
-r.FidelityFX.FSR3.ReactiveHistoryTranslucencyLumaBias=0
-r.FidelityFX.FSR3.ReactiveMaskPreDOFTranslucencyScale=0
-r.FidelityFX.FSR3.ReactiveMaskTranslucencyLumaBias=0
-r.FidelityFX.FSR3.ReactiveHistoryTranslucencyBias=0
-r.FidelityFX.FSR3.ReactiveMaskTranslucencyBias=0
-r.FidelityFX.FSR3.ReactiveMaskRoughnessScale=0
-r.FidelityFX.FSR3.UseSSRExperimentalDenoiser=0
-r.FidelityFX.FI.AllowAsyncWorkloads=0
-r.FidelityFX.FSR3.UseNativeDX12=1
-r.FidelityFX.FSR3.AdjustMipBias=1
-r.FidelityFX.FSR3.HistoryFormat=0
-r.FidelityFX.FSR3.AutoExposure=0
-r.FidelityFX.FSR3.QualityMode=0
-r.FidelityFX.FSR3.Sharpness=0.0
-r.FidelityFX.FSR3.DeDither=1
-r.FidelityFX.FSR3.UseRHI=0
+DeDither 2 targets hair in the deferred renderer; these legacy controls primarily affect the FSR 3 path.
+AutoExposure 0 uses UE exposure. HistoryFormat 0 keeps precision but uses more bandwidth than 1.
+Do not copy old FSR3 backend flags or force a DLSS model for every quality mode.
+Source: https://gpuopen.com/learn/ue-fsr/

@@ -41,26 +41,11 @@ MAIN_SECTIONS = (
     "SystemSettings",
 )
 # Gravadas pelo jogo ao escolher o upscaler: seguem o arquivo atual, não o backup original.
-UPSCALER_KEYS = {"r.ngx.dlss.enable", "r.fidelityfx.fsr.enabled"}
-DLSS_ON_RE = re.compile(r"(?im)^r\.ngx\.dlss\.enable=(1|true)\s*$")
-# O jogo traz o plugin AMD FSR Upscaling (FSR 4), que substitui o de FSR 3 e usa r.FidelityFX.FSR.*.
-# Só ganham o nome novo as chaves do mod que constam no guia atual do plugin (gpuopen.com/learn/ue-fsr4).
-FSR3_SECTION = "/Script/FFXFSR3Settings.FFXFSR3Settings"
-FSR_CURRENT_KEYS = {
-    "forcevertexdeformationoutputsvelocity",
-    "reactivehistorytranslucencylumabias",
-    "reactivemaskpredoftranslucencyscale",
-    "reactivemasktranslucencylumabias",
-    "reactivehistorytranslucencybias",
-    "reactivemasktranslucencybias",
-    "reactivemaskroughnessscale",
-    "usessrexperimentaldenoiser",
-    "adjustmipbias",
-    "historyformat",
-    "autoexposure",
-    "qualitymode",
-    "sharpness",
-    "dedither",
+UPSCALER_KEYS = {
+    "r.ngx.dlss.enable", "r.ngx.dlss.quality",
+    "r.fidelityfx.fsr.enabled", "r.fidelityfx.fsr.qualitymode",
+    "r.xess.enabled", "r.xess.quality",
+    "r.screenpercentage", "r.antialiasingmethod", "r.temporalaa.upsampling",
 }
 LEVEL_RE = re.compile(r"^[1-7]-")
 LEVEL_INFO = {
@@ -90,8 +75,8 @@ ADDITIONS = (
 )
 # (tecla, arquivo, rótulo)
 OPTION_FILES = (
-    ("G", "FSR Frame Generation.txt", "FSR Frame Generation"),
-    ("F", "FSR, DLSS, XESS.txt", "FSR / DLSS / XeSS otimizados"),
+    ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
+    ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
     ("S", "Reduce Stutters.txt", "Reduce Stutters"),
     ("V", "VSync.txt", "VSync desligado"),
     ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
@@ -253,18 +238,6 @@ def parse_additions(path: Path) -> dict[str, list[str]]:
     return groups
 
 
-def current_fsr_lines(extra: dict[str, list[str]]) -> list[str]:
-    """Repete nos colchetes principais as chaves de FSR 3 do mod, com os nomes do plugin atual."""
-    lines = []
-    for line in extra.get(FSR3_SECTION, []):
-        key = line_key(line) or ""
-        if key == "r.fidelityfx.fi.allowasyncworkloads":
-            lines.append(line)
-        elif key.startswith("r.fidelityfx.fsr3.") and key.rpartition(".")[2] in FSR_CURRENT_KEYS:
-            lines.append(re.sub(r"(?i)\.FSR3\.", ".FSR.", line, count=1))
-    return lines
-
-
 def load_options(root: Path) -> tuple[list[Option], list[str]]:
     options: list[Option] = []
     problems: list[str] = []
@@ -283,7 +256,7 @@ def load_options(root: Path) -> tuple[list[Option], list[str]]:
         path = root / filename
         if path.is_file():
             main, extra = parse_option_file(path)
-            options.append(Option(key, label, main + current_fsr_lines(extra), extra))
+            options.append(Option(key, label, main, extra))
         else:
             problems.append(f"Arquivo ausente: {filename}")
     return options, problems
@@ -616,7 +589,7 @@ class Manager:
         require_game_closed()
         self.ensure_original()
         rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
-        if rewritten and "G" not in self.state["options"]:
+        if rewritten:
             self.capture_upscaler()  # o jogo regravou o arquivo: vale a escolha atual, não a do backup
         text = self.build(profile, option_keys)
         self.keep_outside_changes()
@@ -627,9 +600,6 @@ class Manager:
         message = f"Instalado. Perfil: {pretty_profile(profile)} | Opções extras: {len(option_keys)}"
         if previous and profile and previous != profile:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
-        if "G" in option_keys and DLSS_ON_RE.search(text):
-            message += ("\nAtenção: o Engine.ini tem DLSS ligado e o Frame Generation liga o FSR. "
-                        "Escolha FSR como upscaler no jogo.")
         return message
 
     def uninstall(self) -> str:
@@ -929,6 +899,8 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
                            "Reaplique se preciso.", YELLOW))
     if (mgr.state["profile"] or "").startswith("7-") and "T" in mgr.state["options"]:
         lines.append(paint("Aviso: T reduz a distância do Ultra Realistic. Desative T para usar 10x.", YELLOW))
+    if "G" in mgr.state["options"]:
+        lines.append(paint("G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
     lines += [paint(f"Aviso: {problem}", YELLOW) for problem in mgr.problems]
     group = None
     for i, item in enumerate(items):
@@ -1039,11 +1011,17 @@ Jogo: AION2.exe, em Aion2\\Binaries\\Win64. Com ele aberto, nada no Engine.ini �
 
 O perfil é mesclado: [Core.System] e a escolha de upscaler feita no jogo são mantidos.
 
-O jogo traz FSR 4, e as chaves r.FidelityFX.FSR3.* do mod são do plugin antigo. A opção
-FSR / DLSS / XeSS grava também os nomes atuais, r.FidelityFX.FSR.*.
-r.FidelityFX.FSR.QualityMode=0 fixa o FSR em Native AA, igual à intenção do mod.
+F usa CVars documentadas do plugin AMD atual; não liga um upscaler nem fixa Native AA.
+DLSS e XeSS mantêm os presets e a qualidade escolhidos no jogo, sem forçar suporte.
+Selecione só um upscaler. Comece em Quality; Balanced/Performance trocam detalhe por FPS.
+DLAA/Native AA renderizam em resolução nativa e não são modos de máximo desempenho.
 
-A instalação Steam não traz DLL do XeSS: as chaves de XeSS não devem ter efeito.""",
+G grava r.FidelityFX.FI.Enabled=1, sem ligar FSR Upscaling ou desligar DLSS Super Resolution.
+Antes de usar G, desligue os geradores DLSS/XeSS no jogo e reinicie; só um gerador por vez.
+G usa interpolação síncrona para priorizar a interface; pode custar mais GPU.
+Desmarcar G remove o override e volta ao valor do backup, não força FG desligado.
+Plugins, modelos, backends e correções de integração dependem da build do jogo.
+Não instale DLLs/injetores para tentar criar suporte ausente; há risco com o anti-cheat.""",
     "Memória da GPU": vram_tip(),
     "Como este programa funciona": f"""\
 Um perfil por vez: instalar outro substitui o atual.
