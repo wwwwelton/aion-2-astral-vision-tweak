@@ -34,12 +34,12 @@ r.AsyncPipelineCompile=1
 r.Shaders.Optimize=1
 r.Shaders.FastMath=1
 r.ShaderPipelines=1
-r.Nanite.Streaming.StreamingPoolSize=768
+r.Nanite.Streaming.StreamingPoolSize=384
 r.Streaming.FullyLoadUsedTextures=0
 r.Streaming.LimitPoolSizeToVRAM=1
 r.Streaming.UseFixedPoolSize=0
 r.Streaming.HLODStrategy=0
-r.Streaming.PoolSize=768
+r.Streaming.PoolSize=384
 r.Streaming.MinBoost=1
 r.TextureStreaming=1
 r.Streaming.Boost=1
@@ -64,7 +64,7 @@ s.AsyncLoadingUseFullTimeLimit=0
 s.ForceGCAfterLevelStreamedOut=0
 s.MaxIncomingRequestsToStall=0
 s.AsyncLoadingThreadEnabled=1
-s.IoDispatcherCacheSizeMB=256
+s.IoDispatcherCacheSizeMB=128
 s.AsyncLoadingTimeLimit=4
 
 [/Script/Engine.GarbageCollectionSettings]

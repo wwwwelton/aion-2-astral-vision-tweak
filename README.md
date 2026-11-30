@@ -139,18 +139,20 @@ São opções separadas: só entram no `Engine.ini` se você as marcar, e valem 
 
 ### Memória da GPU
 
-O programa lê a memória dedicada da GPU pelo DXGI, que já vem no Windows, sem programa ou arquivo extra, e escolhe a placa com mais memória dedicada: a integrada, que informa pouca, não conta. Em todo perfil ou opção que instala, grava `r.Streaming.PoolSize` (pool de texturas), `r.Streaming.MaxTempMemoryAllowed` (memória temporária do streaming) e `r.Streaming.LimitPoolSizeToVRAM=1`. Esses valores vencem os pools fixos de um perfil ou opção, como o `r.Streaming.PoolSize=768` do Reduce Stutters. A linha **GPU** da tela principal mostra a placa e o pool escolhido.
+O uso de memória foi reduzido à metade, e o programa **nunca permite mais de 50% da VRAM da GPU**. Ele lê a memória dedicada pelo DXGI e, em todo perfil ou opção que instala, grava `r.Streaming.PoolSize`, `r.Streaming.MaxTempMemoryAllowed` e `r.Nanite.Streaming.StreamingPoolSize`, com pool de texturas + Nanite limitados a metade da VRAM. Esses valores vencem os pools fixos de um perfil ou opção.
 
-| VRAM | Pool de texturas | Memória temporária |
-|---|---|---|
-| 15 GB ou mais | 6144 MB | 768 MB |
-| 11 a 15 GB | 4096 MB | 512 MB |
-| 7 a 11 GB | 3500 MB | 448 MB |
-| 5 a 7 GB | 2600 MB | 320 MB |
-| 3 a 5 GB | 1800 MB | 256 MB |
-| menos de 3 GB | 1400 MB | 256 MB |
+| VRAM | Pool de texturas | Memória temporária | Pool Nanite |
+|---|---|---|---|
+| 15 GB ou mais | 3072 MB | 384 MB | 256 MB |
+| 11 a 15 GB | 2048 MB | 256 MB | 256 MB |
+| 7 a 11 GB | 1750 MB | 224 MB | 256 MB |
+| 5 a 7 GB | 1300 MB | 160 MB | 192 MB |
+| 3 a 5 GB | 900 MB | 128 MB | 128 MB |
+| menos de 3 GB | 700 MB | 128 MB | 128 MB (cortado para caber em 50%) |
 
-Os pools são os limites por VRAM do [gerador de configurações do NotMeter](https://notmeter.com/optimization.html) para o AION 2, e a memória temporária é um oitavo do pool, em múltiplos de 64, de 256 a 1024. A Epic documenta as três chaves na [referência de variáveis de console](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-console-variables-reference) e na [configuração do streaming de texturas](https://dev.epicgames.com/documentation/unreal-engine/texture-streaming-configuration-in-unreal-engine). Cada faixa começa 1 GB abaixo do valor da etiqueta, porque o DXGI informa menos que ela: a RTX 5070 de 12 GB informa 11943 MB. Se o DXGI falhar, nada é gravado e valem os valores do perfil. A NCSOFT não tem posição oficial sobre o jogo respeitar essas chaves.
+Todos os 46 `Engine.ini` dos perfis 1–7 também trazem, nas quatro seções principais, `r.Streaming.LimitPoolSizeToVRAM=1`, `r.Streaming.FullyLoadUsedTextures=0`, `r.Nanite.Streaming.StreamingPoolSize=256`, `r.VT.PoolSizeScale=0.5`, `r.RenderTargetPoolMin=200`, `r.Shadow.Virtual.MaxPhysicalPages=2048`, `r.LumenScene.SurfaceCache.AtlasSize=2048` e `r.ForceHighestMipOnUITextures=0`, além de `[TextureStreaming] PoolSizeVRAMPercentage=50`. Assim o teto de 50% vale mesmo se a detecção da GPU falhar. O Reduce Stutters (`S`) usa pools de 384 MB e cache de I/O de 128 MB. O `X` continua trocando memória por menos travadas: deixe-o desligado se quiser o menor consumo.
+
+A NCSOFT não confirma que o jogo respeite essas chaves; o teto é um limite de orçamento da engine, não uma garantia medida. Se faltar textura ou aparecer pop-in, desinstale tudo para voltar ao original.
 
 ## Backups e somente leitura
 

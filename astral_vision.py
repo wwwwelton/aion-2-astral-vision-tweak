@@ -34,6 +34,7 @@ EMBEDDED_DIR = "profiles"  # perfis incluídos no .exe pelo build.ps1
 STEAM_LAUNCH = "-xgeshadercompile -nothreadtimeout"
 GAME_PROCESSES = {"aion2.exe", "aion.exe"}  # Steam: Aion2\Binaries\Win64\AION2.exe
 RENDERER_SECTION = "/Script/Engine.RendererSettings"
+TEXTURE_STREAMING_SECTION = "TextureStreaming"
 MAIN_SECTIONS = (
     "/Script/Engine.Engine",
     "ConsoleVariables",
@@ -273,17 +274,19 @@ def apply_option(sections: list[Section], option: Option) -> None:
 # --------------------------------------------------------------------------- #
 # Memória da GPU
 # --------------------------------------------------------------------------- #
-# VRAM mínima em GB -> (pool de texturas, memória temporária do streaming), em MB. Os pools são os limites por
-# VRAM que o gerador de engine.ini do NotMeter usa para o AION 2; a memória temporária é pool/8 em múltiplos de
-# 64, de 256 a 1024. Cada faixa começa 1 GB abaixo do valor da etiqueta, porque o DXGI informa menos que ela.
+MAX_GPU_MEMORY_PERCENT = 50
+# VRAM mínima em GB -> (pool de texturas, memória temporária do streaming, pool do Nanite), em MB.
+# Os valores são metade dos limites anteriores (NotMeter / UE 5.3), com teto máximo de 50% da VRAM da GPU.
+# Cada faixa começa 1 GB abaixo do valor da etiqueta, porque o DXGI informa menos que ela.
 VRAM_TIERS = (
-    (15, 6144, 768),
-    (11, 4096, 512),
-    (7, 3500, 448),
-    (5, 2600, 320),
-    (3, 1800, 256),
-    (0, 1400, 256),
+    (15, 3072, 384, 256),
+    (11, 2048, 256, 256),
+    (7, 1750, 224, 256),
+    (5, 1300, 160, 192),
+    (3, 900, 128, 128),
+    (0, 700, 128, 128),
 )
+TEXTURE_STREAMING_LINES = [f"PoolSizeVRAMPercentage={MAX_GPU_MEMORY_PERCENT}"]
 DXGI_ADAPTER_FLAG_SOFTWARE = 2
 
 
@@ -342,7 +345,7 @@ def detect_gpu() -> Gpu | None:
             desc = DXGI_ADAPTER_DESC1()
             read = com_method(adapter, 10, ctypes.c_long, ctypes.POINTER(DXGI_ADAPTER_DESC1))(ctypes.byref(desc)) == 0
             com_method(adapter, 2, ctypes.c_ulong)()  # Release
-            if read and not desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE:
+            if read and not desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE and desc.DedicatedVideoMemory >= 2**20:
                 found.append(Gpu(desc.Description, desc.DedicatedVideoMemory // 2**20))
         com_method(factory, 2, ctypes.c_ulong)()  # Release
         return max(found, key=lambda gpu: gpu.memory_mb, default=None)
@@ -350,16 +353,41 @@ def detect_gpu() -> Gpu | None:
         return None
 
 
-def vram_tier(gpu: Gpu) -> tuple[int, int]:
-    """(pool de texturas, memória temporária) em MB para a VRAM da GPU."""
-    return next((pool, temp) for floor, pool, temp in VRAM_TIERS if gpu.memory_mb >= floor * 1024)
+def max_gpu_memory_mb(gpu: Gpu) -> int:
+    """Teto máximo permitido de uso de VRAM (50% da memória dedicada da GPU, em MB)."""
+    return max(1, gpu.memory_mb * MAX_GPU_MEMORY_PERCENT // 100)
+
+
+def vram_tier(gpu: Gpu) -> tuple[int, int, int]:
+    """(pool de texturas, memória temporária, pool do Nanite) em MB, com teto de 50% da VRAM da GPU."""
+    pool, temp, nanite = next(
+        (pool, temp, nanite) for floor, pool, temp, nanite in VRAM_TIERS if gpu.memory_mb >= floor * 1024
+    )
+    budget = max_gpu_memory_mb(gpu)
+    if pool + nanite > budget:
+        nanite = min(nanite, budget // 8)
+        pool = max(1, budget - nanite)
+    temp = min(temp, max(1, budget // 4)) if budget >= 4 else min(temp, budget)
+    return pool, temp, nanite
 
 
 def memory_lines(gpu: Gpu) -> list[str]:
-    """Chaves de streaming de texturas para a VRAM da GPU. O limite à VRAM impede o pool de passar dela."""
-    pool, temp = vram_tier(gpu)
-    return [f"r.Streaming.PoolSize={pool}", f"r.Streaming.MaxTempMemoryAllowed={temp}",
-            "r.Streaming.LimitPoolSizeToVRAM=1"]
+    """Chaves de memória da GPU reduzidas à metade e limitadas a no máximo 50% da VRAM."""
+    pool, temp, nanite = vram_tier(gpu)
+    vsm_pages = 1024 if gpu.memory_mb < 5 * 1024 else 2048
+    return [
+        f"r.Streaming.PoolSize={pool}",
+        f"r.Streaming.MaxTempMemoryAllowed={temp}",
+        f"r.Nanite.Streaming.StreamingPoolSize={nanite}",
+        "r.Streaming.LimitPoolSizeToVRAM=1",
+        "r.Streaming.UseFixedPoolSize=0",
+        "r.Streaming.FullyLoadUsedTextures=0",
+        "r.TextureStreaming=1",
+        "r.VT.PoolSizeScale=0.5",
+        "r.RenderTargetPoolMin=200",
+        f"r.Shadow.Virtual.MaxPhysicalPages={vsm_pages}",
+        "r.LumenScene.SurfaceCache.AtlasSize=2048",
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -578,6 +606,7 @@ class Manager:
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
+        overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
         if self.gpu:  # por último: a VRAM da GPU vale mais que os pools fixos de um perfil ou opção
             for name in MAIN_SECTIONS:
                 overlay(find_section(sections, name), memory_lines(self.gpu))
@@ -879,8 +908,10 @@ def game_status() -> str:
 
 def gpu_status(gpu: Gpu | None) -> str:
     if gpu is None:
-        return paint("não detectada: os pools de memória ficam como estão", YELLOW)
-    return f"{gpu.name} | {gpu.memory_mb / 1024:.0f} GB | pool de texturas {vram_tier(gpu)[0]} MB"
+        return paint(f"não detectada: teto de {MAX_GPU_MEMORY_PERCENT}% da VRAM via Engine.ini", YELLOW)
+    pool, _, nanite = vram_tier(gpu)
+    return (f"{gpu.name} | {gpu.memory_mb / 1024:.0f} GB | "
+            f"pool {pool} MB + Nanite {nanite} MB (máx. {MAX_GPU_MEMORY_PERCENT}%: {max_gpu_memory_mb(gpu)} MB)")
 
 
 def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) -> None:
@@ -920,21 +951,22 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
 
 def vram_tip() -> str:
     rows, above = [], None
-    for floor, pool, temp in VRAM_TIERS:
+    for floor, pool, temp, nanite in VRAM_TIERS:
         band = f"{floor} GB ou mais" if above is None else f"{floor} a {above} GB" if floor else f"menos de {above} GB"
-        rows.append(f"{band:<15} {pool:>6} MB {temp:>9} MB")
+        rows.append(f"{band:<15} {pool:>6} MB {temp:>9} MB {nanite:>6} MB")
         above = floor
     return "\n".join([
         "O programa lê a memória dedicada da GPU com mais VRAM (pelo DXGI) e, em todo perfil ou opção que",
-        "instala, grava o pool de texturas e a memória temporária do streaming. Esses valores vencem os pools",
-        "fixos de um perfil ou opção, como o do Reduce Stutters.",
+        "instala, aplica pools reduzidos à metade e nunca permite ultrapassar 50% da VRAM da GPU.",
+        "Esses valores vencem os pools fixos de um perfil ou opção, como o do Reduce Stutters.",
         "",
-        f"{'VRAM':<15} {'Pool':>9} {'Temporária':>12}",
+        f"{'VRAM':<15} {'Pool':>9} {'Temporária':>12} {'Nanite':>9}",
         *rows,
         "",
-        "r.Streaming.LimitPoolSizeToVRAM=1 impede o pool de passar da VRAM disponível.",
-        "Os pools seguem os limites por VRAM do gerador de engine.ini do NotMeter para o AION 2. A NCSOFT não",
-        "confirma que o jogo respeite essas chaves: se faltar textura, desinstale tudo para voltar ao original.",
+        "Também grava [TextureStreaming] PoolSizeVRAMPercentage=50, r.Streaming.LimitPoolSizeToVRAM=1,",
+        "r.VT.PoolSizeScale=0.5, r.RenderTargetPoolMin=200, r.Shadow.Virtual.MaxPhysicalPages=2048",
+        "(1024 abaixo de 5 GB) e r.LumenScene.SurfaceCache.AtlasSize=2048. A NCSOFT não confirma que o",
+        "jogo respeite essas chaves: se faltar textura, desinstale tudo para voltar ao original.",
     ])
 
 

@@ -117,7 +117,7 @@ class UltraRealisticProfile(unittest.TestCase):
             self.assertEqual("1", ini[name]["r.shadow.virtual.cache"])
             self.assertEqual("16", ini[name]["r.maxanisotropy"])
             self.assertEqual("1", ini[name]["r.texturestreaming"])
-            self.assertEqual("4096", ini[name]["r.streaming.poolsize"])
+            self.assertEqual("2048", ini[name]["r.streaming.poolsize"])
             self.assertNotIn("r.psoprecache.resources", ini[name])
         self.assertEqual("keep", ini["Core.System"]["paths"])
 
@@ -144,17 +144,23 @@ class UltraRealisticProfile(unittest.TestCase):
 class GpuMemory(unittest.TestCase):
     def test_pool_follows_the_vram_the_driver_reports(self):
         # Placas reais informam um pouco menos que a etiqueta: a RTX 5070 de 12 GB informa 11943 MB.
-        pools = {24464: 6144, 11943: 4096, 8176: 3500, 5984: 2600, 4096: 1800, 128: 1400}
+        pools = {24464: 3072, 11943: 2048, 8176: 1750, 5984: 1300, 4096: 900}
         for memory_mb, pool in pools.items():
             self.assertIn(f"r.Streaming.PoolSize={pool}", av.memory_lines(av.Gpu("GPU", memory_mb)), memory_mb)
+
+    def test_pools_never_exceed_half_of_the_vram(self):
+        for memory_mb in (128, 1024, 2048, 4096, 8176, 11943, 24464):
+            pool, temp, nanite = av.vram_tier(av.Gpu("GPU", memory_mb))
+            self.assertLessEqual(pool + nanite, memory_mb // 2, memory_mb)
 
     def test_the_gpu_pool_replaces_the_fixed_pool_of_reduce_stutters_in_every_main_section(self):
         fixed = installed("6- Clear Visuals", ["S"])
         sized = installed("6- Clear Visuals", ["S"], av.Gpu("RTX 5070", 11943))
         for name in av.MAIN_SECTIONS:
-            self.assertEqual("768", fixed[name]["r.streaming.poolsize"], name)  # sem GPU detectada, vale o do arquivo
-            self.assertEqual("4096", sized[name]["r.streaming.poolsize"], name)
-            self.assertEqual("512", sized[name]["r.streaming.maxtempmemoryallowed"], name)
+            self.assertEqual("384", fixed[name]["r.streaming.poolsize"], name)  # sem GPU detectada, vale o do arquivo
+            self.assertEqual("2048", sized[name]["r.streaming.poolsize"], name)
+            self.assertEqual("256", sized[name]["r.streaming.maxtempmemoryallowed"], name)
+        self.assertEqual("50", sized["TextureStreaming"]["poolsizevrampercentage"])
 
 
 if __name__ == "__main__":
