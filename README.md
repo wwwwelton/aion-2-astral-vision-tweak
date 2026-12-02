@@ -45,9 +45,11 @@ Use as setas e Enter, ou as teclas abaixo:
 | 2. Default | Sombras e reflexos estáveis |
 | 3. Normal | Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais |
 | 4. High | Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas |
-| 5. Very High | Lumen e Nanite ativados, com todas as otimizações de nitidez |
-| 6. Clear Visuals | Só remove profundidade de campo, granulação, aberração cromática e motion blur; o resto fica como o jogo traz |
+| 5. Very High | Lumen e Nanite ativados; cabelo e sombras de contato seguem a configuração do jogo |
+| 6. Clear Visuals | Remove profundidade de campo, granulação, aberração cromática e motion blur, com os mesmos ajustes de memória dos demais perfis |
 | 7. Ultra Realistic | Lumen Epic, reflexos em resolução completa, sombras suaves, texturas 16x e distância 10x; custo alto em cenas densas |
+
+Nos perfis 2–5, as variantes com sombras padrão usam até oito raios SMRT e quatro amostras locais em vez de 22; as variantes Astral mantêm seus valores próprios. O perfil 5 também deixa o jogo controlar cabelo e sombras de contato e amplia o limite de roughness dos reflexos Lumen para 0,4. Isso pode melhorar detalhes ou reduzir custo de sombras, mas também pode aumentar o custo de cabelo, sombras de contato e reflexos. A eficácia depende da build do jogo e não foi medida.
 
 O menu **Dicas** traz as variantes, as configurações recomendadas no jogo, o que fazer se a imagem ficar nítida demais ou você perder FPS, e o link do [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), que compila os shaders antes de jogar e deixa o jogo mais fluido. Se usá-lo, não ative o gravador dele no AION 2: ele coloca uma DLL na pasta do jogo, e o próprio SCSKiller avisa que isso pode dar ban em jogos com anti-cheat.
 
@@ -159,7 +161,7 @@ São opções separadas: só entram no `Engine.ini` se você as marcar, e valem 
 
 ### Memória da GPU
 
-O uso de memória foi reduzido à metade, e o programa **nunca permite mais de 50% da VRAM da GPU**. Ele lê a memória dedicada pelo DXGI e, em todo perfil ou opção que instala, grava `r.Streaming.PoolSize`, `r.Streaming.MaxTempMemoryAllowed` e `r.Nanite.Streaming.StreamingPoolSize`, com pool de texturas + Nanite limitados a metade da VRAM. Esses valores vencem os pools fixos de um perfil ou opção.
+O programa configura orçamentos de memória, não um limite para toda a VRAM usada pelo jogo. Ele lê a memória dedicada pelo DXGI e grava `r.Streaming.PoolSize`, `r.Streaming.MaxTempMemoryAllowed` e `r.Nanite.Streaming.StreamingPoolSize`; a soma dos pools de texturas e Nanite é limitada a 50% da VRAM detectada. Outros recursos da GPU também consomem memória. Esses valores vencem os pools fixos de um perfil ou opção.
 
 | VRAM | Pool de texturas | Memória temporária | Pool Nanite |
 |---|---|---|---|
@@ -170,7 +172,7 @@ O uso de memória foi reduzido à metade, e o programa **nunca permite mais de 5
 | 3 a 5 GB | 900 MB | 128 MB | 128 MB |
 | menos de 3 GB | 700 MB | 128 MB | 128 MB (cortado para caber em 50%) |
 
-Todos os 46 `Engine.ini` dos perfis 1–7 também trazem, nas quatro seções principais, `r.Streaming.LimitPoolSizeToVRAM=1`, `r.Streaming.FullyLoadUsedTextures=0`, `r.Nanite.Streaming.StreamingPoolSize=256`, `r.VT.PoolSizeScale=0.5`, `r.RenderTargetPoolMin=200`, `r.Shadow.Virtual.MaxPhysicalPages=2048`, `r.LumenScene.SurfaceCache.AtlasSize=2048` e `r.ForceHighestMipOnUITextures=0`, além de `[TextureStreaming] PoolSizeVRAMPercentage=50`. Assim o teto de 50% vale mesmo se a detecção da GPU falhar. O Reduce Stutters (`S`) usa pools de 384 MB e cache de I/O de 128 MB. O `X` continua trocando memória por menos travadas: deixe-o desligado se quiser o menor consumo.
+Os `Engine.ini` dos perfis também incluem ajustes de streaming, Nanite, virtual textures, sombras e Lumen, além de `[TextureStreaming] PoolSizeVRAMPercentage=50`. Essas configurações não garantem um teto para a VRAM total, inclusive quando a detecção da GPU falha. O Reduce Stutters (`S`) usa pools de 384 MB e cache de I/O de 128 MB. O `X` continua trocando memória por menos travadas: deixe-o desligado se quiser o menor consumo.
 
 A NCSOFT não confirma que o jogo respeite essas chaves; o teto é um limite de orçamento da engine, não uma garantia medida. Se faltar textura ou aparecer pop-in, desinstale tudo para voltar ao original.
 

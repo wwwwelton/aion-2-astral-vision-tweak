@@ -55,7 +55,7 @@ LEVEL_INFO = {
     "3": "Mais sombras e AO melhor; Astral Shadows e nuvens opcionais",
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
-    "6": "Só remove profundidade de campo, granulação, aberração cromática e motion blur",
+    "6": "Remove efeitos de imagem e ajusta pools de memória",
     "7": "Lumen Epic, sombras suaves e distância 10x (alto custo)",
 }
 VARIANT_INFO = {

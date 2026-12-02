@@ -211,6 +211,27 @@ class UpscalerOptions(unittest.TestCase):
             self.assertEqual(original, path.read_text(encoding="utf-8"))
 
 
+class HighQualityProfiles(unittest.TestCase):
+    def test_shadow_budgets_and_very_high_quality_across_variants(self):
+        for level in ("2- Default", "3- Normal", "4- High", "5- Very High"):
+            for path in (REPO / level).rglob("Engine.ini"):
+                ini = installed(path.parent.relative_to(REPO).as_posix())
+                for name in av.MAIN_SECTIONS:
+                    settings = ini[name]
+                    astral = "Astral Shadows" in path.parts
+                    for key in ("r.shadow.virtual.smrt.raycountdirectional",
+                                "r.shadow.virtual.smrt.raycountlocal"):
+                        self.assertEqual("0" if astral else "8", settings[key], str(path))
+                    self.assertEqual("0" if astral else "4",
+                                     settings["r.shadow.virtual.smrt.samplesperraylocal"], str(path))
+                    if level == "5- Very High":
+                        self.assertEqual("0.4", settings["r.lumen.reflections.maxroughnesstotrace"], str(path))
+                        self.assertNotIn("r.hairstrands.enable", settings, str(path))
+                        self.assertNotIn("r.contactshadows", settings, str(path))
+                        self.assertNotIn("r.capsuleshadows", settings, str(path))
+                        self.assertNotIn("r.minroughnessoverride", settings, str(path))
+
+
 class UltraRealisticProfile(unittest.TestCase):
     def test_quality_distance_and_gpu_budget_survive_installation(self):
         ini = installed("7- Ultra Realistic", gpu=av.Gpu("RTX 5070", 11943))
