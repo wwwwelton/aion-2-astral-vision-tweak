@@ -1,0 +1,35 @@
+[SystemSettings]
+; PSO Precaching
+r.PSOPrecaching=1
+r.PSOPrecache.Components=1
+r.PSOPrecache.Resources=1
+r.PSOPrecache.GlobalShaders=1
+r.PSOPrecache.ProxyCreationWhenPSOReady=1
+r.PSOPrecache.ProxyCreationDelayStrategy=1
+r.PSOPrecaching.WaitForHighPriorityRequestsOnly=0
+r.PSOPrecache.UseBackgroundThreadForCollection=1
+r.PSOPrecache.Validation=0
+
+; PSO Memory Cache
+r.PSOPrecache.KeepInMemoryUntilUsed=1
+r.PSOPrecache.KeepInMemoryGraphicsMaxNum=2048
+r.PSOPrecache.KeepInMemoryComputeMaxNum=1024
+D3D12.PSOPrecache.KeepLowLevel=0
+
+; PSO Multithreading
+r.pso.PrecompileThreadPoolSize=16
+r.pso.PrecompileThreadPoolPercentOfHardwareThreads=50
+r.pso.PrecompileThreadPoolSizeMin=4
+r.pso.PrecompileThreadPoolSizeMax=16
+
+; Shader Pipeline Cache
+r.ShaderPipelineCache.Enabled=1
+r.ShaderPipelineCache.StartupMode=1
+r.ShaderPipelineCache.BatchSize=128
+r.ShaderPipelineCache.BatchTime=16
+r.ShaderPipelineCache.BackgroundBatchSize=8
+r.ShaderPipelineCache.BackgroundBatchTime=2
+
+; DirectX 12 Persistent Cache
+D3D12.PSO.DiskCache=1
+D3D12.PSO.DriverOptimizedDiskCache=1

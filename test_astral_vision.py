@@ -54,6 +54,50 @@ class ExtraOptions(unittest.TestCase):
         self.assertEqual("1", system["r.createshadersonload"])
 
 
+class ShaderCompileOption(unittest.TestCase):
+    def test_optional_system_settings_and_conflict_precedence(self):
+        baseline = installed("6- Clear Visuals")
+        enabled = installed("6- Clear Visuals", ["Z"])
+        self.assertNotIn("r.psoprecache.globalshaders", baseline["SystemSettings"])
+        expected = {
+            "r.psoprecaching": "1", "r.psoprecache.components": "1",
+            "r.psoprecache.resources": "1", "r.psoprecache.globalshaders": "1",
+            "r.psoprecache.proxycreationwhenpsoready": "1",
+            "r.psoprecache.proxycreationdelaystrategy": "1",
+            "r.psoprecaching.waitforhighpriorityrequestsonly": "0",
+            "r.psoprecache.usebackgroundthreadforcollection": "1",
+            "r.psoprecache.validation": "0",
+            "r.psoprecache.keepinmemoryuntilused": "1",
+            "r.psoprecache.keepinmemorygraphicsmaxnum": "2048",
+            "r.psoprecache.keepinmemorycomputemaxnum": "1024",
+            "d3d12.psoprecache.keeplowlevel": "0",
+            "r.pso.precompilethreadpoolsize": "16",
+            "r.pso.precompilethreadpoolpercentofhardwarethreads": "50",
+            "r.pso.precompilethreadpoolsizemin": "4",
+            "r.pso.precompilethreadpoolsizemax": "16",
+            "r.shaderpipelinecache.enabled": "1",
+            "r.shaderpipelinecache.startupmode": "1",
+            "r.shaderpipelinecache.batchsize": "128",
+            "r.shaderpipelinecache.batchtime": "16",
+            "r.shaderpipelinecache.backgroundbatchsize": "8",
+            "r.shaderpipelinecache.backgroundbatchtime": "2",
+            "d3d12.pso.diskcache": "1", "d3d12.pso.driveroptimizeddiskcache": "1",
+        }
+        for name in av.MAIN_SECTIONS:
+            if name == "SystemSettings":
+                for key, value in expected.items():
+                    self.assertEqual(value, enabled[name][key], key)
+            else:
+                self.assertEqual(baseline[name], enabled[name])
+        for options in (["S", "X", "Y", "Z"], ["Z", "Y", "X", "S"]):
+            combined = installed("6- Clear Visuals", options)["SystemSettings"]
+            self.assertEqual("1", combined["r.shaderpipelinecache.startupmode"])
+            self.assertEqual("0", combined["d3d12.psoprecache.keeplowlevel"])
+        restored = installed("6- Clear Visuals", ["S", "X", "Y"])["SystemSettings"]
+        self.assertEqual("2", restored["r.shaderpipelinecache.startupmode"])
+        self.assertEqual("1", restored["d3d12.psoprecache.keeplowlevel"])
+
+
 class UpscalerOptions(unittest.TestCase):
     def test_f_preserves_quality_selection_and_restores_reactive_mask_contributions(self):
         ini = installed("6- Clear Visuals", ["F"])

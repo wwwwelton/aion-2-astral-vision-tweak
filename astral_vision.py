@@ -83,6 +83,7 @@ OPTION_FILES = (
     ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
     ("X", "Experimental.txt", "Experimental: menos travadas, mais nitidez (usa mais memória)"),
     ("Y", "Experimental UE5.txt", "Experimental UE 5.3: PSO e Lumen async (teste A/B)"),
+    ("Z", "Experimental Shader Compile.txt", "Experimental: Shader Compile / PSO (CPU/RAM elevados)"),
 )
 
 

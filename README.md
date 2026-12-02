@@ -29,6 +29,7 @@ Use as setas e Enter, ou as teclas abaixo:
 | `T` | Distance View Low: menos distância de desenho e de detalhe |
 | `X` | Experimental: menos travadas e texturas mais nítidas, usando mais memória |
 | `Y` | Experimental UE 5.3: PSO de recursos e Lumen assíncrono; teste opcional, pode piorar desempenho |
+| `Z` | Experimental: Shader Compile / PSO; pode aumentar CPU, RAM e tempo de carregamento |
 | `P` | Marca ou desmarca o `Engine.ini` como somente leitura |
 | `U` | Desinstala tudo e restaura o `Engine.ini` original |
 | `B` / `R` | Cria um backup / restaura um backup |
@@ -85,6 +86,14 @@ Fontes consultadas, selecionadas explicitamente para **UE 5.3** (não comprovam 
 - [Texture Streaming Configuration](https://dev.epicgames.com/documentation/en-us/unreal-engine/texture-streaming-configuration-in-unreal-engine?application_version=5.3): pools, atualização e riscos de manter todos os mips.
 - [PSO Precaching](https://dev.epicgames.com/documentation/unreal-engine/pso-precaching-for-unreal-engine?application_version=5.3): suporte D3D12, recursos, proxies e consumo de memória.
 
+
+### Experimental Shader Compile / PSO (`Z`)
+
+Opção independente, desligada por padrão e embutida no executável. Aplica o [bloco solicitado](Experimental%20Shader%20Compile.txt) somente em `[SystemSettings]`, preservando todos os valores: precaching, retenção de PSOs, pool de threads, lotes de compilação e caches persistentes D3D12.
+
+`Z` é aplicado depois de `S`, `X` e `Y`, independentemente da ordem em que você marca as teclas. Na seção `[SystemSettings]`, substitui, por exemplo, `StartupMode=2` de `S` por `1`, e `KeepLowLevel=1` de `X` por `0`. Não remove as cópias dessas opções nas outras seções; para um teste isolado, deixe `S`, `X` e `Y` desligados. Desmarcar `Z` recompõe o INI pelo backup e pelas opções restantes.
+
+**Experimental não significa suporte confirmado na UE 5.3/AION 2.** As chaves podem ser ignoradas ou depender da versão do plugin/engine. Foram mantidos tanto o pool fixo de 16 threads quanto o percentual de 50% e os limites 4–16, conforme solicitado; isso não garante uso efetivo de 50% da CPU. Retenção de PSOs e lotes maiores podem aumentar RAM, carregamentos e travadas. Compare a mesma cena antes/depois; não há ganho de desempenho ou estabilidade medido no jogo.
 
 ### FSR, DLSS, XeSS e Frame Generation
 
