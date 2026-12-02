@@ -44,14 +44,73 @@ class ClearVisualsProfile(unittest.TestCase):
 
 
 class ExtraOptions(unittest.TestCase):
-    def test_vsync_distance_and_experimental_can_be_chosen_and_write_their_keys(self):
+    def test_distance_and_experimental_can_be_chosen_without_vsync(self):
         manager = av.Manager(Path(tempfile.gettempdir()) / "Engine.ini", REPO)
         self.assertEqual([], manager.problems)
-        self.assertLessEqual({"V", "T", "X"}, {option.key for option in manager.options})
-        system = installed("6- Clear Visuals", ["V", "T", "X"])["SystemSettings"]
-        self.assertEqual("0", system["r.vsync"])
+        self.assertLessEqual({"T", "X"}, {option.key for option in manager.options})
+        self.assertNotIn("V", {item.key for item in av.menu_items(manager)})
+        system = installed("6- Clear Visuals", ["T", "X"])["SystemSettings"]
+        self.assertNotIn("r.vsync", system)
         self.assertEqual("0.4", system["r.viewdistancescale"])
         self.assertEqual("1", system["r.createshadersonload"])
+
+
+class MovementOption(unittest.TestCase):
+    def test_requested_values_stay_in_their_sections(self):
+        baseline = installed("6- Clear Visuals")
+        enabled = installed("6- Clear Visuals", ["M"])
+        expected = {
+            "SystemSettings": {
+                "r.oneframethreadlag": "0", "r.finishcurrentframe": "0",
+                "r.gtsynctype": "1",
+                "r.rhicmdbypass": "0", "t.allowframeratesmoothing": "0",
+                "a.uro.enable": "0", "a.parallelanimevaluation": "1",
+                "a.parallelanimupdate": "1", "a.parallelaniminterpolation": "1",
+                "a.parallelanimcompletion": "1", "p.netenablemovecombining": "1",
+                "ballowmovementwhilecasting": "True", "bcancelmovementonskillcast": "False",
+                "bcancelcastingonmovement": "False", "benableanimationlock": "False",
+                "bprioritizemovementinput": "True", "bresumemovementaftercasting": "True",
+            },
+            "/Script/Engine.Engine": {"bsmoothframerate": "False"},
+            "/Script/Engine.InputSettings": {
+                "benablemousesmoothing": "False", "benablefovscaling": "False",
+                "benablelegacyinputscales": "False",
+            },
+            "WindowsApplication.Accessibility": {
+                "stickykeyshotkey": "False", "togglekeyshotkey": "False",
+                "filterkeyshotkey": "False", "stickykeysconfirmation": "False",
+                "togglekeysconfirmation": "False", "filterkeysconfirmation": "False",
+            },
+        }
+        for section, values in expected.items():
+            for key, value in values.items():
+                self.assertEqual(value, enabled[section][key], key)
+                self.assertNotIn(key, baseline.get(section, {}))
+                for other_section, other_values in enabled.items():
+                    if other_section != section:
+                        self.assertNotIn(key, other_values)
+        for options in (["M", "Z"], ["Z", "M"]):
+            combined = installed("6- Clear Visuals", options)
+            self.assertEqual("True", combined["SystemSettings"]["ballowmovementwhilecasting"])
+            self.assertEqual("16", combined["SystemSettings"]["r.pso.precompilethreadpoolsize"])
+
+    def test_retired_vsync_option_is_removed_and_m_preserves_original_vsync(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = "[SystemSettings]\nr.VSync=1\nrhi.SyncInterval=1\n"
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.ensure_original()
+            path.write_text(original.replace("=1", "=0"), encoding="utf-8")
+            manager.state["options"] = ["V"]
+            manager.apply(None, ["V", "M"])
+            self.assertEqual(["M"], manager.state["options"])
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("r.VSync=1", text)
+            self.assertIn("rhi.SyncInterval=1", text)
+            manager.apply(None, ["V"])
+            self.assertEqual([], manager.state["options"])
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
 
 
 class ShaderCompileOption(unittest.TestCase):

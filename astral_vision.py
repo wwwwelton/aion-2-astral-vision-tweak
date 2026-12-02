@@ -79,11 +79,11 @@ OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
     ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
     ("S", "Reduce Stutters.txt", "Reduce Stutters"),
-    ("V", "VSync.txt", "VSync desligado"),
     ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
     ("X", "Experimental.txt", "Experimental: menos travadas, mais nitidez (usa mais memória)"),
     ("Y", "Experimental UE5.txt", "Experimental UE 5.3: PSO e Lumen async (teste A/B)"),
     ("Z", "Experimental Shader Compile.txt", "Experimental: Shader Compile / PSO (CPU/RAM elevados)"),
+    ("M", "Experimental Movement.txt", "Experimental: Movimentação / Latência (cast não verificado)"),
 )
 
 
@@ -614,6 +614,8 @@ class Manager:
         return render_ini(sections)
 
     def apply(self, profile: str | None, option_keys: list[str]) -> str:
+        available = {option.key for option in self.options}
+        option_keys = [key for key in option_keys if key in available]
         if not profile and not option_keys:
             return self.uninstall()
         require_game_closed()

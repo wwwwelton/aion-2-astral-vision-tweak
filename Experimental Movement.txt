@@ -1,0 +1,40 @@
+[SystemSettings]
+; Input Latency
+r.OneFrameThreadLag=0
+r.FinishCurrentFrame=0
+r.GTSyncType=1
+r.RHICmdBypass=0
+t.AllowFrameRateSmoothing=0
+
+; Animation and Movement
+a.URO.Enable=0
+a.ParallelAnimEvaluation=1
+a.ParallelAnimUpdate=1
+a.ParallelAnimInterpolation=1
+a.ParallelAnimCompletion=1
+p.NetEnableMoveCombining=1
+
+; Experimental Movement While Casting
+; Unverified AION 2 Settings
+bAllowMovementWhileCasting=True
+bCancelMovementOnSkillCast=False
+bCancelCastingOnMovement=False
+bEnableAnimationLock=False
+bPrioritizeMovementInput=True
+bResumeMovementAfterCasting=True
+
+[/Script/Engine.Engine]
+bSmoothFrameRate=False
+
+[/Script/Engine.InputSettings]
+bEnableMouseSmoothing=False
+bEnableFOVScaling=False
+bEnableLegacyInputScales=False
+
+[WindowsApplication.Accessibility]
+StickyKeysHotkey=False
+ToggleKeysHotkey=False
+FilterKeysHotkey=False
+StickyKeysConfirmation=False
+ToggleKeysConfirmation=False
+FilterKeysConfirmation=False

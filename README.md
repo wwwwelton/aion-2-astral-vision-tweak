@@ -25,11 +25,11 @@ Use as setas e Enter, ou as teclas abaixo:
 | `G` | FSR Frame Generation; não liga outro upscaler; use só um gerador por vez |
 | `F` | Base de estabilidade FSR; DLSS/XeSS mantêm os padrões e a qualidade do jogo |
 | `S` | Reduce Stutters |
-| `V` | VSync desligado |
 | `T` | Distance View Low: menos distância de desenho e de detalhe |
 | `X` | Experimental: menos travadas e texturas mais nítidas, usando mais memória |
 | `Y` | Experimental UE 5.3: PSO de recursos e Lumen assíncrono; teste opcional, pode piorar desempenho |
 | `Z` | Experimental: Shader Compile / PSO; pode aumentar CPU, RAM e tempo de carregamento |
+| `M` | Experimental: Movimentação / Latência; ajustes de cast não verificados, altera suavização e acessibilidade |
 | `P` | Marca ou desmarca o `Engine.ini` como somente leitura |
 | `U` | Desinstala tudo e restaura o `Engine.ini` original |
 | `B` / `R` | Cria um backup / restaura um backup |
@@ -95,6 +95,18 @@ Opção independente, desligada por padrão e embutida no executável. Aplica o 
 
 **Experimental não significa suporte confirmado na UE 5.3/AION 2.** As chaves podem ser ignoradas ou depender da versão do plugin/engine. Foram mantidos tanto o pool fixo de 16 threads quanto o percentual de 50% e os limites 4–16, conforme solicitado; isso não garante uso efetivo de 50% da CPU. Retenção de PSOs e lotes maiores podem aumentar RAM, carregamentos e travadas. Compare a mesma cena antes/depois; não há ganho de desempenho ou estabilidade medido no jogo.
 
+### Experimental Movimentação / Latência (`M`)
+
+Opção independente, desligada por padrão, com o [bloco solicitado](Experimental%20Movement.txt) embutido no executável. Preserva os valores nas quatro seções indicadas: `[SystemSettings]`, `[/Script/Engine.Engine]`, `[/Script/Engine.InputSettings]` e `[WindowsApplication.Accessibility]`. É aplicada por último entre as opções; conflitos na mesma seção usam os valores de `M`, sem remover cópias nas outras seções.
+
+**As seis chaves de movimento durante cast são não verificadas para o AION 2.** Não há garantia de que sejam reconhecidas nem de que alterem animation lock, cancelamento ou movimento durante habilidades. O INI não garante mudar regras do servidor; este preset não injeta código nem contorna anti-cheat.
+
+O bloco desliga suavização, altera escalas de entrada e desativa os atalhos/confirmações de StickyKeys, ToggleKeys e FilterKeys na configuração da aplicação — não edita o Registro do Windows. Pode mudar a sensação do mouse e afetar quem depende desses recursos de acessibilidade. Desligar URO pode aumentar trabalho de animação na CPU; paralelismo e sincronização podem piorar os tempos de frame. Não há medição de latência ou estabilidade no jogo.
+
+Desmarcar `M` recompõe o INI usando o backup e as outras opções; feche e reabra o jogo para testar. Para isolar o efeito, comece sem outras opções de latência e compare a mesma situação.
+
+A opção `V` foi removida, assim como `r.VSync=0` e `rhi.SyncInterval=0` do preset `M`, para preservar a escolha de VSync. Se usava `V`, reaplique seu perfil/opções ou use `U` para retirar o ajuste antigo; apenas atualizar o executável não modifica o INI já instalado. Opções removidas deixam de constar no estado na próxima aplicação.
+
 ### FSR, DLSS, XeSS e Frame Generation
 
 **Não existe uma configuração que maximize FPS e qualidade simultaneamente.** Comece com **Quality** no menu do jogo; use Balanced/Performance se precisar de mais desempenho e aceite a perda de detalhe. DLAA, FSR Native AA e XeSS Anti-Aliasing usam resolução nativa: priorizam imagem, não ganho por renderizar menos pixels. Em cenas limitadas pela CPU, reduzir resolução pode não melhorar FPS.
@@ -131,11 +143,10 @@ O mod recomenda as opções abaixo, que você precisa colar manualmente em **Ste
 -xgeshadercompile -nothreadtimeout
 ```
 
-### VSync, Distance View Low e experimental
+### Distance View Low e experimental
 
 São opções separadas: só entram no `Engine.ini` se você as marcar, e valem mais que os perfis e que os ajustes do jogo.
 
-- **VSync desligado** (`V`) grava `r.VSync=0` e `RHI.SyncInterval=0`.
 - **Distance View Low** (`T`) reduz a distância de desenho e de detalhe de players, mobs, objetos, vegetação, terreno, sombras, luzes e decalques. As chaves estão em [Distance View Low.txt](Distance%20View%20Low.txt). Mobs e players aparecem mais perto. Não há confirmação de quais dessas chaves o AION 2 respeita.
 - **Experimental** (`X`) testa uma troca de memória por menos travadas e mais nitidez. Recomendado com 8 GB de VRAM ou mais. As chaves constam na [referência de variáveis de console da Epic](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-console-variables-reference), mas seu efeito e a versão exata da engine do AION 2 não foram confirmados:
 
