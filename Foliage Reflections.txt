@@ -1,0 +1,6 @@
+Optional reduction of dedicated Lumen reflection rays on foliage.
+Compare leaves and wet surfaces. Requires the game's Lumen integration; no measured FPS gain.
+
+r.Lumen.Reflections.MaxRoughnessToTraceForFoliage=0
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3

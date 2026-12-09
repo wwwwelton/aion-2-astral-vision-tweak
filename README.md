@@ -1,6 +1,6 @@
 # AION 2 Astral Vision Tweak
 
-Instalador de terminal para aplicar os perfis do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3) no **AION 2 Global da Steam**. Ele grava o perfil e as opções escolhidas no `Engine.ini` do jogo e mantém backups para você poder voltar atrás.
+Instalador de terminal para aplicar os perfis do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3) no **AION 2 Global da Steam**. Grava perfis e opções no `Engine.ini`, oferece perfis DLSS experimentais e permite editar outros `.ini` da mesma pasta com backups independentes.
 
 ## Baixar
 
@@ -10,7 +10,7 @@ As versões anteriores estão em [Releases](https://github.com/wwwwelton/aion-2-
 
 ## Como usar
 
-1. **Feche o jogo.** Com o `AION2.exe` aberto, o programa bloqueia qualquer alteração no `Engine.ini`.
+1. **Feche o jogo.** Com o `AION2.exe` aberto, o programa bloqueia alterações nos `.ini`; o diagnóstico continua disponível.
 2. Abra o `AstralVision.exe`. Se o SmartScreen avisar, clique em **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o `.exe` usa um certificado autoassinado, sem reputação no Windows.
 3. Na primeira execução, o programa cria o `Engine.ini.original.bak` e pergunta sobre o certificado. Veja [Assinatura](#assinatura) antes de responder; se preferir, escolha **Agora não**, pois o programa funciona do mesmo jeito.
 4. Pressione uma tecla de `1` a `7` para instalar um perfil e escolha a variante, quando houver. Só um perfil fica instalado por vez: instalar outro substitui o atual.
@@ -21,11 +21,18 @@ Use as setas e Enter, ou as teclas abaixo:
 | Tecla | Ação |
 |---|---|
 | `1` a `7` | Instala um perfil. Na tecla do perfil já instalado, troca a variante (ou reinstala, nos perfis 6 e 7) ou desinstala |
-| `A` `E` `L` | Additions: melhorar iluminação, remover efeitos de skills e reduzir latência |
+| `8` | Perfis DLSS experimentais do documento e seletores de modelo, escala, geração de quadros e distância |
+| `9` | Consulta DLLs do jogo Steam aberto ou busca chaves de combate nos `.ini`, sem alterar arquivos |
+| `A` `L` | Additions: melhorar iluminação e reduzir latência |
 | `G` | FSR Frame Generation; não liga outro upscaler; use só um gerador por vez |
 | `F` | Base de estabilidade FSR; DLSS/XeSS mantêm os padrões e a qualidade do jogo |
-| `S` | Reduce Stutters |
-| `T` | Distance View Low: menos distância de desenho e de detalhe |
+| `S` | PSO conservador: sem cortes de partículas, pools fixos ou supressão de logs |
+| `H` | Lumen econômico: menos precisão de iluminação e reflexos |
+| `J` | Reflexos econômicos na vegetação |
+| `K` | Reduz sombras não Nanite na neblina; teste em cenas densas |
+| `O` | Distância extrema 10x; alto custo de CPU/GPU e streaming |
+| `T` | Distance View Low: menos distância e detalhe; vence `O` e pode afetar indicadores de combate |
+| `N` | Memória pelo jogo/backup original: retira overrides de pools e streaming dos perfis |
 | `X` | Experimental: menos travadas e texturas mais nítidas, usando mais memória |
 | `Y` | Experimental UE 5.3: PSO de recursos e Lumen assíncrono; teste opcional, pode piorar desempenho |
 | `Z` | Experimental: Shader Compile / PSO; pode aumentar CPU, RAM e tempo de carregamento |
@@ -33,6 +40,7 @@ Use as setas e Enter, ou as teclas abaixo:
 | `P` | Marca ou desmarca o `Engine.ini` como somente leitura |
 | `U` | Desinstala tudo e restaura o `Engine.ini` original |
 | `B` / `R` | Cria um backup / restaura um backup |
+| `I` | Edita uma chave existente ou restaura backups de outros `.ini` da mesma pasta |
 | `C` | Assinatura e certificado do `.exe` |
 | `D` | Dicas do mod |
 | `Q` | Sair |
@@ -47,25 +55,48 @@ Use as setas e Enter, ou as teclas abaixo:
 | 4. High | Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas |
 | 5. Very High | Lumen e Nanite ativados; cabelo e sombras de contato seguem a configuração do jogo |
 | 6. Clear Visuals | Remove profundidade de campo, granulação, aberração cromática e motion blur, com os mesmos ajustes de memória dos demais perfis |
-| 7. Ultra Realistic | Lumen Epic, reflexos em resolução completa, sombras suaves, texturas 16x e distância 10x; custo alto em cenas densas |
+| 7. Ultra Realistic | Lumen Epic, reflexos em resolução completa, sombras suaves, anisotropia 16x e distância 2x; 10x opcional com `O` |
 
 Nos perfis 2–5, as variantes com sombras padrão usam até oito raios SMRT e quatro amostras locais em vez de 22; as variantes Astral mantêm seus valores próprios. O perfil 5 também deixa o jogo controlar cabelo e sombras de contato e amplia o limite de roughness dos reflexos Lumen para 0,4. Isso pode melhorar detalhes ou reduzir custo de sombras, mas também pode aumentar o custo de cabelo, sombras de contato e reflexos. A eficácia depende da build do jogo e não foi medida.
 
 O menu **Dicas** traz as variantes, as configurações recomendadas no jogo, o que fazer se a imagem ficar nítida demais ou você perder FPS, e o link do [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), que compila os shaders antes de jogar e deixa o jogo mais fluido. Se usá-lo, não ative o gravador dele no AION 2: ele coloca uma DLL na pasta do jogo, e o próprio SCSKiller avisa que isso pode dar ban em jogos com anti-cheat.
 
-### Ultra Realistic: qualidade alta e distância máxima deste conjunto
+### Ultra Realistic: qualidade alta com distância extrema opcional
 
 O [Engine.ini do perfil 7](7-%20Ultra%20Realistic/Engine.ini) é independente dos perfis antigos. Não herda seus cortes de cabelo, nuvens, reflexos ou filtros temporais. “Ultra Realistic” é o nome do preset, não uma conversão dos assets nem garantia de realismo fotográfico.
 
-- **Distância:** `r.ViewDistanceScale=10` multiplica por dez o MaxDrawDistance dos objetos sujeitos a esse controle. É a maior distância configurada neste conjunto, não um máximo universal da UE. LODs estáticos usam escala 0,5, LODs de vegetação 2 e grama tem distância 2x; o culling da vegetação mantém escala 1. Não força LOD0, não desliga oclusão e não altera alcance do servidor, World Partition ou limites dos assets.
+- **Distância:** `r.ViewDistanceScale=2` multiplica por dois o MaxDrawDistance dos objetos sujeitos a esse controle; `O` permite 10x. Não é um máximo universal da UE. LODs estáticos usam escala 0,5, LODs de vegetação 2 e grama tem distância 2x; o culling da vegetação mantém escala 1. Não força LOD0, não desliga oclusão e não altera alcance do servidor, World Partition ou limites dos assets.
 - **Luz/reflexos:** parâmetros Epic da UE 5.3, incluindo probes com downsample 16, orçamento de 300 probes, AO de curta distância e reflexos com downsample 1 e roughness até 0,4. Não força hardware ray tracing nem Path Tracing. Lumen precisa do suporte e dos dados compilados no jogo; um INI não os cria.
 - **Sombras/geometria:** Nanite e Virtual Shadow Maps, cache ligado, oito raios SMRT e quatro amostras por raio. São valores de qualidade para tempo real, em vez de 22 amostras/raios usados em partes do perfil 5. Não liga tesselação experimental nem exige reconstrução dos assets.
-- **Texturas:** anisotropia 16x, mip bias 0, streaming ativo e pool automático conforme a VRAM. Sem carregar todas as texturas permanentemente ou reservar toda a VRAM. Se a detecção falhar, fica o pool do jogo/original.
+- **Texturas:** anisotropia 16x, mip bias 0, streaming ativo e pool conforme a VRAM detectada. `N` preserva os valores de memória/streaming do backup original em vez dos overrides do instalador. Não carrega todas as texturas permanentemente nem reserva toda a VRAM.
 - **Imagem:** bloom e exposição de qualidade alta, sem aberração cromática, motion blur ou profundidade de campo. Mantém a escolha de upscaler e sua escala no jogo; experimente DLSS/FSR Quality ou TSR para reduzir o custo.
 
-**Uso:** instale `7` inicialmente sem extras e selecione qualidade alta/Epic no jogo. As opções continuam tendo prioridade: `T` derruba a distância para 0,4 (o menu avisa); `A`, `F`, `S` e `X` também alteram iluminação, reconstrução ou memória. Não são um pacote obrigatório para o perfil 7.
+**Uso:** instale `7` inicialmente sem extras e selecione qualidade alta/Epic no jogo. `O` aumenta a distância para 10x; `T` derruba para 0,4 e vence `O`, independentemente da ordem de seleção. As demais opções também podem alterar iluminação, reconstrução ou memória; não são um pacote obrigatório.
 
-**Otimização não é ganho medido:** cache de sombras, LODs e streaming continuam ativos, mas distância 10x aumenta trabalho de CPU/GPU e tráfego de streaming. Em raids e cidades pode haver queda forte de FPS ou mais travadas. Não há validação em jogo, benchmark de 1% lows ou garantia de estabilidade. A Epic destina Cinematic ao Movie Render Queue; por isso este preset usa parâmetros Epic para iluminação em vez de maximizar todos os controles.
+**Otimização não é ganho medido:** cache de sombras, LODs e streaming continuam ativos. Mesmo 2x aumenta o alcance de objetos; 10x pode elevar bastante o custo de CPU/GPU e streaming. Não há validação em jogo, benchmark de 1% lows ou garantia de estabilidade. A Epic destina Cinematic ao Movie Render Queue; o preset usa parâmetros Epic para iluminação.
+
+### Ajustes documentados para testar separadamente
+
+As opções abaixo ficam desligadas por padrão e não instalam recursos ausentes na build do jogo:
+
+| Opção | Mudança | Limite |
+|---|---|---|
+| `H` — [Lumen econômico](Lumen%20Performance.txt) | Detail Traces desligados, probes menos densos e reflexos com downsample 2, usando escolhas High da UE 5.3 | Menos precisão; não liga Lumen nos perfis que não o habilitam |
+| `J` — [Vegetação](Foliage%20Reflections.txt) | Limite de roughness dos reflexos dedicados da vegetação em 0 | Compare folhas e superfícies molhadas |
+| `K` — [Sombras em multidões](Crowd%20Shadows.txt) | Retira geometria não Nanite das coarse pages | Pode perder sombras dessa geometria na neblina e efeitos semelhantes |
+| `O` — [Distância extrema](Extended%20Distance.txt) | `r.ViewDistanceScale=10` separado da qualidade de iluminação | Pode piorar FPS, carregamento e travadas; `T` vence |
+
+Compare uma opção por vez na mesma rota e batalha, observando tempos de frame, 1% lows, VRAM e efeitos visuais. Não há porcentagem de ganho comprovada no AION 2.
+
+### Compatibilidade e efeitos de combate
+
+A opção `E` foi removida: zerar emissores globalmente pode esconder efeitos necessários para jogar. A nova aplicação descarta `E` do estado e recompõe o arquivo pelo backup e pelas opções restantes. Atualizar o executável sozinho não altera um INI já instalado.
+
+`S` agora mantém somente precaching de PSO/componentes e shader pipeline cache. Retiramos limites de partículas, ajustes de frame latency, streaming/carregamento/GC e a supressão de logs. Não é uma correção comprovada de stutter; os controles dependem do suporte da build e podem já estar ativos.
+
+Nos [comentários do Astral Vision](https://www.nexusmods.com/aion2/mods/3?tab=posts), há relatos de ataques telegrafados do Ludra invisíveis, texturas borradas, congelamentos com Very Low + extras FSR/FG e artefatos nas Astral Shadows. As causas não foram confirmadas. Prefira Default Shadows para investigar artefatos, teste sem extras e preserve indicadores de combate; `T` também reduz decalques e alcance.
+
+O instalador não força mais pools globais de VSM, virtual textures e Surface Cache pela detecção da GPU, e o perfil 7 não fixa esses limites. Perfis antigos ainda os incluem; `N` permite retirá-los da configuração gerada. A Epic documenta que overflow do pool VSM pode corromper sombras — isso é uma hipótese de diagnóstico, não a causa comprovada dos relatos.
 
 ### Novos experimentos UE 5.3 (`Y`)
 
@@ -137,6 +168,46 @@ Fontes oficiais consultadas:
 - [NVIDIA: presets dependem de conteúdo/modo](https://developer.nvidia.com/blog/nvidia-dlss-updates-for-super-resolution-and-unreal-engine/) — referência de 2023; os presets antigos não são recomendação de modelo atual.
 - [Intel: guia oficial do plugin XeSS](https://github.com/GameTechDev/XeSSUnrealPlugin/blob/main/README.md) — modos, exposição, requisitos de escala e recomendação de usar a API integrada no jogo.
 
+### DLSS 5
+
+A [NVIDIA anunciou AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/). Na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/), o diretor informou que a integração ainda estava em desenvolvimento. A [publicação NVIDIA sobre o lançamento global](https://www.nvidia.com/en-us/geforce/news/control-resonant-gears-of-war-e-day-geforce-game-ready-driver/) descreve DLSS 4.5 Super Resolution e Multi Frame Generation.
+
+Não confirmamos disponibilidade de DLSS 5 na build instalada. Este instalador não cria suporte por INI, não troca DLLs e não injeta plugins. Use somente os recursos disponibilizados pela integração do jogo.
+
+### Perfis DLSS do documento fornecido (`8`)
+
+São uma camada independente sobre o perfil gráfico `1`–`7`, não novos níveis de qualidade. Podem ser usados também sem perfil gráfico. O menu permite aplicar, personalizar ou desativar essa camada.
+
+| Perfil | Super Resolution solicitado | Modelo SR | Geração de quadros | Distância |
+|---|---|---|---|---|
+| PvP | Performance, 50% | M (13) | Desligada | Sem override |
+| Equilíbrio | Balanced, 58% | K (11) | 2x | Sem override |
+| PvE | Performance, 50% | M (13) | 4x | Sem override |
+| Mass Combat | Performance, 50% | M (13) | Desligada | 5x experimental |
+
+Preservamos os ajustes dos blocos do documento: NGX/DLSS ligados, Reflex solicitado, VSync e resolução dinâmica desligados. O Mass Combat inclui os cortes de iluminação/sombras/reflexos, Nanite, LODs elevados de personagens, vegetação reduzida, partículas em 0,75, limites de latência e FPS ilimitado. **Esses cortes de partículas também podem afetar indicadores de combate.** Não é um perfil “sem concessões” nem uma correção validada de latência.
+
+O pool de texturas de 6144 MB do Mass Combat é uma solicitação do perfil: os orçamentos automáticos conforme a GPU continuam vencendo; `N` restaura a memória original. `O` e `T` também vencem a distância do perfil DLSS. Para usar somente a distância escolhida no menu `8`, desmarque `O` e `T`.
+
+**Personalizar perfil DLSS atual** oferece:
+
+- Escala pretendida: DLAA/nativo 100%, Quality 66,6667%, Balanced 58%, Performance 50% e Ultra Performance 33,3333%.
+- Modelo Super Resolution: Automático (0), J (10), K (11), L (12) ou M (13). Não oferecemos modelos legados, obsoletos ou reservados. O guia NVIDIA recomenda K para DLAA/Quality/Balanced, M para Performance e L para Ultra Performance.
+- Frame Generation: desligado ou multiplicadores 2x–6x, escrevendo de um a cinco quadros extras. 5x/6x exigem integração compatível; oferecer uma configuração não detecta suporte nem desbloqueia hardware.
+- Distância: sem override, 2x, 3x, 5x ou 10x. Nenhum valor supera limites de visibilidade do servidor.
+
+Aplicar uma camada DLSS desmarca `G`, desliga FSR Frame Interpolation e solicita DLSS como único upscaler, desligando FSR/XeSS SR. Enquanto estiver ativa, `G` é bloqueado para evitar geradores concorrentes; desative outros geradores pelo menu do jogo. Desativar no menu `8` recompõe o INI sem essa camada; `U` também a remove. O jogo e o NVIDIA App podem ignorar ou sobrescrever as solicitações.
+
+**NVIDIA App:** em Gráficos → AION 2 → configurações do driver, use os overrides disponibilizados para modelos e Frame Generation. Para testar somente o INI, deixe os overrides controlados pelo aplicativo 3D. Os modelos FG A/B/C e o modo Dynamic ficam no NVIDIA App, quando disponíveis; não inventamos uma CVar para eles. FPS interpolado não acelera habilidades ou simulação.
+
+**Mass Combat máximo:** ajuste Mass Combat Quality, View Distance e Character Quality no menu do jogo. O documento não identifica uma chave INI comprovada para quantidade de personagens; o instalador não fabrica uma. As recomendações de menu do documento são: texturas Very High, exibição de partículas de outros jogadores reduzida, aparência igual para outros jogadores ligada, sombras/GI/reflexos Low e efeitos Medium. Reflex ON + Boost depende da opção disponível no jogo.
+
+**Diagnóstico (`9`):** consulta nomes, versões e caminhos das DLLs `nvngx*`/`sl.*` do AION 2 Steam em execução, sem substituí-las. A outra ação pesquisa nomes de chaves Mass/Combat/Crowd/Character/distância/visibilidade nos `.ini` da pasta selecionada. Encontrar uma chave é uma pista, não prova sua função ou seu valor máximo.
+
+Fontes técnicas: [presets do SDK DLSS](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx_defs.h), [guia Streamline DLSS](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md), [guia DLSS Frame Generation](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md) e [notas NVIDIA App](https://www.nvidia.com/pt-br/software/nvidia-app/release-highlights/).
+
+
+
 ### Steam Launch Options
 
 O mod recomenda as opções abaixo, que você precisa colar manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicialização**:
@@ -172,7 +243,9 @@ O programa configura orçamentos de memória, não um limite para toda a VRAM us
 | 3 a 5 GB | 900 MB | 128 MB | 128 MB |
 | menos de 3 GB | 700 MB | 128 MB | 128 MB (cortado para caber em 50%) |
 
-Os `Engine.ini` dos perfis também incluem ajustes de streaming, Nanite, virtual textures, sombras e Lumen, além de `[TextureStreaming] PoolSizeVRAMPercentage=50`. Essas configurações não garantem um teto para a VRAM total, inclusive quando a detecção da GPU falha. O Reduce Stutters (`S`) usa pools de 384 MB e cache de I/O de 128 MB. O `X` continua trocando memória por menos travadas: deixe-o desligado se quiser o menor consumo.
+Os perfis antigos também incluem limites de virtual textures, sombras e Lumen. A detecção da GPU agora ajusta apenas streaming de texturas/Nanite, sem impor limites globais adicionais de VSM, virtual textures ou Surface Cache. O perfil 7 não contém esses cortes; `S` não força mais pools fixos ou cache de I/O.
+
+**`N` — memória pelo jogo/original:** retira da configuração gerada os overrides de memória/streaming dos perfis e do instalador, restaurando os valores existentes no primeiro backup, inclusive `[TextureStreaming] PoolSizeVRAMPercentage`. Sem valor explícito no backup, deixa a chave ausente para o jogo decidir. Não significa memória ilimitada, não recupera configurações de outras seções e não desliga os experimentos de compilação/GC de `X`/`Z`. Desmarcar `N` reaplica os orçamentos normais; `U` restaura o original completo.
 
 A NCSOFT não confirma que o jogo respeite essas chaves; o teto é um limite de orçamento da engine, não uma garantia medida. Se faltar textura ou aparecer pop-in, desinstale tudo para voltar ao original.
 
@@ -190,6 +263,19 @@ Os arquivos ficam em `%LOCALAPPDATA%\AION2\Saved_Steam\Config\Windows`:
 O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, são mantidas. Ativação, qualidade e escala dos upscalers em `[/Script/Engine.RendererSettings]` acompanham o arquivo atual quando ele é alterado fora do instalador. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
 
 A página do mod orienta marcar o `Engine.ini` como somente leitura, para o jogo não regravá-lo. Nesse caso o jogo também não consegue salvar mudanças de upscaler ou de Frame Generation; se isso acontecer, desmarque com a tecla `P`, mude no jogo e marque de novo.
+
+### Editar outros arquivos `.ini`
+
+Use **`I`** para editar arquivos existentes como `GameUserSettings.ini`, `Scalability.ini` ou `Input.ini`, quando estiverem **na mesma pasta do `Engine.ini` selecionado**. O programa não procura subpastas, não segue links simbólicos e não inventa chaves específicas do AION 2.
+
+1. Feche o jogo e escolha `I`, o arquivo e **Editar uma chave existente**.
+2. Escolha a seção/chave, informe o novo valor e confirme a gravação. Entrada vazia cancela.
+3. Para desfazer, use `I` → mesmo arquivo → **Restaurar um backup**.
+
+Cada gravação salva uma cópia byte a byte em `<arquivo>.astral-backup-*`; restaurar também guarda o estado anterior. O editor preserva codificação, quebras de linha e somente leitura, sem reformatar outras chaves, comentários ou arrays. Chaves escalares ambíguas/repetidas não são editadas.
+
+`U`, `B` e `R` continuam exclusivos do `Engine.ini`; os outros arquivos têm backups independentes no menu `I`. Nenhum preset é aplicado automaticamente a eles. Valores inválidos podem impedir a inicialização do jogo; uma edição manual não garante que a build respeite a configuração.
+
 
 ## Assinatura
 

@@ -1,0 +1,7 @@
+Optional VSM experiment for dense scenes; excludes non-Nanite geometry from coarse pages.
+Can remove its shadows in volumetric fog and similar effects. Not a character count control.
+Depends on the shipped renderer; no measured FPS gain in AION 2.
+
+r.Shadow.Virtual.NonNanite.IncludeInCoarsePages=0
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.3

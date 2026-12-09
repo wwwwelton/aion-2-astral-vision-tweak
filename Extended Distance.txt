@@ -1,0 +1,7 @@
+Optional 10x MaxDrawDistance multiplier for affected objects, not unlimited visibility.
+Can increase CPU/GPU work, streaming and stutters. Does not override server or asset limits.
+Distance View Low (T) wins over this option (O). No measured FPS gain in AION 2.
+
+r.ViewDistanceScale=10
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3

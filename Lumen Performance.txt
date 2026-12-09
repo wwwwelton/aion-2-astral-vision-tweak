@@ -1,0 +1,12 @@
+Optional UE 5.3 High Lumen choices; less accurate lighting/reflections for a lower rendering cost.
+Does not enable Lumen on profiles where it is disabled. Shipped game support is unverified.
+Compare lighting changes, foliage and reflections; no measured FPS gain in AION 2.
+
+r.Lumen.TraceMeshSDFs.Allow=0
+r.Lumen.ScreenProbeGather.DownsampleFactor=32
+r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution=16
+r.LumenScene.Radiosity.ProbeSpacing=8
+r.LumenScene.Radiosity.HemisphereProbeResolution=3
+r.Lumen.Reflections.DownsampleFactor=2
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3

@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+import sibling_ini
+import dlss_profiles
+
 APP = "Astral Vision"
 INI_NAME = "Engine.ini"
 ORIGINAL_BAK = "Engine.ini.original.bak"
@@ -56,7 +59,7 @@ LEVEL_INFO = {
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
-    "7": "Lumen Epic, sombras suaves e distância 10x (alto custo)",
+    "7": "Lumen Epic, sombras suaves e distância 2x (10x opcional)",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -71,15 +74,18 @@ VARIANT_INFO = {
 # (tecla, trecho do subtítulo em Additions.txt, rótulo)
 ADDITIONS = (
     ("A", "lighting", "Additions: melhorar iluminação"),
-    ("E", "skill", "Additions: remover efeitos de skills"),
     ("L", "latency", "Additions: reduzir latência"),
 )
 # (tecla, arquivo, rótulo)
 OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
     ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
-    ("S", "Reduce Stutters.txt", "Reduce Stutters"),
-    ("T", "Distance View Low.txt", "Distance View Low (menos distância de desenho)"),
+    ("S", "Reduce Stutters.txt", "PSO conservador (sem cortes de efeitos ou logs)"),
+    ("H", "Lumen Performance.txt", "Lumen econômico (menos precisão de luz/reflexos)"),
+    ("J", "Foliage Reflections.txt", "Reflexos econômicos na vegetação"),
+    ("K", "Crowd Shadows.txt", "Sombras em multidões (menos sombras na neblina)"),
+    ("O", "Extended Distance.txt", "Distância extrema 10x (alto custo; T tem prioridade)"),
+    ("T", "Distance View Low.txt", "Distance View Low (pode ocultar detalhes de combate)"),
     ("X", "Experimental.txt", "Experimental: menos travadas, mais nitidez (usa mais memória)"),
     ("Y", "Experimental UE5.txt", "Experimental UE 5.3: PSO e Lumen async (teste A/B)"),
     ("Z", "Experimental Shader Compile.txt", "Experimental: Shader Compile / PSO (CPU/RAM elevados)"),
@@ -261,6 +267,7 @@ def load_options(root: Path) -> tuple[list[Option], list[str]]:
             options.append(Option(key, label, main, extra))
         else:
             problems.append(f"Arquivo ausente: {filename}")
+    options.append(Option("N", "Memória pelo jogo/original (sem overrides de pools/streaming)"))
     return options, problems
 
 
@@ -288,6 +295,14 @@ VRAM_TIERS = (
     (0, 700, 128, 128),
 )
 TEXTURE_STREAMING_LINES = [f"PoolSizeVRAMPercentage={MAX_GPU_MEMORY_PERCENT}"]
+MEMORY_KEYS = {
+    "r.texturestreaming", "r.streaming.poolsize", "r.streaming.maxtempmemoryallowed",
+    "r.streaming.fullyloadusedtextures", "r.streaming.limitpoolsizetovram",
+    "r.streaming.usefixedpoolsize", "r.streaming.hlodstrategy", "r.streaming.minboost",
+    "r.streaming.boost", "r.streaming.mipbias", "r.streaming.framesforfullupdate",
+    "r.nanite.streaming.streamingpoolsize", "r.vt.poolsizescale", "r.rendertargetpoolmin",
+    "r.shadow.virtual.maxphysicalpages", "r.lumenscene.surfacecache.atlassize",
+}
 DXGI_ADAPTER_FLAG_SOFTWARE = 2
 
 
@@ -373,9 +388,8 @@ def vram_tier(gpu: Gpu) -> tuple[int, int, int]:
 
 
 def memory_lines(gpu: Gpu) -> list[str]:
-    """Chaves de memória da GPU reduzidas à metade e limitadas a no máximo 50% da VRAM."""
+    """Orçamentos de texturas/Nanite; não força pools de sombras, VT ou Surface Cache."""
     pool, temp, nanite = vram_tier(gpu)
-    vsm_pages = 1024 if gpu.memory_mb < 5 * 1024 else 2048
     return [
         f"r.Streaming.PoolSize={pool}",
         f"r.Streaming.MaxTempMemoryAllowed={temp}",
@@ -384,10 +398,6 @@ def memory_lines(gpu: Gpu) -> list[str]:
         "r.Streaming.UseFixedPoolSize=0",
         "r.Streaming.FullyLoadUsedTextures=0",
         "r.TextureStreaming=1",
-        "r.VT.PoolSizeScale=0.5",
-        "r.RenderTargetPoolMin=200",
-        f"r.Shadow.Virtual.MaxPhysicalPages={vsm_pages}",
-        "r.LumenScene.SurfaceCache.AtlasSize=2048",
     ]
 
 
@@ -515,6 +525,7 @@ class Manager:
         self.state: dict = {
             "profile": None,
             "options": [],
+            "dlss": None,
             "last_sha": None,
             "upscaler": [],
             "original_missing": False,
@@ -526,6 +537,12 @@ class Manager:
                 self.state.update(json.loads(self.state_path.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 self.problems.append(f"Estado ilegível, ignorado: {STATE_NAME}")
+        if self.state["dlss"] is not None:
+            try:
+                dlss_profiles.lines(self.state["dlss"])
+            except ValueError:
+                self.state["dlss"] = None
+                self.problems.append("Configuração DLSS inválida no estado; selecione novamente no menu 8.")
 
     def save_state(self) -> None:
         replace_file(self.state_path, json.dumps(self.state, indent=2, ensure_ascii=False).encode("utf-8"))
@@ -536,7 +553,7 @@ class Manager:
 
     @property
     def installed(self) -> bool:
-        return bool(self.state["profile"] or self.state["options"])
+        return bool(self.state["profile"] or self.state["options"] or self.state["dlss"])
 
     @property
     def changed_outside(self) -> bool:
@@ -592,8 +609,10 @@ class Manager:
         return "Somente leitura MARCADO: o jogo não consegue regravar o Engine.ini."
 
     def build(self, profile: str | None, option_keys: list[str]) -> str:
-        """Sempre recalcula: original + upscaler escolhido no jogo + perfil + opções (ordem do menu) + GPU."""
-        sections = parse_ini(read_text(self.original))
+        """Original + upscaler + perfil + opções; N devolve a memória ao original."""
+        original_text = read_text(self.original)
+        original = parse_ini(original_text)
+        sections = parse_ini(original_text)
         if self.state["upscaler"]:
             overlay(find_section(sections, RENDERER_SECTION), self.state["upscaler"])
         if profile:
@@ -604,25 +623,46 @@ class Manager:
             for part in parse_ini(read_text(source)):
                 if part.name:
                     overlay(find_section(sections, part.name), part.lines)
+        if self.state["dlss"] is not None:
+            if "G" in option_keys:
+                raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
+            for name, values in dlss_profiles.lines(self.state["dlss"]).items():
+                if name == "SystemSettings":
+                    keys = {line_key(line) for line in values}
+                    for part in sections:
+                        if part.name in MAIN_SECTIONS:
+                            part.lines = [line for line in part.lines if line_key(line) not in keys]
+                overlay(find_section(sections, name), values)
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
-        overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
-        if self.gpu:  # por último: a VRAM da GPU vale mais que os pools fixos de um perfil ou opção
-            for name in MAIN_SECTIONS:
-                overlay(find_section(sections, name), memory_lines(self.gpu))
+        if "N" in option_keys:
+            for section in sections:
+                keys = MEMORY_KEYS | ({"poolsizevrampercentage"}
+                                      if (section.name or "").lower() == TEXTURE_STREAMING_SECTION.lower()
+                                      else set())
+                section.lines = [line for line in section.lines if line_key(line) not in keys]
+                baseline = next((part for part in original if part.name == section.name), None)
+                if baseline:
+                    overlay(section, [line for line in baseline.lines if line_key(line) in keys])
+        else:
+            overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
+            if self.gpu:
+                lines = memory_lines(self.gpu)
+                for name in MAIN_SECTIONS:
+                    overlay(find_section(sections, name), lines)
         return render_ini(sections)
 
-    def apply(self, profile: str | None, option_keys: list[str]) -> str:
+    def apply(self, profile: str | None, option_keys: list[str], *, preserve_upscaler: bool = False) -> str:
         available = {option.key for option in self.options}
         option_keys = [key for key in option_keys if key in available]
-        if not profile and not option_keys:
+        if not profile and not option_keys and self.state["dlss"] is None:
             return self.uninstall()
         require_game_closed()
         self.ensure_original()
         rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
-        if rewritten:
-            self.capture_upscaler()  # o jogo regravou o arquivo: vale a escolha atual, não a do backup
+        if rewritten and self.state["dlss"] is None and not preserve_upscaler:
+            self.capture_upscaler()
         text = self.build(profile, option_keys)
         self.keep_outside_changes()
         replace_file(self.ini, text.encode("utf-8"))
@@ -645,7 +685,7 @@ class Manager:
         else:
             replace_file(self.ini, self.original.read_bytes())
             os.chmod(self.ini, stat.S_IREAD if self.state["original_readonly"] else stat.S_IWRITE)
-        self.state.update(profile=None, options=[], upscaler=[], last_sha=sha256(self.ini))
+        self.state.update(profile=None, options=[], dlss=None, upscaler=[], last_sha=sha256(self.ini))
         self.save_state()
         return "Desinstalado: Engine.ini original restaurado."
 
@@ -657,9 +697,23 @@ class Manager:
         self.keep_outside_changes()
         replace_file(self.ini, backup.read_bytes())
         self.capture_upscaler()
-        self.state.update(profile=None, options=[], last_sha=sha256(self.ini))
+        self.state.update(profile=None, options=[], dlss=None, last_sha=sha256(self.ini))
         self.save_state()
         return f"Restaurado de {backup.name}. Nenhum perfil marcado como instalado."
+
+    def set_dlss(self, config: dict | None) -> str:
+        if config is not None:
+            dlss_profiles.lines(config)
+        previous = self.state["dlss"]
+        if previous is None and self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]:
+            self.capture_upscaler()
+        self.state["dlss"] = config
+        try:
+            options = [key for key in self.state["options"] if config is None or key != "G"]
+            return self.apply(self.state["profile"], options, preserve_upscaler=True)
+        except (OSError, ValueError, GameRunning):
+            self.state["dlss"] = previous
+            raise
 
 
 # --------------------------------------------------------------------------- #
@@ -858,7 +912,8 @@ def pick_profile(root: Path, level: Path) -> str | None:
         if len(kids) == 1:
             current = kids[0]
             continue
-        recommended = next((i for i, k in enumerate(kids) if "recommended" in k.name.lower()), 0)
+        recommended = next((i for i, k in enumerate(kids) if "default shadows" in k.name.lower()),
+                           next((i for i, k in enumerate(kids) if "recommended" in k.name.lower()), 0))
         crumbs = pretty_profile(current.relative_to(root).as_posix())
         choice = select(f"Instalar: {crumbs}", [variant_label(k.name) for k in kids], recommended)
         if choice is None:
@@ -883,6 +938,10 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
         name = level.name.split("-", 1)[1].strip()
         items.append(MenuItem(number, f"{name:<13} {LEVEL_INFO[number]}", "Perfis (um por vez; Enter instala)",
                               in_level(profile, level)))
+    dlss = mgr.state["dlss"]
+    label = dlss_profiles.PRESETS.get(dlss.get("profile"), "configuração inválida") if isinstance(dlss, dict) else "desligado"
+    items.append(MenuItem("8", f"DLSS experimental: {label}", "DLSS (sobrepõe o perfil gráfico)", dlss is not None))
+    items.append(MenuItem("9", "Diagnóstico: DLLs DLSS e chaves de combate (somente leitura)", "DLSS (sobrepõe o perfil gráfico)"))
     for option in mgr.options:
         active = option.key in mgr.state["options"]
         items.append(MenuItem(option.key, f"[{'X' if active else ' '}] {option.label}",
@@ -894,6 +953,7 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
         MenuItem("U", "Desinstalar tudo (restaura o Engine.ini original)", group),
         MenuItem("B", "Criar backup agora", group),
         MenuItem("R", "Restaurar um backup", group),
+        MenuItem("I", "Editar/restaurar outros .ini nesta pasta (backup antes de gravar)", group),
     ]
     if own_exe():
         items.append(MenuItem("C", "Assinatura e certificado do .exe", group))
@@ -926,26 +986,41 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
         f"{paint('Instalado:', DIM)} "
         + paint(pretty_profile(mgr.state["profile"]), GREEN if mgr.state["profile"] else DIM),
         f"{paint('Jogo:', DIM)} {game_status()}",
-        f"{paint('GPU:', DIM)} {gpu_status(mgr.gpu)}",
+        (paint("Memória: valores do jogo/backup original; orçamento automático desativado.", CYAN)
+         if "N" in mgr.state["options"] else f"{paint('GPU:', DIM)} {gpu_status(mgr.gpu)}"),
     ]
     if mgr.changed_outside:
         lines.append(paint("Aviso: o Engine.ini mudou fora do programa (o jogo pode tê-lo regravado). "
                            "Reaplique se preciso.", YELLOW))
     if (mgr.state["profile"] or "").startswith("7-") and "T" in mgr.state["options"]:
-        lines.append(paint("Aviso: T reduz a distância do Ultra Realistic. Desative T para usar 10x.", YELLOW))
+        lines.append(paint("Aviso: T reduz a distância do Ultra Realistic e vence O (10x).", YELLOW))
+    if "O" in mgr.state["options"] and "T" not in mgr.state["options"]:
+        lines.append(paint("O: distância 10x pode aumentar CPU/GPU, streaming e travadas.", YELLOW))
+    if (mgr.state["profile"] or "").startswith("1-") and {"F", "G"} & set(mgr.state["options"]):
+        lines.append(paint("Very Low + F/FG: há relatos de congelamentos; compare sem extras.", YELLOW))
+    if "T" in mgr.state["options"]:
+        lines.append(paint("T reduz alcance/detalhes e decalques; verifique indicadores de combate.", YELLOW))
     if "G" in mgr.state["options"]:
         lines.append(paint("G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
+    if mgr.state["dlss"] is not None:
+        lines.append(paint("DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
     lines += [paint(f"Aviso: {problem}", YELLOW) for problem in mgr.problems]
+    menu_lines = []
+    cursor_line = 0
     group = None
     for i, item in enumerate(items):
         if item.group != group:
             group = item.group
-            lines += ["", paint(group, BOLD, CYAN)]
+            menu_lines += ["", paint(group, BOLD, CYAN)]
         text = f" {item.key}  {item.text}"
         if i == cursor:
-            lines.append(paint(text, INVERSE))
+            cursor_line = len(menu_lines)
+            menu_lines.append(paint(text, INVERSE))
         else:
-            lines.append(paint(text, GREEN) if item.active else text)
+            menu_lines.append(paint(text, GREEN) if item.active else text)
+    visible = max(1, shutil.get_terminal_size((120, 30)).lines - len(lines) - max(1, len(message.splitlines())) - 2)
+    start = max(0, min(cursor_line - visible // 2, len(menu_lines) - visible))
+    lines.extend(menu_lines[start:start + visible])
     lines.append("")
     for part in (message or paint("Setas + Enter, ou a tecla do item", DIM)).splitlines():
         lines.append(paint(part, RED) if message.startswith(("Erro", "Bloqueado")) else part)
@@ -960,16 +1035,16 @@ def vram_tip() -> str:
         above = floor
     return "\n".join([
         "O programa lê a memória dedicada da GPU com mais VRAM (pelo DXGI) e, em todo perfil ou opção que",
-        "instala, aplica pools reduzidos à metade e nunca permite ultrapassar 50% da VRAM da GPU.",
-        "Esses valores vencem os pools fixos de um perfil ou opção, como o do Reduce Stutters.",
+        "instala, aplica orçamentos para texturas e Nanite, com soma limitada a 50% da VRAM detectada.",
+        "N preserva os valores de memória/streaming do backup original e não aplica esses orçamentos.",
         "",
         f"{'VRAM':<15} {'Pool':>9} {'Temporária':>12} {'Nanite':>9}",
         *rows,
         "",
-        "Também grava [TextureStreaming] PoolSizeVRAMPercentage=50, r.Streaming.LimitPoolSizeToVRAM=1,",
-        "r.VT.PoolSizeScale=0.5, r.RenderTargetPoolMin=200, r.Shadow.Virtual.MaxPhysicalPages=2048",
-        "(1024 abaixo de 5 GB) e r.LumenScene.SurfaceCache.AtlasSize=2048. A NCSOFT não confirma que o",
-        "jogo respeite essas chaves: se faltar textura, desinstale tudo para voltar ao original.",
+        "Sem N, grava [TextureStreaming] PoolSizeVRAMPercentage=50 e limita o pool à VRAM.",
+        "Não força limites globais de sombras, virtual textures ou Surface Cache pela detecção da GPU.",
+        "Perfis antigos ainda podem conter esses limites; N também retira os overrides desses perfis.",
+        "Não é um teto para toda a VRAM. Compatibilidade e ganho no AION 2 não foram medidos.",
     ])
 
 
@@ -982,7 +1057,7 @@ Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volume
 High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
 Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
 Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
-Ultra Realistic Lumen Epic, sombras suaves e distância 10x; alto custo em multidões""",
+Ultra Realistic Lumen Epic, sombras suaves e distância 2x; O permite 10x com alto custo""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -991,12 +1066,12 @@ Astral Clouds       Nuvens ocultas do AION 2; grande ganho de desempenho em plac
 Volumetric Clouds   Nuvens padrão""",
     "Ultra Realistic e experimentos UE 5.3": """\
 Perfil 7: iluminação/reflexos Lumen Epic, Nanite, sombras virtuais em cache e anisotropia 16x.
-Distância 10x para objetos com MaxDrawDistance; não muda limites do servidor ou assets.
-Mantém LODs e streaming, com pool ajustado à VRAM. Não promete FPS ou estabilidade em raids.
+Distância 2x para objetos com MaxDrawDistance; O permite 10x e T reduz para 0,4 (vence O).
+Não muda limites do servidor ou assets. Mantém LODs e streaming; N preserva a memória original.
 No jogo: qualidade alta/Epic e DLSS/FSR Quality ou TSR; a escolha de upscaler é preservada.
-Comece sem extras. T reduz a distância; A/F/S/X também podem mudar o resultado do perfil.
-Y é opcional: PSO de recursos, Lumen async e reuso de raios para reflexos.
-Y pode aumentar RAM, carregamento ou travadas. Compare a mesma cena com Y ligado/desligado.
+H reduz o custo/precisão do Lumen, J reduz reflexos na vegetação, K corta sombras na neblina.
+Comece sem extras e compare cada opção na mesma cena. Não há ganho de FPS medido.
+Y é opcional: PSO de recursos, Lumen async e reuso de raios; pode piorar RAM/carregamento.
 Não força ray tracing por hardware, path tracing, LOD0, pool ilimitado ou tesselação.
 Requer suporte compilado no jogo; documentação da UE 5.3 não comprova suporte no AION 2.""",
     "Se algo não ficar bom": """\
@@ -1005,6 +1080,42 @@ Continua nítido demais                      No jogo: Post-Processing Quality Ve
 Sombras nítidas ou pixeladas demais         Variante Default Shadows
 Quer as nuvens padrão de volta              Variante Volumetric Clouds
 Perdeu FPS ou desempenho                    Perfil Normal""",
+    "Compatibilidade e efeitos de combate": """\
+E foi removido: zerar emissores globalmente pode esconder efeitos necessários para jogar.
+Há relato de ataques telegrafados do Ludra invisíveis; a causa exata não foi confirmada.
+T reduz também decalques e distância: verifique as áreas de perigo antes de usar em combate.
+S agora mantém só a base PSO; não corta partículas, não força pools e não suprime logs.
+Very Low combinado com extras F/FG tem relatos de congelamentos: compare sem extras.
+Sombras pixeladas: experimente Default Shadows primeiro. N permite testar a memória original.
+Reaplique o perfil para remover overrides antigos; atualizar o executável não muda o INI sozinho.""",
+    "DLSS 5 e qualidade de imagem": """\
+NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
+Não confirmamos disponibilidade na build instalada. DLSS 4.5 foi anunciado para o lançamento global.
+Use as opções disponíveis no jogo; não existe aqui botão INI que instale ou desbloqueie DLSS 5.
+Não trocamos DLLs ou injetamos plugins. Não force versões/modelos por listas genéricas de CVars.
+Compare Quality e escala nativa, movimento, cabelo, transparências e HUD.
+Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
+wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
+    "Perfis DLSS do documento (8)": """\
+PvP: Performance/M, FG OFF. Equilíbrio: Balanced/K, FG 2x. PvE: Performance/M, FG 4x.
+Mass Combat: Performance/M, FG OFF, distância 5x, LODs altos, menos luz/sombras/partículas.
+Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
+Personalizar: DLAA/Quality/Balanced/Performance/Ultra, modelos Auto/J/K/L/M, FG OFF ou 2x–6x.
+Distância: sem override, 2x/3x/5x/10x. O/T vencem. Memória automática/N vence pool 6144 do Mass.
+Aplicar desmarca G e desliga FSR FI/FSR SR/XeSS SR; desative outros geradores no jogo.
+Mass pode afetar indicadores de combate. Mass Combat Quality e Character Quality: máximo no jogo.
+Não há chave validada para quantidade de jogadores nem variável comprovada para modelos FG A/B/C.
+Modelos FG e Dynamic: NVIDIA App, se disponíveis. Para testar INI, deixe overrides pelo app 3D.
+9 consulta versões/caminhos das DLLs ou busca chaves de combate, sem editar ou substituir DLLs.
+DLSS 5 não é desbloqueado por estes perfis. Quadros gerados não aceleram habilidades/simulação.""",
+    "Outros arquivos .ini": """\
+I lista apenas arquivos .ini existentes ao lado do Engine.ini, sem subpastas ou links simbólicos.
+Escolha um arquivo, Editar, a seção/chave existente e informe o novo valor. Enter vazio cancela.
+O editor não inventa chaves do AION 2 nem aplica presets automaticamente a outros arquivos.
+Cada gravação cria backup próprio; Restaurar no menu I também salva o estado anterior.
+Mantém codificação, quebras de linha e somente leitura. Arrays e chaves ambíguas não são editados.
+U/B/R continuam exclusivos do Engine.ini; use I para restaurar os demais arquivos.
+Feche o jogo antes de editar. Valores incorretos podem impedir o jogo de iniciar.""",
     "Configurações recomendadas no jogo": """\
 Resolution Scale          Native
 Effect Quality            VeryLow ou Low
@@ -1101,6 +1212,54 @@ def restore_menu(mgr: Manager) -> str:
     return "" if choice is None else mgr.restore(backups[choice])
 
 
+def other_ini_menu(mgr: Manager) -> str:
+    files = sibling_ini.list_files(mgr.ini)
+    if not files:
+        return "Nenhum outro .ini existente nesta pasta."
+    choice = select("Outros .ini (somente arquivos desta pasta)", [path.name for path in files])
+    if choice is None:
+        return ""
+    path = files[choice]
+    action = select(path.name, ["Editar uma chave existente", "Restaurar um backup", "Voltar"], 2)
+    if action == 0:
+        snapshot = path.read_bytes()
+        entries = sibling_ini.entries(mgr.ini, path)
+        if not entries:
+            return f"{path.name}: nenhuma chave escalar editável."
+        entry = select(f"{path.name}: escolher chave", [f"[{s}] {k}={v}" for s, k, v in entries])
+        if entry is None:
+            return ""
+        section, key, current = entries[entry]
+        draw([paint(path.name, BOLD, MAGENTA), f"[{section}] {key}={current}",
+              "Novo valor (vazio cancela; não cria suporte a recursos ausentes):"])
+        sys.stdout.write("\x1b[?25h")
+        sys.stdout.flush()
+        try:
+            value = input("> ")
+        finally:
+            sys.stdout.write("\x1b[?25l")
+        if not value:
+            return ""
+        if select(f"Gravar [{section}] {key}={value} em {path.name}?", ["Gravar", "Cancelar"], 1) != 0:
+            return ""
+        require_game_closed()
+        backup = sibling_ini.update(mgr.ini, path, section, key, value, expected=snapshot)
+        return f"{path.name} salvo. Backup: {backup.name}"
+    if action == 1:
+        backups = sibling_ini.backups(mgr.ini, path)
+        if not backups:
+            return f"{path.name}: nenhum backup encontrado."
+        entry = select(f"Restaurar {path.name}", [backup.name for backup in backups])
+        if entry is None:
+            return ""
+        if select("Restaurar este backup?", ["Restaurar", "Cancelar"], 1) != 0:
+            return ""
+        require_game_closed()
+        backup = sibling_ini.restore(mgr.ini, path, backups[entry])
+        return f"{path.name} restaurado. Estado anterior salvo em {backup.name}"
+    return ""
+
+
 def level_action(mgr: Manager, level: Path) -> str:
     options = list(mgr.state["options"])
     profile = mgr.state["profile"] or ""
@@ -1166,6 +1325,85 @@ def first_run_signature(mgr: Manager) -> str:
     return signature_menu(exe, signature, first_run=True)
 
 
+DLSS_DLL_SCRIPT = r"""
+$game = Get-Process |
+    Where-Object ProcessName -Like "Aion2*" |
+    Where-Object Path -Match "steamapps\\common\\AION2\\" |
+    Select-Object -First 1
+if (-not $game) { throw "Abra o AION 2 Steam para consultar as DLLs; nenhuma DLL será alterada." }
+$root = $game.Path -replace '(?i)(\\steamapps\\common\\AION2)\\.*$', '$1'
+Get-ChildItem $root -Recurse -File |
+    Where-Object { $_.Name -match '^(nvngx|sl\.).*\.dll$' } |
+    Select-Object Name, @{N="Version";E={$_.VersionInfo.FileVersion}}, FullName |
+    Format-Table -AutoSize -Wrap | Out-String -Width 160
+"""
+
+
+def diagnostic_menu(mgr: Manager) -> str:
+    choice = select("Diagnóstico (somente leitura)", ["DLLs do AION 2 Steam aberto", "Buscar chaves Mass Combat nos .ini"])
+    if choice == 0:
+        result = run_powershell(DLSS_DLL_SCRIPT)
+        if result.returncode:
+            raise OSError(result.stderr.strip())
+        rows = result.stdout.splitlines() or ["Nenhuma DLL encontrada."]
+    elif choice == 1:
+        rows = []
+        paths = [mgr.ini, *sibling_ini.list_files(mgr.ini)]
+        for path in paths:
+            if path.is_file() and not path.is_symlink():
+                for number, line in enumerate(read_text(path).splitlines(), 1):
+                    if SETTING_RE.match(line.strip()) and re.search(
+                            r"Mass|Combat|Crowd|Character|ViewDistance|DrawDistance|Visibility|CullDistance",
+                            line.split("=", 1)[0], re.I):
+                        rows.append(f"{path.name}:{number} {line.strip()}")
+        rows = rows or ["Nenhuma chave candidata encontrada. Use Mass Combat Quality no menu do jogo."]
+    else:
+        return ""
+    select("Resultado (setas para percorrer; Esc para voltar)", rows)
+    return ""
+
+
+def dlss_menu(mgr: Manager) -> str:
+    labels = [*dlss_profiles.PRESETS.values(), "Personalizar perfil DLSS atual", "Desativar overrides DLSS"]
+    choice = select("DLSS experimental — requer plugin/GPU compatíveis; não instala DLSS 5", labels)
+    if choice is None:
+        return ""
+    if choice == 5:
+        return mgr.set_dlss(None)
+    if choice < 4:
+        config = dlss_profiles.defaults(list(dlss_profiles.PRESETS)[choice])
+    else:
+        config = dict(mgr.state["dlss"] or dlss_profiles.defaults("pvp"))
+        for field, title, values, descriptions in (
+                ("mode", "Resolução interna pretendida (o jogo pode ignorar)", list(dlss_profiles.MODE_LABELS),
+                 list(dlss_profiles.MODE_LABELS.values())),
+                ("model", "Modelo Super Resolution (não é modelo de FG)", list(dlss_profiles.MODELS),
+                 list(dlss_profiles.MODELS.values())),
+                ("frames", "Frame Generation: 5x/6x exigem integração compatível", list(range(6)),
+                 ["Desligado", "2x", "3x", "4x", "5x", "6x"]),
+                ("distance", "Distância solicitada (não aumenta limites do servidor)", list(dlss_profiles.DISTANCES),
+                 ["Sem override", "2x", "3x", "5x", "10x — extremo"])):
+            selected = select(title, descriptions, values.index(config[field]))
+            if selected is None:
+                return ""
+            config[field] = values[selected]
+    details = [
+        dlss_profiles.PRESETS[config["profile"]],
+        f"SR: {dlss_profiles.MODE_LABELS[config['mode']]} | modelo {dlss_profiles.MODELS[config['model']]}",
+        f"FG: {str(config['frames'] + 1) + 'x' if config['frames'] else 'desligado'} | distância: {config['distance'] or 'sem override'}",
+        "Desliga VSync e resolução dinâmica; solicita Reflex ON. Suporte no AION 2 não validado.",
+        "Seleciona DLSS SR e desliga FSR/XeSS SR e FSR FG; desative outros geradores no jogo.",
+        "O/T e orçamentos de memória do instalador continuam tendo prioridade; N usa a memória original.",
+        "Mass Combat máximo e Character Quality: configure no jogo; nenhuma chave validada.",
+    ]
+    if config["profile"] == "mass":
+        details += ["Mass: reduz partículas a 0,75 e iluminação; pode afetar indicadores de combate.",
+                    "Solicita pool de 6144 MB; detecção da GPU/N podem substituir este valor."]
+    if select("\n".join(details), ["Aplicar (desmarca G)", "Cancelar"], 1) != 0:
+        return ""
+    return mgr.set_dlss(config)
+
+
 def handle(mgr: Manager, key: str) -> str:
     if key == "D":
         tips_menu()
@@ -1176,7 +1414,11 @@ def handle(mgr: Manager, key: str) -> str:
     if key == "B":
         backup = mgr.backup_now()
         return f"Backup criado: {backup.name}" if backup else "Engine.ini não existe: nada a copiar."
+    if key == "9":
+        return diagnostic_menu(mgr)
     require_game_closed()  # daqui em diante, tudo altera o Engine.ini
+    if key == "8":
+        return dlss_menu(mgr)
     level = next((d for d in level_dirs(mgr.root) if d.name[0] == key), None)
     if level:
         return level_action(mgr, level)
@@ -1191,6 +1433,8 @@ def handle(mgr: Manager, key: str) -> str:
         return mgr.uninstall() if choice == 0 else ""
     if key == "R":
         return restore_menu(mgr)
+    if key == "I":
+        return other_ini_menu(mgr)
     return ""
 
 
@@ -1222,7 +1466,7 @@ def run_tui(mgr: Manager, message: str) -> None:
                 message = handle(mgr, key)
             except GameRunning as error:
                 message = str(error)
-            except OSError as error:
+            except (OSError, ValueError, EOFError) as error:
                 message = f"Erro: {error}"
 
 

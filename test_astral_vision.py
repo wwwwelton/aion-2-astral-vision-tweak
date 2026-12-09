@@ -236,13 +236,16 @@ class UltraRealisticProfile(unittest.TestCase):
     def test_quality_distance_and_gpu_budget_survive_installation(self):
         ini = installed("7- Ultra Realistic", gpu=av.Gpu("RTX 5070", 11943))
         for name in av.MAIN_SECTIONS:
-            self.assertEqual("10", ini[name]["r.viewdistancescale"])
+            self.assertEqual("2", ini[name]["r.viewdistancescale"])
             self.assertEqual("1", ini[name]["r.lumen.reflections.downsamplefactor"])
             self.assertEqual("1", ini[name]["r.shadow.virtual.cache"])
             self.assertEqual("16", ini[name]["r.maxanisotropy"])
             self.assertEqual("1", ini[name]["r.texturestreaming"])
             self.assertEqual("2048", ini[name]["r.streaming.poolsize"])
             self.assertNotIn("r.psoprecache.resources", ini[name])
+            for key in ("r.vt.poolsizescale", "r.rendertargetpoolmin",
+                        "r.shadow.virtual.maxphysicalpages", "r.lumenscene.surfacecache.atlassize"):
+                self.assertNotIn(key, ini[name])
         self.assertEqual("keep", ini["Core.System"]["paths"])
 
     def test_experiments_are_opt_in_and_distance_option_still_overrides(self):
@@ -262,7 +265,7 @@ class UltraRealisticProfile(unittest.TestCase):
             self.assertIn("Y", [item.key for item in items])
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 av.draw_main(manager, items, 0, "")
-            self.assertIn("Desative T para usar 10x", output.getvalue())
+            self.assertIn("vence O (10x)", output.getvalue())
 
 
 class GpuMemory(unittest.TestCase):
@@ -277,14 +280,229 @@ class GpuMemory(unittest.TestCase):
             pool, temp, nanite = av.vram_tier(av.Gpu("GPU", memory_mb))
             self.assertLessEqual(pool + nanite, memory_mb // 2, memory_mb)
 
-    def test_the_gpu_pool_replaces_the_fixed_pool_of_reduce_stutters_in_every_main_section(self):
+    def test_psO_option_keeps_memory_with_the_game_unless_gpu_budget_is_available(self):
         fixed = installed("6- Clear Visuals", ["S"])
         sized = installed("6- Clear Visuals", ["S"], av.Gpu("RTX 5070", 11943))
         for name in av.MAIN_SECTIONS:
-            self.assertEqual("384", fixed[name]["r.streaming.poolsize"], name)  # sem GPU detectada, vale o do arquivo
+            self.assertNotIn("r.streaming.poolsize", fixed[name], name)
             self.assertEqual("2048", sized[name]["r.streaming.poolsize"], name)
             self.assertEqual("256", sized[name]["r.streaming.maxtempmemoryallowed"], name)
         self.assertEqual("50", sized["TextureStreaming"]["poolsizevrampercentage"])
+
+
+class ResearchedOptions(unittest.TestCase):
+    def test_economy_controls_preserve_upscaler_and_distance_priority(self):
+        for options in (["H", "J", "K", "O"], ["O", "K", "J", "H"]):
+            ini = installed("7- Ultra Realistic", options)
+            for name in av.MAIN_SECTIONS:
+                values = ini[name]
+                self.assertEqual("10", values["r.viewdistancescale"])
+                self.assertEqual("0", values["r.lumen.tracemeshsdfs.allow"])
+                self.assertEqual("32", values["r.lumen.screenprobegather.downsamplefactor"])
+                self.assertEqual("2", values["r.lumen.reflections.downsamplefactor"])
+                self.assertEqual("0", values["r.lumen.reflections.maxroughnesstotraceforfoliage"])
+                self.assertEqual("0", values["r.shadow.virtual.nonnanite.includeincoarsepages"])
+                self.assertNotIn("r.ngx.dlss.enable", values)
+                self.assertNotIn("r.screenpercentage", values)
+            reduced = installed("7- Ultra Realistic", [*options, "T"])
+            self.assertEqual("0.4", reduced["SystemSettings"]["r.viewdistancescale"])
+        low = installed("6- Clear Visuals", ["H"])["SystemSettings"]
+        self.assertNotIn("r.dynamicglobalilluminationmethod", low)
+        self.assertNotIn("r.lumen.diffuseindirect.allow", low)
+
+    def test_reapply_retires_particle_suppression_and_stutter_side_effects(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = "[Core.Log]\nGlobal=Warning\n[SystemSettings]\nr.EmitterSpawnRateScale=1\n"
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.ensure_original()
+            path.write_text("[Core.Log]\nGlobal=Off\n[SystemSettings]\nr.EmitterSpawnRateScale=0\n"
+                            "FX.MaxCPUParticlesPerEmitter=500\n", encoding="utf-8")
+            manager.state["options"] = ["E", "S"]
+            manager.apply("7- Ultra Realistic", ["E", "S"])
+            result = path.read_text(encoding="utf-8")
+            self.assertEqual(["S"], manager.state["options"])
+            self.assertIn("r.EmitterSpawnRateScale=1", result)
+            self.assertIn("Global=Warning", result)
+            self.assertNotIn("FX.MaxCPUParticlesPerEmitter", result)
+            self.assertNotIn("Suppress=Error", result)
+            self.assertNotIn("s.AsyncLoadingTimeLimit", result)
+            self.assertIn("r.PSOPrecaching=1", result)
+
+    def test_native_memory_removes_profile_overrides_and_restores_original_values(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = ("[SystemSettings]\nr.Streaming.PoolSize=4096\n"
+                        "r.VT.PoolSizeScale=1\nr.Shadow.Virtual.MaxPhysicalPages=8192\n"
+                        "[texturestreaming]\nPoolSizeVRAMPercentage=70\n"
+                        "[Core.System]\n+Paths=keep\n")
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO, av.Gpu("GPU", 11943))
+            manager.apply("6- Clear Visuals", ["S", "X", "N"])
+            text = path.read_text(encoding="utf-8")
+            sections = {s.name: {av.line_key(line): line.split("=", 1)[1]
+                                for line in s.lines if av.line_key(line)}
+                        for s in av.parse_ini(text)}
+            self.assertEqual("4096", sections["SystemSettings"]["r.streaming.poolsize"])
+            self.assertEqual("8192", sections["SystemSettings"]["r.shadow.virtual.maxphysicalpages"])
+            self.assertEqual("1", sections["SystemSettings"]["r.vt.poolsizescale"])
+            self.assertEqual("70", sections["texturestreaming"]["poolsizevrampercentage"])
+            for name in av.MAIN_SECTIONS:
+                if name != "SystemSettings":
+                    self.assertFalse(av.MEMORY_KEYS & sections[name].keys())
+            self.assertIn("+Paths=keep", text)
+            manager.apply("7- Ultra Realistic", ["S"])
+            self.assertIn("r.Streaming.PoolSize=2048", path.read_text(encoding="utf-8"))
+            manager.uninstall()
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
+
+    def test_sibling_editor_updates_and_restores_without_touching_engine(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            engine = Path(folder) / "Engine.ini"
+            engine.write_bytes(b"[Core.System]\r\nPaths=keep\r\n")
+            path = engine.with_name("GameUserSettings.ini")
+            original = b"[Settings]\r\nQuality=3\r\n+Paths=keep\r\n"
+            path.write_bytes(original)
+            manager = av.Manager(engine, REPO)
+            with patch.object(av, "select", side_effect=[0, 0, 0, 0]), \
+                    patch("builtins.input", return_value="2"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                message = av.handle(manager, "I")
+            self.assertIn("salvo", message)
+            self.assertEqual(original.replace(b"Quality=3", b"Quality=2"), path.read_bytes())
+            with patch.object(av, "select", side_effect=[0, 1, 0, 0]):
+                message = av.handle(manager, "I")
+            self.assertIn("restaurado", message)
+            self.assertEqual(original, path.read_bytes())
+            self.assertEqual(b"[Core.System]\r\nPaths=keep\r\n", engine.read_bytes())
+
+    def test_game_open_before_editor_commit_does_not_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            engine = Path(folder) / "Engine.ini"
+            path = engine.with_name("GameUserSettings.ini")
+            path.write_text("[Settings]\nQuality=3\n", encoding="utf-8")
+            manager = av.Manager(engine, REPO)
+            with patch.object(av, "require_game_closed", side_effect=[None, av.GameRunning("Bloqueado")]), \
+                    patch.object(av, "select", side_effect=[0, 0, 0, 0]), \
+                    patch("builtins.input", return_value="2"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(av.GameRunning):
+                    av.handle(manager, "I")
+            self.assertEqual("[Settings]\nQuality=3\n", path.read_text(encoding="utf-8"))
+            self.assertEqual([], av.sibling_ini.backups(engine, path))
+
+
+class DlssIntegration(unittest.TestCase):
+    def test_dlss_layer_persists_displaces_fsr_fg_and_can_be_removed(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = ("[SystemSettings]\nr.VSync=1\n"
+                        "[/Script/Engine.RendererSettings]\nr.FidelityFX.FSR.Enabled=1\nr.ScreenPercentage=66\n")
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.apply("7- Ultra Realistic", ["G"])
+            manager.set_dlss(av.dlss_profiles.defaults("balanced"))
+            result = path.read_text(encoding="utf-8")
+            self.assertNotIn("G", manager.state["options"])
+            self.assertIn("r.NGX.DLSS.Preset=11", result)
+            self.assertIn("r.Streamline.DLSSG.FramesToGenerate=1", result)
+            self.assertIn("r.FidelityFX.FI.Enabled=0", result)
+            self.assertNotIn("r.FidelityFX.FSR.Enabled=1", result)
+            manager = av.Manager(path, REPO)
+            self.assertEqual("balanced", manager.state["dlss"]["profile"])
+            before = path.read_bytes()
+            with self.assertRaises(ValueError):
+                manager.apply("7- Ultra Realistic", ["G"])
+            self.assertEqual(before, path.read_bytes())
+            manager.set_dlss(None)
+            result = path.read_text(encoding="utf-8")
+            self.assertNotIn("r.NGX.DLSS.Preset", result)
+            self.assertIn("r.VSync=1", result)
+            self.assertIn("r.FidelityFX.FSR.Enabled=1", result)
+            manager.uninstall()
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
+
+    def test_mass_combat_distance_and_memory_follow_explicit_options(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            path.write_text("[SystemSettings]\nr.Streaming.PoolSize=3000\n", encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.set_dlss(av.dlss_profiles.defaults("mass"))
+            self.assertTrue(manager.installed)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("r.Streaming.PoolSize=6144", text)
+            self.assertIn("r.ViewDistanceScale=5", text)
+            manager.apply(None, ["O", "T", "N"])
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("r.Streaming.PoolSize=3000", text)
+            for section in av.parse_ini(text):
+                for line in section.lines:
+                    if av.line_key(line) == "r.viewdistancescale":
+                        self.assertEqual("0.4", line.split("=", 1)[1])
+            manager.set_dlss(None)
+            self.assertNotIn("r.EmitterSpawnRateScale=0.75", path.read_text(encoding="utf-8"))
+
+    def test_diagnostic_search_is_read_only_even_with_game_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Engine.ini"
+            path.write_text("[SystemSettings]\nr.ViewDistanceScale=2\n", encoding="utf-8")
+            other = path.with_name("GameUserSettings.ini")
+            other.write_text("[Settings]\nMassCombatQuality=3\n", encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            before = {p.name: p.read_bytes() for p in path.parent.iterdir()}
+            with patch.object(av, "select", side_effect=[1, None]) as menu, \
+                    patch.object(av, "require_game_closed", side_effect=AssertionError("read only")):
+                av.handle(manager, "9")
+            rows = menu.call_args_list[-1].args[1]
+            self.assertTrue(any("MassCombatQuality=3" in row for row in rows))
+            self.assertEqual(before, {p.name: p.read_bytes() for p in path.parent.iterdir()})
+
+    def test_main_menu_keeps_the_cursor_visible_when_scrolling(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manager = av.Manager(Path(folder) / "Engine.ini", REPO)
+            items = av.menu_items(manager)
+            with patch.object(av.shutil, "get_terminal_size", return_value=av.os.terminal_size((120, 24))), \
+                    patch.object(av, "game_status", return_value="fechado"):
+                for cursor in (0, len(items) // 2, len(items) - 1):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        av.draw_main(manager, items, cursor, "")
+                    self.assertIn(f" {items[cursor].key}  {items[cursor].text}", output.getvalue())
+                    self.assertLessEqual(len(output.getvalue().splitlines()), 24)
+
+
+    def test_external_edit_during_dlss_does_not_erase_pre_dlss_upscaler_choice(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            path.write_text("[/Script/Engine.RendererSettings]\nr.ScreenPercentage=58\n",
+                            encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.apply("7- Ultra Realistic", [])
+            path.write_text(path.read_text(encoding="utf-8").replace("ScreenPercentage=58", "ScreenPercentage=66"),
+                            encoding="utf-8")
+            manager.set_dlss(av.dlss_profiles.defaults("balanced"))
+            path.write_text(path.read_text(encoding="utf-8") + "\n[Other]\nKeep=1\n", encoding="utf-8")
+            manager.apply("7- Ultra Realistic", ["H"])
+            manager.set_dlss(None)
+            self.assertIn("r.ScreenPercentage=66", path.read_text(encoding="utf-8"))
+
+    def test_editor_rejects_change_during_confirmation(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            other = path.with_name("GameUserSettings.ini")
+            other.write_text("[Settings]\nQuality=3\n", encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            choices = iter([0, 0, 0, 0])
+            def choose(title, items, default=0):
+                if title.startswith("Gravar"):
+                    other.write_text("[Settings]\nQuality=external\n", encoding="utf-8")
+                return next(choices)
+            with patch.object(av, "select", side_effect=choose), patch("builtins.input", return_value="2"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ValueError, "sele"):
+                    av.handle(manager, "I")
+            self.assertIn("Quality=external", other.read_text(encoding="utf-8"))
+            self.assertEqual([], av.sibling_ini.backups(path, other))
 
 
 if __name__ == "__main__":
