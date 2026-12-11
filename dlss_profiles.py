@@ -5,7 +5,7 @@ PRESETS = {
     "balanced": "Equilíbrio: Balanced K, FG 2x",
     "pve": "PvE: Performance M, FG 4x",
     "mass": "Mass Combat: distância 5x, detalhes elevados, efeitos reduzidos (experimental)",
-    "high_mass": "High Astral + Mass Combat: distância 10x, Ultra Performance L, FG até 6x",
+    "high_mass": "High Astral + Mass Combat: vegetação/sombras muito altas, DLSS L, FG até 6x",
 }
 MODE_LABELS = {
     "dlaa": "DLAA / nativo (100%)",
@@ -22,11 +22,18 @@ HIGH_MASS_PROFILE = "4- High/Astral Shadows/Lumen OFF/Astral Clouds/TSR (Recomme
 HIGH_MASS_SETTINGS = """r.Nanite=1
 r.Shadow.Virtual.Enable=1
 r.Shadow.Virtual.Cache=1
+r.ShadowQuality=5
+r.Shadow.Virtual.SMRT.RayCountDirectional=8
+r.Shadow.Virtual.SMRT.RayCountLocal=8
+r.Shadow.Virtual.SMRT.SamplesPerRayDirectional=4
+r.Shadow.Virtual.SMRT.SamplesPerRayLocal=4
 r.SkeletalMeshLODBias=0
 r.StaticMeshLODDistanceScale=0.5
 foliage.LODDistanceScale=2
-foliage.CullDistanceScale=1
+foliage.CullDistanceScale=2
 grass.CullDistanceScale=2
+foliage.DensityScale=1
+grass.DensityScale=1
 r.AllowOcclusionQueries=1
 r.HZBOcclusion=1
 r.EmitterSpawnRateScale=1

@@ -67,9 +67,15 @@ class DlssProfiles(unittest.TestCase):
         for key, expected in {
                 "r.ViewDistanceScale": "10", "r.Nanite": "1", "r.Shadow.Virtual.Cache": "1",
                 "r.SkeletalMeshLODBias": "0", "r.AllowOcclusionQueries": "1", "r.HZBOcclusion": "1",
-                "r.EmitterSpawnRateScale": "1", "r.MaxAnisotropy": "16", "t.MaxFPS": "0"}.items():
+                "r.EmitterSpawnRateScale": "1", "r.MaxAnisotropy": "16", "t.MaxFPS": "0",
+                "foliage.DensityScale": "1", "grass.DensityScale": "1",
+                "foliage.LODDistanceScale": "2", "foliage.CullDistanceScale": "2",
+                "grass.CullDistanceScale": "2", "r.ShadowQuality": "5",
+                "r.Shadow.Virtual.SMRT.RayCountDirectional": "8",
+                "r.Shadow.Virtual.SMRT.RayCountLocal": "8",
+                "r.Shadow.Virtual.SMRT.SamplesPerRayDirectional": "4",
+                "r.Shadow.Virtual.SMRT.SamplesPerRayLocal": "4"}.items():
             self.assertEqual(expected, system[key], key)
-        self.assertNotIn("r.ShadowQuality", system)
         self.assertNotIn("fx.Niagara.QualityLevel", system)
         self.assertNotIn("r.Streaming.PoolSize", system)
         config.update(mode="performance", model=13, frames=0, distance=3)

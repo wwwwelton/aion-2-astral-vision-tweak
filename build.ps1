@@ -56,6 +56,12 @@ if ($Stage -ne "Sign") {
     foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[1-7]-') {
         Copy-Item -LiteralPath $Level.FullName -Destination $Data -Recurse
     }
+    foreach ($File in "GameUserSettings.ini", "Scalability.ini") {
+        $Companion = Join-Path $Data "7- Ultra Realistic\$File"
+        if (-not (Test-Path -LiteralPath $Companion -PathType Leaf)) {
+            throw "Arquivo complementar do Ultra ausente: $File"
+        }
+    }
     # Sem Test-Path: se um arquivo faltar, o build falha em vez de publicar um .exe sem a opção.
     foreach ($File in "Additions.txt", "FSR Frame Generation.txt", "FSR, DLSS, XESS.txt", "Reduce Stutters.txt", "Lumen Performance.txt", "Foliage Reflections.txt", "Crowd Shadows.txt", "Extended Distance.txt", "Distance View Low.txt", "Experimental.txt", "Experimental UE5.txt", "Experimental Shader Compile.txt", "Experimental Movement.txt") {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $File) -Destination $Data

@@ -55,7 +55,7 @@ Use as setas e Enter, ou as teclas abaixo:
 | 4. High | Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas |
 | 5. Very High | Lumen e Nanite ativados; cabelo e sombras de contato seguem a configuração do jogo |
 | 6. Clear Visuals | Remove profundidade de campo, granulação, aberração cromática e motion blur, com os mesmos ajustes de memória dos demais perfis |
-| 7. Ultra Realistic | Lumen Epic, reflexos em resolução completa, sombras suaves, anisotropia 16x e distância 2x; 10x opcional com `O` |
+| 7. Ultra Realistic | Lumen com amostragem Cinematic, reflexos translúcidos, sombras 8/8, vegetação densa, nuvens e INIs complementares; alto custo |
 
 Nos perfis 2–5, as variantes com sombras padrão usam até oito raios SMRT e quatro amostras locais em vez de 22; as variantes Astral mantêm seus valores próprios. O perfil 5 também deixa o jogo controlar cabelo e sombras de contato e amplia o limite de roughness dos reflexos Lumen para 0,4. Isso pode melhorar detalhes ou reduzir custo de sombras, mas também pode aumentar o custo de cabelo, sombras de contato e reflexos. A eficácia depende da build do jogo e não foi medida.
 
@@ -65,15 +65,23 @@ O menu **Dicas** traz as variantes, as configurações recomendadas no jogo, o q
 
 O [Engine.ini do perfil 7](7-%20Ultra%20Realistic/Engine.ini) é independente dos perfis antigos. Não herda seus cortes de cabelo, nuvens, reflexos ou filtros temporais. “Ultra Realistic” é o nome do preset, não uma conversão dos assets nem garantia de realismo fotográfico.
 
-- **Distância:** `r.ViewDistanceScale=2` multiplica por dois o MaxDrawDistance dos objetos sujeitos a esse controle; `O` permite 10x. Não é um máximo universal da UE. LODs estáticos usam escala 0,5, LODs de vegetação 2 e grama tem distância 2x; o culling da vegetação mantém escala 1. Não força LOD0, não desliga oclusão e não altera alcance do servidor, World Partition ou limites dos assets.
-- **Luz/reflexos:** parâmetros Epic da UE 5.3, incluindo probes com downsample 16, orçamento de 300 probes, AO de curta distância e reflexos com downsample 1 e roughness até 0,4. Não força hardware ray tracing nem Path Tracing. Lumen precisa do suporte e dos dados compilados no jogo; um INI não os cria.
-- **Sombras/geometria:** Nanite e Virtual Shadow Maps, cache ligado, oito raios SMRT e quatro amostras por raio. São valores de qualidade para tempo real, em vez de 22 amostras/raios usados em partes do perfil 5. Não liga tesselação experimental nem exige reconstrução dos assets.
-- **Texturas:** anisotropia 16x, mip bias 0, streaming ativo e pool conforme a VRAM detectada. `N` preserva os valores de memória/streaming do backup original em vez dos overrides do instalador. Não carrega todas as texturas permanentemente nem reserva toda a VRAM.
-- **Imagem:** bloom e exposição de qualidade alta, sem aberração cromática, motion blur ou profundidade de campo. Mantém a escolha de upscaler e sua escala no jogo; experimente DLSS/FSR Quality ou TSR para reduzir o custo.
+- **Distância/vegetação:** `r.ViewDistanceScale=2`, LOD de vegetação 2x, densidade completa e culling de vegetação/grama 2x. `O` permite distância 10x. Não força LOD0, não desliga oclusão e não altera limites do servidor ou dos assets.
+- **Iluminação/reflexos:** amostragem Cinematic documentada na UE 5.3: downsample 8, resolução de traçado 16 e orçamento de 1000 probes. Mantém reflexos em resolução completa, roughness até 0,4 também na vegetação e habilita reflexos de alta qualidade na primeira camada translúcida. Requer suporte e dados compilados no jogo.
+- **Sombras/materiais:** Nanite/VSM em cache, oito raios SMRT e oito amostras por raio; materiais High (`r.MaterialQualityLevel=1`), refração e volume de iluminação translúcida de 64. Não força hardware ray tracing, Path Tracing ou tesselação.
+- **Atmosfera:** nuvens e neblina volumétricas ligadas; modo 1 do render target de nuvens melhora resolução sem usar o caminho offline. Exige nuvens, luzes e materiais existentes na cena: um INI não os cria.
+- **Texturas/imagem:** anisotropia 16x, mip bias 0, streaming ativo, sharpening reduzido para 0,2, bloom/exposição de qualidade alta, sem aberração cromática, motion blur ou profundidade de campo. A escolha de upscaler e resolução do jogo é preservada; compare Quality ou DLAA/nativo.
 
-**Uso:** instale `7` inicialmente sem extras e selecione qualidade alta/Epic no jogo. `O` aumenta a distância para 10x; `T` derruba para 0,4 e vence `O`, independentemente da ordem de seleção. As demais opções também podem alterar iluminação, reconstrução ou memória; não são um pacote obrigatório.
+**Além do Engine.ini:** ao aplicar `7`, o instalador mescla os [grupos do GameUserSettings.ini](7-%20Ultra%20Realistic/GameUserSettings.ini) em `[ScalabilityGroups]` no nível 4 (Cinematic), sem tocar em resolução, HDR, áudio, VSync, credenciais ou atalhos. O [Scalability.ini](7-%20Ultra%20Realistic/Scalability.ini) define os detalhes das seções `@Cine` de iluminação, reflexos, sombras, vegetação, pós-processamento e efeitos.
 
-**Otimização não é ganho medido:** cache de sombras, LODs e streaming continuam ativos. Mesmo 2x aumenta o alcance de objetos; 10x pode elevar bastante o custo de CPU/GPU e streaming. Não há validação em jogo, benchmark de 1% lows ou garantia de estabilidade. A Epic destina Cinematic ao Movie Render Queue; o preset usa parâmetros Epic para iluminação.
+Na configuração local examinada, efeitos, nuvens e modelos estavam em 0 apesar dos grupos padrão em 4. `sg.CloudQuality` e `sg.ModelQuality` são específicos do cliente: só recebem override se já existirem no arquivo. Não criamos chaves desconhecidas nem alteramos quantidade de jogadores. O cliente pode ignorar/regravar grupos e CVars; a inspeção dos nomes não comprova efeito visual.
+
+**Uso:** selecionar/reinstalar `7` exibe uma confirmação para os três arquivos, retira a camada DLSS do menu `8` e desmarca `A/H/J/K/T`, que alteram cor ou reduzem qualidade/distância. Isso não troca DLLs nem muda o upscaler escolhido dentro do jogo. Outros extras permanecem; se forem ativados depois, continuam podendo sobrepor o preset.
+
+**Backups e transições:** cada ativação mantém backups locais `.astral-ultra-backup-*`. Ao trocar de perfil, usar `U` ou restaurar um backup com `R`, o instalador retira os overrides dos INIs complementares. Sem alterações externas, restaura os bytes originais; com alterações externas, preserva campos não controlados e escolhas controladas que já tenham sido mudadas fora do programa. Arquivos criados só para o Ultra são removidos se não tiverem conteúdo externo. Escritas são individuais/atômicas, com rollback de conjunto e diário de recuperação para interrupções; a recuperação exige o jogo fechado.
+
+**Limites:** Cinematic é destinado pela Epic ao Movie Render Queue e pode causar quedas fortes de FPS, mais VRAM, ruído ou instabilidade neste MMO. Não há validação visual ou benchmark em jogo. Não editamos `DeviceSetting_V2.dat`: relatos da comunidade indicam ajustes de HUD e outros dados, mas não há esquema validado. Nenhum INI substitui assets, materiais ou iluminação artística para garantir fotorrealismo.
+
+Fontes da pesquisa: [Lumen UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3), [Scalability UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3), [nuvens UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine?application_version=5.3), [histórico e relatos do Astral Vision](https://www.nexusmods.com/aion2/mods/3), [análise comunitária do DeviceSetting](https://github.com/Darkeys14/AION2-Graphics-Studio/blob/main/docs/DeviceSetting_V2.md) e [exemplo de `@Cine` verificado na UE 5.3.2](https://qiita.com/mechamogera/items/76e24bc554386a3986c7). O índice Context7 não possui snapshot 5.3; os parâmetros centrais foram conferidos nas páginas versionadas da Epic. Um gerador indexado para AION 2 redirecionou a conteúdo alheio ao jogo e foi descartado.
 
 ### Ajustes documentados para testar separadamente
 
@@ -192,9 +200,11 @@ O pool de texturas de 6144 MB do Mass Combat é uma solicitação do perfil: os 
 
 **High Astral + Mass Combat — FPS máximo:** no menu `8`, escolha esse novo perfil. A aplicação seleciona automaticamente `4- High → Astral Shadows → Lumen OFF → Astral Clouds → TSR (Recommended)` como base gráfica e sobrepõe DLSS Ultra Performance/L e geração de quadros até 6x. O nome TSR identifica a pasta de origem; o upscaler solicitado passa a ser DLSS. `G` e `T` são desmarcados ao aplicar para evitar FG concorrente e distância reduzida.
 
-O preset mantém AO e SSR do High, ativa Nanite/VSM com cache, anisotropia 16x, LODs automáticos, oclusão e emissores de combate em 1. Não aplica os cortes de partículas ou o LOD bias -2 do Mass Combat antigo. Lumen e nuvens volumétricas ficam desligados para reduzir custo. A distância 10x é a maior solicitada neste conjunto, não um máximo universal nem garantia de jogadores mais distantes.
+O preset mantém AO e SSR do High, ativa Nanite/VSM com cache, anisotropia 16x, LODs automáticos, oclusão e emissores de combate em 1. **Vegetação muito alta:** densidade de vegetação e grama em 1 (completa), LOD de vegetação 2x e distância de culling da vegetação/grama 2x. **Sombras muito altas:** `r.ShadowQuality=5`, oito raios SMRT direcionais/locais e quatro amostras por raio, substituindo as sombras duras SMRT 0 da base Astral. Não aplica os cortes de partículas ou o LOD bias -2 do Mass Combat antigo. Lumen e nuvens volumétricas ficam desligados. A distância 10x continua sendo a maior solicitada neste conjunto, não um máximo universal nem garantia de jogadores mais distantes.
 
 **Concessões:** Ultra Performance renderiza aproximadamente em 1280×720 para saída 4K; reduz detalhe mesmo com o preset gráfico High. O modo 6x aumenta FPS exibido, não quadros reais ou velocidade das habilidades; exige suporte da integração, driver e GPU, que o instalador não detecta. Use Personalizar para selecionar Performance/M ou reduzir/desligar FG caso necessário. Distância 10x e Mass Combat no máximo podem piorar FPS e tempos de frame em cidades e batalhas. Não há ganho medido.
+
+Vegetação densa e sombras suaves aumentam trabalho de GPU e consumo de recursos; podem reduzir FPS mesmo com DLSS. Densidade e distâncias dependem dos tipos de vegetação e assets compilados pelo jogo. Reaplique o perfil pelo menu `8` para atualizar o INI já instalado; não basta substituir o executável.
 
 No AION 2, ajuste **Mass Combat Quality, View Distance e Character Quality no máximo**; nenhuma chave INI comprovada para a contagem de personagens é fabricada. Para o modelo de Frame Generation voltado a desempenho, use o NVIDIA App quando essa opção estiver disponível. Não trocamos DLLs, não instalamos DLSS 5 e não garantimos compatibilidade com anti-cheat.
 
@@ -269,6 +279,9 @@ Os arquivos ficam em `%LOCALAPPDATA%\AION2\Saved_Steam\Config\Windows`:
 | `Engine.ini.original.bak` | Cópia feita na primeira execução, base de cada instalação |
 | `Engine.ini.backup-*` | Backups criados com a tecla `B` ou automaticamente (`-auto`), quando o arquivo mudou fora do programa |
 | `Engine.ini.astralvision.json` | O que está instalado |
+| `GameUserSettings.ini` / `Scalability.ini` | Grupos e qualidade complementar do perfil 7 |
+| `*.astral-ultra-backup-*` | Backups dos INIs complementares antes dos overrides |
+| `Engine.ini.astral-ultra.json` / `Engine.ini.astral-ultra.pending.json` | Registro de overrides e diário de recuperação (não editar) |
 
 O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, são mantidas. Ativação, qualidade e escala dos upscalers em `[/Script/Engine.RendererSettings]` acompanham o arquivo atual quando ele é alterado fora do instalador. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
 
@@ -284,7 +297,7 @@ Use **`I`** para editar arquivos existentes como `GameUserSettings.ini`, `Scalab
 
 Cada gravação salva uma cópia byte a byte em `<arquivo>.astral-backup-*`; restaurar também guarda o estado anterior. O editor preserva codificação, quebras de linha e somente leitura, sem reformatar outras chaves, comentários ou arrays. Chaves escalares ambíguas/repetidas não são editadas.
 
-`U`, `B` e `R` continuam exclusivos do `Engine.ini`; os outros arquivos têm backups independentes no menu `I`. Nenhum preset é aplicado automaticamente a eles. Valores inválidos podem impedir a inicialização do jogo; uma edição manual não garante que a build respeite a configuração.
+`B` continua exclusivo do `Engine.ini`, enquanto `U` e `R` também retiram os overrides aplicados pelo perfil 7 em `GameUserSettings.ini` e `Scalability.ini`; edições manuais nesses arquivos têm backups independentes no menu `I`. Valores inválidos podem impedir a inicialização do jogo; uma edição manual não garante que a build respeite a configuração.
 
 
 ## Assinatura

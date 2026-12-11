@@ -267,6 +267,77 @@ class UltraRealisticProfile(unittest.TestCase):
                 av.draw_main(manager, items, 0, "")
             self.assertIn("vence O (10x)", output.getvalue())
 
+    def test_tui_apply_updates_companion_inis_clears_conflicting_layers_and_restores_on_exit(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            root = Path(folder)
+            engine = root / "Engine.ini"
+            game = root / "GameUserSettings.ini"
+            scal = root / "Scalability.ini"
+            orig_engine = b"[/Script/Engine.RendererSettings]\r\nr.ScreenPercentage=58\r\n"
+            orig_game = (b"[/Script/Engine.GameUserSettings]\r\nResolutionSizeX=3840\r\n"
+                         b"[ScalabilityGroups]\r\nsg.EffectsQuality=0\r\nsg.CloudQuality=0\r\nsg.ModelQuality=0\r\n")
+            orig_scal = b"[ShadowQuality@1]\nr.ShadowQuality=2\n"
+            engine.write_bytes(orig_engine)
+            game.write_bytes(orig_game)
+            scal.write_bytes(orig_scal)
+            manager = av.Manager(engine, REPO)
+            manager.apply("6- Clear Visuals", ["A", "H", "J", "K", "T", "S", "Y"])
+            engine.write_bytes(engine.read_bytes().replace(b"ScreenPercentage=58", b"ScreenPercentage=66"))
+            with patch.object(av, "select", return_value=0):
+                message = av.handle(manager, "7")
+            self.assertIn("GameUserSettings.ini e Scalability.ini", message)
+            self.assertEqual(["S", "Y"], manager.state["options"])
+            self.assertIsNone(manager.state["dlss"])
+            self.assertIn("r.ScreenPercentage=66", engine.read_text(encoding="utf-8"))
+            self.assertIn("sg.EffectsQuality=4", game.read_text(encoding="utf-8"))
+            self.assertIn("sg.CloudQuality=4", game.read_text(encoding="utf-8"))
+            self.assertIn("sg.ModelQuality=4", game.read_text(encoding="utf-8"))
+            self.assertIn("ResolutionSizeX=3840", game.read_text(encoding="utf-8"))
+            self.assertIn("[GlobalIlluminationQuality@Cine]", scal.read_text(encoding="utf-8"))
+            # With active DLSS layer, reinstalling 7 clears DLSS and keeps pre-DLSS upscaler (66)
+            manager.set_dlss(av.dlss_profiles.defaults("balanced"))
+            self.assertIn("r.ScreenPercentage=58", engine.read_text(encoding="utf-8"))
+            with patch.object(av, "select", side_effect=[0, 0]):
+                av.handle(manager, "7")
+            self.assertIsNone(manager.state["dlss"])
+            self.assertIn("r.ScreenPercentage=66", engine.read_text(encoding="utf-8"))
+            # Leaving 7 restores companion INIs
+            manager.apply("6- Clear Visuals", ["S"])
+            self.assertEqual(orig_game, game.read_bytes())
+            self.assertEqual(orig_scal, scal.read_bytes())
+
+    def test_manager_recovers_interrupted_ultra_transaction_and_uninstall_cleans_up(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            root = Path(folder)
+            engine = root / "Engine.ini"
+            game = root / "GameUserSettings.ini"
+            orig_engine = "[Core.System]\nPaths=keep\n"
+            orig_game = "[ScalabilityGroups]\nsg.EffectsQuality=0\n"
+            engine.write_text(orig_engine, encoding="utf-8")
+            game.write_text(orig_game, encoding="utf-8")
+            manager = av.Manager(engine, REPO)
+            real_replace = av.replace_with_retry
+            def interrupt(source, dest):
+                if dest == engine:
+                    raise KeyboardInterrupt()
+                real_replace(source, dest)
+            with patch.object(av, "replace_with_retry", side_effect=interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    manager.apply("7- Ultra Realistic", [])
+            self.assertTrue(av.profile_bundle.pending(engine))
+            recovered = av.Manager(engine, REPO)
+            self.assertFalse(av.profile_bundle.pending(engine))
+            self.assertEqual(orig_engine, engine.read_text(encoding="utf-8"))
+            self.assertEqual(orig_game, game.read_text(encoding="utf-8"))
+            self.assertIsNone(recovered.state["profile"])
+            recovered.apply("7- Ultra Realistic", [])
+            self.assertIn("sg.EffectsQuality=4", game.read_text(encoding="utf-8"))
+            self.assertTrue((root / "Scalability.ini").is_file())
+            recovered.uninstall()
+            self.assertEqual(orig_engine, engine.read_text(encoding="utf-8"))
+            self.assertEqual(orig_game, game.read_text(encoding="utf-8"))
+            self.assertFalse((root / "Scalability.ini").exists())
+
 
 class GpuMemory(unittest.TestCase):
     def test_pool_follows_the_vram_the_driver_reports(self):
@@ -525,11 +596,21 @@ class DlssIntegration(unittest.TestCase):
                     "r.streamline.dlssg.framestogenerate": "5", "r.fidelityfx.fi.enabled": "0",
                     "r.nanite": "1", "r.emitterspawnratescale": "1", "r.ssr.quality": "2",
                     "r.ambientocclusionlevels": "4", "r.lumen.diffuseindirect.allow": "0",
-                    "r.shadow.virtual.smrt.raycountdirectional": "0",
+                    "r.shadowquality": "5", "r.shadow.virtual.smrt.raycountdirectional": "8",
+                    "r.shadow.virtual.smrt.raycountlocal": "8",
+                    "r.shadow.virtual.smrt.samplesperraydirectional": "4",
+                    "r.shadow.virtual.smrt.samplesperraylocal": "4",
+                    "foliage.densityscale": "1", "grass.densityscale": "1",
+                    "foliage.loddistancescale": "2", "foliage.culldistancescale": "2",
+                    "grass.culldistancescale": "2",
                     "r.streaming.poolsize": "3000"}.items():
                 self.assertEqual(expected, system[key], key)
             for name in av.MAIN_SECTIONS:
-                for key in ("r.viewdistancescale", "r.screenpercentage", "r.emitterspawnratescale"):
+                for key in ("r.viewdistancescale", "r.screenpercentage", "r.emitterspawnratescale",
+                            "r.shadowquality", "r.shadow.virtual.smrt.raycountdirectional",
+                            "r.shadow.virtual.smrt.raycountlocal", "r.shadow.virtual.smrt.samplesperraylocal",
+                            "r.shadow.virtual.smrt.samplesperraydirectional",
+                            "foliage.densityscale", "grass.densityscale"):
                     if key in sections[name]:
                         self.assertEqual(system[key], sections[name][key])
             manager = av.Manager(path, REPO)

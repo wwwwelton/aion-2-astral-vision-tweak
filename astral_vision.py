@@ -27,6 +27,7 @@ from pathlib import Path
 
 import sibling_ini
 import dlss_profiles
+import profile_bundle
 
 APP = "Astral Vision"
 INI_NAME = "Engine.ini"
@@ -59,7 +60,7 @@ LEVEL_INFO = {
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
-    "7": "Lumen Epic, sombras suaves e distância 2x (10x opcional)",
+    "7": "Lumen Cinematic, sombras/vegetação densas e INIs complementares (alto custo)",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -521,6 +522,9 @@ class Manager:
         self.dir = ini.parent
         self.original = self.dir / ORIGINAL_BAK
         self.state_path = self.dir / STATE_NAME
+        if profile_bundle.pending(ini):
+            require_game_closed()
+            profile_bundle.recover(ini, replace_with_retry)
         self.options, self.problems = load_options(root)
         self.state: dict = {
             "profile": None,
@@ -653,23 +657,43 @@ class Manager:
                     overlay(find_section(sections, name), lines)
         return render_ini(sections)
 
-    def apply(self, profile: str | None, option_keys: list[str], *, preserve_upscaler: bool = False) -> str:
+    def apply(self, profile: str | None, option_keys: list[str], *, preserve_upscaler: bool = False,
+              clean_ultra: bool = False) -> str:
         available = {option.key for option in self.options}
         option_keys = [key for key in option_keys if key in available]
         if not profile and not option_keys and self.state["dlss"] is None:
             return self.uninstall()
         require_game_closed()
         self.ensure_original()
-        rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
-        if rewritten and self.state["dlss"] is None and not preserve_upscaler:
-            self.capture_upscaler()
-        text = self.build(profile, option_keys)
-        self.keep_outside_changes()
-        replace_file(self.ini, text.encode("utf-8"))
+        ultra = bool(profile and profile.split("/", 1)[0].startswith("7-"))
+        previous_dlss = self.state["dlss"]
+        previous_upscaler = list(self.state["upscaler"])
+        if ultra and clean_ultra:
+            self.state["dlss"] = None
+            if previous_dlss is not None:
+                preserve_upscaler = True
+            option_keys = [key for key in option_keys if key not in {"A", "H", "J", "K", "T"}]
+        try:
+            rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
+            if rewritten and self.state["dlss"] is None and not preserve_upscaler:
+                self.capture_upscaler()
+            data = self.build(profile, option_keys).encode("utf-8")
+            self.keep_outside_changes()
+            next_state = dict(self.state, profile=profile, options=option_keys,
+                              last_sha=hashlib.sha256(data).hexdigest())
+            updates = {self.ini: data, self.state_path: json.dumps(
+                next_state, indent=2, ensure_ascii=False).encode("utf-8")}
+            profile_bundle.apply(self.ini, self.root / profile if ultra else None,
+                                 updates, replace_with_retry)
+        except (OSError, ValueError):
+            self.state["dlss"] = previous_dlss
+            self.state["upscaler"] = previous_upscaler
+            raise
         previous = self.state["profile"]
-        self.state.update(profile=profile, options=option_keys, last_sha=sha256(self.ini))
-        self.save_state()
+        self.state.update(next_state)
         message = f"Instalado. Perfil: {pretty_profile(profile)} | Opções extras: {len(option_keys)}"
+        if ultra:
+            message += "\nUltra: Engine.ini, GameUserSettings.ini e Scalability.ini aplicados com backup."
         if previous and profile and previous != profile:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
         return message
@@ -678,16 +702,15 @@ class Manager:
         require_game_closed()
         self.ensure_original()
         self.keep_outside_changes()
-        if self.state["original_missing"]:
-            if self.ini.exists():
-                os.chmod(self.ini, stat.S_IWRITE)
-                self.ini.unlink()
-        else:
-            replace_file(self.ini, self.original.read_bytes())
+        data = None if self.state["original_missing"] else self.original.read_bytes()
+        next_state = dict(self.state, profile=None, options=[], dlss=None, upscaler=[],
+                          last_sha=hashlib.sha256(data).hexdigest() if data is not None else None)
+        profile_bundle.apply(self.ini, None, {self.ini: data, self.state_path: json.dumps(
+            next_state, indent=2, ensure_ascii=False).encode("utf-8")}, replace_with_retry)
+        self.state.update(next_state)
+        if self.ini.exists():
             os.chmod(self.ini, stat.S_IREAD if self.state["original_readonly"] else stat.S_IWRITE)
-        self.state.update(profile=None, options=[], dlss=None, upscaler=[], last_sha=sha256(self.ini))
-        self.save_state()
-        return "Desinstalado: Engine.ini original restaurado."
+        return "Desinstalado: Engine.ini original restaurado; overrides dos INIs Ultra retirados."
 
     def restore(self, backup: Path) -> str:
         if backup == self.original:
@@ -695,11 +718,15 @@ class Manager:
         require_game_closed()
         self.ensure_original()
         self.keep_outside_changes()
-        replace_file(self.ini, backup.read_bytes())
-        self.capture_upscaler()
-        self.state.update(profile=None, options=[], dlss=None, last_sha=sha256(self.ini))
-        self.save_state()
-        return f"Restaurado de {backup.name}. Nenhum perfil marcado como instalado."
+        data = backup.read_bytes()
+        section = find_section(parse_ini(read_text(backup)), RENDERER_SECTION)
+        upscaler = [line for line in section.lines if line_key(line) in UPSCALER_KEYS]
+        next_state = dict(self.state, profile=None, options=[], dlss=None, upscaler=upscaler,
+                          last_sha=hashlib.sha256(data).hexdigest())
+        profile_bundle.apply(self.ini, None, {self.ini: data, self.state_path: json.dumps(
+            next_state, indent=2, ensure_ascii=False).encode("utf-8")}, replace_with_retry)
+        self.state.update(next_state)
+        return f"Restaurado de {backup.name}. Overrides dos INIs Ultra retirados."
 
     def set_dlss(self, config: dict | None) -> str:
         if config is not None:
@@ -953,7 +980,7 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
     items += [
         MenuItem("P", f"[{'X' if mgr.readonly else ' '}] Engine.ini somente leitura (Enter marca/desmarca)",
                  group, mgr.readonly),
-        MenuItem("U", "Desinstalar tudo (restaura o Engine.ini original)", group),
+        MenuItem("U", "Desinstalar tudo (Engine.ini e overrides dos INIs Ultra)", group),
         MenuItem("B", "Criar backup agora", group),
         MenuItem("R", "Restaurar um backup", group),
         MenuItem("I", "Editar/restaurar outros .ini nesta pasta (backup antes de gravar)", group),
@@ -1060,7 +1087,7 @@ Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volume
 High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
 Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
 Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
-Ultra Realistic Lumen Epic, sombras suaves e distância 2x; O permite 10x com alto custo""",
+Ultra Realistic Lumen Cinematic, sombras/vegetação densas, nuvens e INIs complementares""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -1068,12 +1095,14 @@ Astral Shadows      Sombras nítidas exclusivas do Astral Vision
 Astral Clouds       Nuvens ocultas do AION 2; grande ganho de desempenho em placas antigas
 Volumetric Clouds   Nuvens padrão""",
     "Ultra Realistic e experimentos UE 5.3": """\
-Perfil 7: iluminação/reflexos Lumen Epic, Nanite, sombras virtuais em cache e anisotropia 16x.
-Distância 2x para objetos com MaxDrawDistance; O permite 10x e T reduz para 0,4 (vence O).
-Não muda limites do servidor ou assets. Mantém LODs e streaming; N preserva a memória original.
-No jogo: qualidade alta/Epic e DLSS/FSR Quality ou TSR; a escolha de upscaler é preservada.
-H reduz o custo/precisão do Lumen, J reduz reflexos na vegetação, K corta sombras na neblina.
-Comece sem extras e compare cada opção na mesma cena. Não há ganho de FPS medido.
+Perfil 7: amostragem Lumen Cinematic, reflexos translúcidos, materiais High e anisotropia 16x.
+Sombras: 8 raios/8 amostras; vegetação/grama completas, alcance 2x e LODs automáticos.
+Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini (qualidade detalhada).
+Selecionar 7 desmarca A/H/J/K/T e a camada DLSS do menu 8; não altera resolução ou upscaler do jogo.
+CloudQuality/ModelQuality só são escritos se já existirem no cliente. Não edita DeviceSetting_V2.dat.
+Compare DLSS/FSR Quality ou DLAA/nativo no jogo. Alto custo: não é preset de máximo FPS.
+Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
+Backups .astral-ultra-backup-* e diário permitem restaurar uma gravação interrompida.
 Y é opcional: PSO de recursos, Lumen async e reuso de raios; pode piorar RAM/carregamento.
 Não força ray tracing por hardware, path tracing, LOD0, pool ilimitado ou tesselação.
 Requer suporte compilado no jogo; documentação da UE 5.3 não comprova suporte no AION 2.""",
@@ -1103,6 +1132,7 @@ wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
 PvP: Performance/M, FG OFF. Equilíbrio: Balanced/K, FG 2x. PvE: Performance/M, FG 4x.
 Mass Combat: Performance/M, FG OFF, distância 5x, LODs altos, menos luz/sombras/partículas.
 High Astral + Mass Combat: aplica High/Astral Shadows/Lumen OFF/Astral Clouds, distância 10x.
+Vegetação muito alta: densidade completa, LOD/distância 2x. Sombras muito altas: qualidade 5, SMRT 8/4.
 Prioriza FPS exibido: Ultra Performance/L (33,33%) e FG até 6x, só com integração/GPU compatíveis.
 Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
@@ -1277,7 +1307,17 @@ def level_action(mgr: Manager, level: Path) -> str:
         if choice == 1:
             return mgr.apply(None, options)
     rel = pick_profile(mgr.root, level)
-    return mgr.apply(rel, options) if rel else ""
+    if not rel:
+        return ""
+    ultra = rel.split("/", 1)[0].startswith("7-")
+    if ultra and select(
+            "Ultra Realistic: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
+            "Cinematic aumenta custo e pode reduzir muito FPS. Sem garantia de suporte no AION 2.\n"
+            "Desmarca A/H/J/K/T e a camada DLSS do menu 8; mantém resolução/upscaler do jogo.\n"
+            "Sair deste perfil restaura os INIs complementares com backups.",
+            ["Aplicar com backup", "Cancelar"], 1) != 0:
+        return ""
+    return mgr.apply(rel, options, clean_ultra=ultra)
 
 
 def signature_menu(exe: Path | None, signature: ExeSignature, first_run: bool = False) -> str:
@@ -1408,6 +1448,7 @@ def dlss_menu(mgr: Manager) -> str:
     high_mass = config["profile"] == "high_mass"
     if high_mass:
         details += ["Aplica High Astral/Lumen OFF/Astral Clouds; desmarca T para preservar a distância.",
+                    "Vegetação muito alta e sombras Epic (SMRT 8/4) aumentam custo de GPU e podem reduzir FPS.",
                     "Ultra Performance perde detalhe; FG 6x exige suporte e não melhora simulação/latência.",
                     "Não troca DLLs; modelos de FG desempenho são controlados pelo NVIDIA App.",
                     "Mass Combat Quality, View Distance e Character Quality: máximo no menu do jogo."]
@@ -1441,7 +1482,7 @@ def handle(mgr: Manager, key: str) -> str:
     if key == "P":
         return mgr.toggle_readonly()
     if key == "U":
-        choice = select("Desinstalar tudo e restaurar o Engine.ini original?", ["Sim, restaurar", "Não"], 1)
+        choice = select("Restaurar Engine.ini e retirar overrides dos INIs Ultra?", ["Sim, restaurar", "Não"], 1)
         return mgr.uninstall() if choice == 0 else ""
     if key == "R":
         return restore_menu(mgr)
