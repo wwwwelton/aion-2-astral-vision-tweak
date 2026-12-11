@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compila astral_vision.py em AstralVision.exe autocontido (Nuitka onefile) e assina o resultado.
 .DESCRIPTION
@@ -45,7 +45,7 @@ if ($Stage -ne "Sign") {
     if (-not (Test-Path $VenvPython)) {
         & $Python -m venv $Venv
     }
-    & $VenvPython -m pip install --quiet --disable-pip-version-check "nuitka==4.3.4" "zstandard"
+    & $VenvPython -m pip install --quiet --disable-pip-version-check "nuitka==4.4.2" "zstandard"
 
     # --- Perfis e opções embutidos: o .exe funciona mesmo longe destas pastas.
     $Data = Join-Path $BuildDir "data\profiles"

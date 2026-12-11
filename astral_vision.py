@@ -1100,7 +1100,7 @@ Astral Clouds       Nuvens ocultas do AION 2; grande ganho de desempenho em plac
 Volumetric Clouds   Nuvens padrão""",
     "Ultra Realistic e experimentos UE 5.3": """\
 Perfil 7: amostragem Lumen Cinematic, reflexos translúcidos, materiais High e anisotropia 16x.
-Sombras: 8 raios/8 amostras; vegetação/grama completas, alcance 2x e LODs automáticos.
+Sombras: 8 raios/8 amostras; vegetação/grama máximas (densidade 1, LOD 4x, alcance 3x, sombras na grama).
 Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini (qualidade detalhada).
 Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR e Frame Gen 3x (Reflex ON, VSync OFF).
 Mantém a escala de resolução do jogo. FG 3x via Streamline (DLSS-G) depende de suporte da GPU/build;

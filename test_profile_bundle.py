@@ -68,6 +68,10 @@ class ProfileBundle(unittest.TestCase):
                     "r.lumen.screenprobegather.radiancecache.numprobestotracebudget"])
                 self.assertEqual("8", section(self.scalability, "ShadowQuality@Cine")[
                     "r.shadow.virtual.smrt.samplesperraylocal"])
+                self.assertEqual("4", section(self.scalability, "FoliageQuality@Cine")[
+                    "foliage.loddistancescale"])
+                self.assertEqual("0", section(self.scalability, "FoliageQuality@Cine")[
+                    "grass.disabledynamicshadows"])
                 self.assertEqual("2", section(self.scalability, "ShadowQuality@1")["r.shadowquality"])
                 self.apply(None)
                 self.assertEqual(original, self.game.read_bytes())
