@@ -60,7 +60,7 @@ LEVEL_INFO = {
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
-    "7": "Lumen Cinematic, sombras/vegetação densas e INIs complementares (alto custo)",
+    "7": "Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares (alto custo)",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -627,12 +627,16 @@ class Manager:
             for part in parse_ini(read_text(source)):
                 if part.name:
                     overlay(find_section(sections, part.name), part.lines)
+        if profile and profile.split("/", 1)[0].startswith("7-") and "G" in option_keys:
+            raise ValueError("Desative FSR Frame Generation (G) antes de usar o Ultra Realistic (já solicita FG 3x).")
         if self.state["dlss"] is not None:
             if "G" in option_keys:
                 raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
             for name, values in dlss_profiles.lines(self.state["dlss"]).items():
                 if name == "SystemSettings":
                     keys = {line_key(line) for line in values}
+                    if not self.state["dlss"].get("frames"):
+                        keys.add("r.streamline.dlssg.framestogenerate")
                     for part in sections:
                         if part.name in MAIN_SECTIONS:
                             part.lines = [line for line in part.lines if line_key(line) not in keys]
@@ -672,7 +676,7 @@ class Manager:
             self.state["dlss"] = None
             if previous_dlss is not None:
                 preserve_upscaler = True
-            option_keys = [key for key in option_keys if key not in {"A", "H", "J", "K", "T"}]
+            option_keys = [key for key in option_keys if key not in {"A", "G", "H", "J", "K", "T"}]
         try:
             rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
             if rewritten and self.state["dlss"] is None and not preserve_upscaler:
@@ -1087,7 +1091,7 @@ Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volume
 High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
 Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
 Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
-Ultra Realistic Lumen Cinematic, sombras/vegetação densas, nuvens e INIs complementares""",
+Ultra Realistic Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -1098,9 +1102,11 @@ Volumetric Clouds   Nuvens padrão""",
 Perfil 7: amostragem Lumen Cinematic, reflexos translúcidos, materiais High e anisotropia 16x.
 Sombras: 8 raios/8 amostras; vegetação/grama completas, alcance 2x e LODs automáticos.
 Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini (qualidade detalhada).
-Selecionar 7 desmarca A/H/J/K/T e a camada DLSS do menu 8; não altera resolução ou upscaler do jogo.
+Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR e Frame Gen 3x (Reflex ON, VSync OFF).
+Mantém a escala de resolução do jogo. FG 3x via Streamline (DLSS-G) depende de suporte da GPU/build;
+no AION 2, o menu do jogo pode exigir DLSS/FSR para Frame Generation e ignorar DLSS-G com TSR.
 CloudQuality/ModelQuality só são escritos se já existirem no cliente. Não edita DeviceSetting_V2.dat.
-Compare DLSS/FSR Quality ou DLAA/nativo no jogo. Alto custo: não é preset de máximo FPS.
+Compare escala nativa ou Quality no jogo; TSR + FG 3x não garante 3x de fluidez real nem baixa latência.
 Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
 Backups .astral-ultra-backup-* e diário permitem restaurar uma gravação interrompida.
 Y é opcional: PSO de recursos, Lumen async e reuso de raios; pode piorar RAM/carregamento.
@@ -1312,8 +1318,8 @@ def level_action(mgr: Manager, level: Path) -> str:
     ultra = rel.split("/", 1)[0].startswith("7-")
     if ultra and select(
             "Ultra Realistic: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
-            "Cinematic aumenta custo e pode reduzir muito FPS. Sem garantia de suporte no AION 2.\n"
-            "Desmarca A/H/J/K/T e a camada DLSS do menu 8; mantém resolução/upscaler do jogo.\n"
+            "Solicita TSR + Frame Gen 3x (Streamline DLSS-G, Reflex ON, VSync OFF); depende de suporte.\n"
+            "Desmarca A/G/H/J/K/T e a camada DLSS do menu 8; mantém a escala de resolução do jogo.\n"
             "Sair deste perfil restaura os INIs complementares com backups.",
             ["Aplicar com backup", "Cancelar"], 1) != 0:
         return ""
