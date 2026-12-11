@@ -505,5 +505,45 @@ class DlssIntegration(unittest.TestCase):
             self.assertEqual([], av.sibling_ini.backups(path, other))
 
 
+    def test_high_astral_mass_bundle_selects_high_and_removes_conflicting_options(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            original = "[SystemSettings]\nr.Streaming.PoolSize=3000\nr.EmitterSpawnRateScale=0.75\n"
+            path.write_text(original, encoding="utf-8")
+            manager = av.Manager(path, REPO, av.Gpu("RTX 5070", 11943))
+            manager.apply("6- Clear Visuals", ["T", "G", "N"])
+            with patch.object(av, "select", side_effect=[4, 0]):
+                av.handle(manager, "8")
+            self.assertEqual(av.dlss_profiles.HIGH_MASS_PROFILE, manager.state["profile"])
+            self.assertEqual(["N"], manager.state["options"])
+            sections = {s.name: {av.line_key(line): line.split("=", 1)[1]
+                                for line in s.lines if av.line_key(line)}
+                        for s in av.parse_ini(path.read_text(encoding="utf-8"))}
+            system = sections["SystemSettings"]
+            for key, expected in {
+                    "r.viewdistancescale": "10", "r.ngx.dlss.preset": "12", "r.screenpercentage": "33.3333",
+                    "r.streamline.dlssg.framestogenerate": "5", "r.fidelityfx.fi.enabled": "0",
+                    "r.nanite": "1", "r.emitterspawnratescale": "1", "r.ssr.quality": "2",
+                    "r.ambientocclusionlevels": "4", "r.lumen.diffuseindirect.allow": "0",
+                    "r.shadow.virtual.smrt.raycountdirectional": "0",
+                    "r.streaming.poolsize": "3000"}.items():
+                self.assertEqual(expected, system[key], key)
+            for name in av.MAIN_SECTIONS:
+                for key in ("r.viewdistancescale", "r.screenpercentage", "r.emitterspawnratescale"):
+                    if key in sections[name]:
+                        self.assertEqual(system[key], sections[name][key])
+            manager = av.Manager(path, REPO)
+            self.assertEqual("high_mass", manager.state["dlss"]["profile"])
+            with patch.object(av, "select", side_effect=[5, 3, 4, 0, 4, 0]):
+                av.handle(manager, "8")
+            self.assertEqual("performance", manager.state["dlss"]["mode"])
+            self.assertEqual(0, manager.state["dlss"]["frames"])
+            with patch.object(av, "select", return_value=6):
+                av.handle(manager, "8")
+            self.assertIsNone(manager.state["dlss"])
+            self.assertNotIn("r.NGX.DLSS.Preset", path.read_text(encoding="utf-8"))
+            manager.uninstall()
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
+
 if __name__ == "__main__":
     unittest.main()

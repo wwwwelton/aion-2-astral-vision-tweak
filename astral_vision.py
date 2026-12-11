@@ -709,8 +709,11 @@ class Manager:
             self.capture_upscaler()
         self.state["dlss"] = config
         try:
-            options = [key for key in self.state["options"] if config is None or key != "G"]
-            return self.apply(self.state["profile"], options, preserve_upscaler=True)
+            high_mass = config is not None and config["profile"] == "high_mass"
+            excluded = {"G", "T"} if high_mass else {"G"} if config is not None else set()
+            options = [key for key in self.state["options"] if key not in excluded]
+            profile = dlss_profiles.HIGH_MASS_PROFILE if high_mass else self.state["profile"]
+            return self.apply(profile, options, preserve_upscaler=True)
         except (OSError, ValueError, GameRunning):
             self.state["dlss"] = previous
             raise
@@ -1099,6 +1102,9 @@ wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
     "Perfis DLSS do documento (8)": """\
 PvP: Performance/M, FG OFF. Equilíbrio: Balanced/K, FG 2x. PvE: Performance/M, FG 4x.
 Mass Combat: Performance/M, FG OFF, distância 5x, LODs altos, menos luz/sombras/partículas.
+High Astral + Mass Combat: aplica High/Astral Shadows/Lumen OFF/Astral Clouds, distância 10x.
+Prioriza FPS exibido: Ultra Performance/L (33,33%) e FG até 6x, só com integração/GPU compatíveis.
+Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
 Personalizar: DLAA/Quality/Balanced/Performance/Ultra, modelos Auto/J/K/L/M, FG OFF ou 2x–6x.
 Distância: sem override, 2x/3x/5x/10x. O/T vencem. Memória automática/N vence pool 6144 do Mass.
@@ -1368,9 +1374,9 @@ def dlss_menu(mgr: Manager) -> str:
     choice = select("DLSS experimental — requer plugin/GPU compatíveis; não instala DLSS 5", labels)
     if choice is None:
         return ""
-    if choice == 5:
+    if choice == len(dlss_profiles.PRESETS) + 1:
         return mgr.set_dlss(None)
-    if choice < 4:
+    if choice < len(dlss_profiles.PRESETS):
         config = dlss_profiles.defaults(list(dlss_profiles.PRESETS)[choice])
     else:
         config = dict(mgr.state["dlss"] or dlss_profiles.defaults("pvp"))
@@ -1399,7 +1405,13 @@ def dlss_menu(mgr: Manager) -> str:
     if config["profile"] == "mass":
         details += ["Mass: reduz partículas a 0,75 e iluminação; pode afetar indicadores de combate.",
                     "Solicita pool de 6144 MB; detecção da GPU/N podem substituir este valor."]
-    if select("\n".join(details), ["Aplicar (desmarca G)", "Cancelar"], 1) != 0:
+    high_mass = config["profile"] == "high_mass"
+    if high_mass:
+        details += ["Aplica High Astral/Lumen OFF/Astral Clouds; desmarca T para preservar a distância.",
+                    "Ultra Performance perde detalhe; FG 6x exige suporte e não melhora simulação/latência.",
+                    "Não troca DLLs; modelos de FG desempenho são controlados pelo NVIDIA App.",
+                    "Mass Combat Quality, View Distance e Character Quality: máximo no menu do jogo."]
+    if select("\n".join(details), ["Aplicar (desmarca G/T)" if high_mass else "Aplicar (desmarca G)", "Cancelar"], 1) != 0:
         return ""
     return mgr.set_dlss(config)
 

@@ -5,6 +5,7 @@ PRESETS = {
     "balanced": "Equilíbrio: Balanced K, FG 2x",
     "pve": "PvE: Performance M, FG 4x",
     "mass": "Mass Combat: distância 5x, detalhes elevados, efeitos reduzidos (experimental)",
+    "high_mass": "High Astral + Mass Combat: distância 10x, Ultra Performance L, FG até 6x",
 }
 MODE_LABELS = {
     "dlaa": "DLAA / nativo (100%)",
@@ -17,6 +18,20 @@ MODE_SCALES = {"dlaa": "100", "quality": "66.6667", "balanced": "58",
                "performance": "50", "ultra": "33.3333"}
 MODELS = {0: "Automático", 10: "J", 11: "K", 12: "L", 13: "M"}
 DISTANCES = (None, 2, 3, 5, 10)
+HIGH_MASS_PROFILE = "4- High/Astral Shadows/Lumen OFF/Astral Clouds/TSR (Recommended)"
+HIGH_MASS_SETTINGS = """r.Nanite=1
+r.Shadow.Virtual.Enable=1
+r.Shadow.Virtual.Cache=1
+r.SkeletalMeshLODBias=0
+r.StaticMeshLODDistanceScale=0.5
+foliage.LODDistanceScale=2
+foliage.CullDistanceScale=1
+grass.CullDistanceScale=2
+r.AllowOcclusionQueries=1
+r.HZBOcclusion=1
+r.EmitterSpawnRateScale=1
+r.MaxAnisotropy=16
+t.MaxFPS=0""".splitlines()
 MASS_SETTINGS = """r.ViewDistanceScale=5.0
 r.SkeletalMeshLODBias=-2
 r.SkeletalMeshLODRadiusScale=2.0
@@ -82,10 +97,11 @@ t.MaxFPS=0""".splitlines()
 def defaults(profile: str) -> dict:
     if profile not in PRESETS:
         raise ValueError("Perfil DLSS desconhecido.")
-    return {"profile": profile, "mode": "balanced" if profile == "balanced" else "performance",
-            "model": 11 if profile == "balanced" else 13,
-            "frames": {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0}[profile],
-            "distance": 5 if profile == "mass" else None}
+    return {"profile": profile,
+            "mode": "ultra" if profile == "high_mass" else "balanced" if profile == "balanced" else "performance",
+            "model": 12 if profile == "high_mass" else 11 if profile == "balanced" else 13,
+            "frames": {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile],
+            "distance": 10 if profile == "high_mass" else 5 if profile == "mass" else None}
 
 
 def lines(config: dict) -> dict[str, list[str]]:
@@ -101,6 +117,8 @@ def lines(config: dict) -> dict[str, list[str]]:
             or (distance is not None and (type(distance) is not int or distance not in DISTANCES))):
         raise ValueError("Configuração DLSS inválida: escolha um dos valores do menu 8.")
     system = list(MASS_SETTINGS) if profile == "mass" else []
+    if profile == "high_mass":
+        system.extend(HIGH_MASS_SETTINGS)
     system += ["r.NGX.Enable=1", "r.NGX.DLSS.Enable=1", f"r.NGX.DLSS.Preset={model}",
                f"r.ScreenPercentage={MODE_SCALES[mode]}",
                f"r.Streamline.DLSSG.Enable={int(frames > 0)}",
@@ -112,6 +130,6 @@ def lines(config: dict) -> dict[str, list[str]]:
     if distance is not None:
         system.append(f"r.ViewDistanceScale={distance}")
     result = {"SystemSettings": system}
-    if profile == "mass":
+    if profile in ("mass", "high_mass"):
         result["/Script/Engine.Engine"] = ["bSmoothFrameRate=False", "bUseFixedFrameRate=False"]
     return result

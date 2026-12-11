@@ -184,10 +184,20 @@ São uma camada independente sobre o perfil gráfico `1`–`7`, não novos níve
 | Equilíbrio | Balanced, 58% | K (11) | 2x | Sem override |
 | PvE | Performance, 50% | M (13) | 4x | Sem override |
 | Mass Combat | Performance, 50% | M (13) | Desligada | 5x experimental |
+| High Astral + Mass Combat | Ultra Performance, 33,3333% | L (12) | Até 6x, exige suporte | 10x experimental |
 
 Preservamos os ajustes dos blocos do documento: NGX/DLSS ligados, Reflex solicitado, VSync e resolução dinâmica desligados. O Mass Combat inclui os cortes de iluminação/sombras/reflexos, Nanite, LODs elevados de personagens, vegetação reduzida, partículas em 0,75, limites de latência e FPS ilimitado. **Esses cortes de partículas também podem afetar indicadores de combate.** Não é um perfil “sem concessões” nem uma correção validada de latência.
 
 O pool de texturas de 6144 MB do Mass Combat é uma solicitação do perfil: os orçamentos automáticos conforme a GPU continuam vencendo; `N` restaura a memória original. `O` e `T` também vencem a distância do perfil DLSS. Para usar somente a distância escolhida no menu `8`, desmarque `O` e `T`.
+
+**High Astral + Mass Combat — FPS máximo:** no menu `8`, escolha esse novo perfil. A aplicação seleciona automaticamente `4- High → Astral Shadows → Lumen OFF → Astral Clouds → TSR (Recommended)` como base gráfica e sobrepõe DLSS Ultra Performance/L e geração de quadros até 6x. O nome TSR identifica a pasta de origem; o upscaler solicitado passa a ser DLSS. `G` e `T` são desmarcados ao aplicar para evitar FG concorrente e distância reduzida.
+
+O preset mantém AO e SSR do High, ativa Nanite/VSM com cache, anisotropia 16x, LODs automáticos, oclusão e emissores de combate em 1. Não aplica os cortes de partículas ou o LOD bias -2 do Mass Combat antigo. Lumen e nuvens volumétricas ficam desligados para reduzir custo. A distância 10x é a maior solicitada neste conjunto, não um máximo universal nem garantia de jogadores mais distantes.
+
+**Concessões:** Ultra Performance renderiza aproximadamente em 1280×720 para saída 4K; reduz detalhe mesmo com o preset gráfico High. O modo 6x aumenta FPS exibido, não quadros reais ou velocidade das habilidades; exige suporte da integração, driver e GPU, que o instalador não detecta. Use Personalizar para selecionar Performance/M ou reduzir/desligar FG caso necessário. Distância 10x e Mass Combat no máximo podem piorar FPS e tempos de frame em cidades e batalhas. Não há ganho medido.
+
+No AION 2, ajuste **Mass Combat Quality, View Distance e Character Quality no máximo**; nenhuma chave INI comprovada para a contagem de personagens é fabricada. Para o modelo de Frame Generation voltado a desempenho, use o NVIDIA App quando essa opção estiver disponível. Não trocamos DLLs, não instalamos DLSS 5 e não garantimos compatibilidade com anti-cheat.
+
 
 **Personalizar perfil DLSS atual** oferece:
 

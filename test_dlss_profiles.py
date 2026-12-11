@@ -11,7 +11,8 @@ def values(config):
 class DlssProfiles(unittest.TestCase):
     def test_transcript_presets_and_single_frame_generator(self):
         expected = {"pvp": ("13", "50", "0", None), "balanced": ("11", "58", "1", "1"),
-                    "pve": ("13", "50", "1", "3"), "mass": ("13", "50", "0", None)}
+                    "pve": ("13", "50", "1", "3"), "mass": ("13", "50", "0", None),
+                    "high_mass": ("12", "33.3333", "1", "5")}
         for name, (model, scale, enabled, frames) in expected.items():
             with self.subTest(profile=name):
                 system = values(dlss.defaults(name))["SystemSettings"]
@@ -59,6 +60,24 @@ class DlssProfiles(unittest.TestCase):
         config["distance"] = None
         self.assertNotIn("r.ViewDistanceScale", values(config)["SystemSettings"])
         self.assertFalse(any("MassCombat" in key for key in system))
+
+    def test_high_mass_keeps_combat_visibility_and_requests_maximum_distance(self):
+        config = dlss.defaults("high_mass")
+        system = values(config)["SystemSettings"]
+        for key, expected in {
+                "r.ViewDistanceScale": "10", "r.Nanite": "1", "r.Shadow.Virtual.Cache": "1",
+                "r.SkeletalMeshLODBias": "0", "r.AllowOcclusionQueries": "1", "r.HZBOcclusion": "1",
+                "r.EmitterSpawnRateScale": "1", "r.MaxAnisotropy": "16", "t.MaxFPS": "0"}.items():
+            self.assertEqual(expected, system[key], key)
+        self.assertNotIn("r.ShadowQuality", system)
+        self.assertNotIn("fx.Niagara.QualityLevel", system)
+        self.assertNotIn("r.Streaming.PoolSize", system)
+        config.update(mode="performance", model=13, frames=0, distance=3)
+        customized = values(config)["SystemSettings"]
+        self.assertEqual("50", customized["r.ScreenPercentage"])
+        self.assertEqual("13", customized["r.NGX.DLSS.Preset"])
+        self.assertEqual("0", customized["r.Streamline.DLSSG.Enable"])
+        self.assertEqual("3", customized["r.ViewDistanceScale"])
 
     def test_invalid_saved_choices_fail_explicitly(self):
         for field, invalid in (("profile", "unknown"), ("mode", []), ("model", True),
