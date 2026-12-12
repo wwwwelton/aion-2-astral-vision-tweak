@@ -55,7 +55,7 @@ Use as setas e Enter, ou as teclas abaixo:
 | 4. High | Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas |
 | 5. Very High | Lumen e Nanite ativados; cabelo e sombras de contato seguem a configuração do jogo |
 | 6. Clear Visuals | Remove profundidade de campo, granulação, aberração cromática e motion blur, com os mesmos ajustes de memória dos demais perfis |
-| 7. Ultra Realistic | Lumen com amostragem Cinematic, reflexos translúcidos, sombras 8/8, vegetação densa, TSR + FG 3x e INIs complementares; alto custo |
+| 7. Ultra Realistic | Lumen Cinematic, reflexos translúcidos, sombras 8/8, vegetação densa, TSR + FG 3x e INIs complementares; alto custo |
 
 Nos perfis 2–5, as variantes com sombras padrão usam até oito raios SMRT e quatro amostras locais em vez de 22; as variantes Astral mantêm seus valores próprios. O perfil 5 também deixa o jogo controlar cabelo e sombras de contato e amplia o limite de roughness dos reflexos Lumen para 0,4. Isso pode melhorar detalhes ou reduzir custo de sombras, mas também pode aumentar o custo de cabelo, sombras de contato e reflexos. A eficácia depende da build do jogo e não foi medida.
 
@@ -70,17 +70,17 @@ O [Engine.ini do perfil 7](7-%20Ultra%20Realistic/Engine.ini) é independente do
 - **Sombras/materiais:** Nanite/VSM em cache, oito raios SMRT e oito amostras por raio; materiais High (`r.MaterialQualityLevel=1`), refração e volume de iluminação translúcida de 64. Não força hardware ray tracing, Path Tracing ou tesselação.
 - **Atmosfera:** nuvens e neblina volumétricas ligadas; modo 1 do render target de nuvens melhora resolução sem usar o caminho offline. Exige nuvens, luzes e materiais existentes na cena: um INI não os cria.
 - **Texturas/imagem:** anisotropia 16x, mip bias 0, streaming ativo, sharpening reduzido para 0,2, bloom/exposição de qualidade alta, sem aberração cromática, motion blur ou profundidade de campo.
-- **TSR + Frame Gen 3x:** habilita **TSR** (`r.AntiAliasingMethod=4`, `r.TemporalAA.Upsampling=1`, `r.TSR.History.*`), desativa DLSS/FSR/XeSS SR e solicita **Frame Generation 3x** via NVIDIA Streamline (`r.Streamline.DLSSG.Enable=1`, `r.Streamline.DLSSG.FramesToGenerate=2`, `t.Streamline.Reflex.Mode=1`, `r.VSync=0`), mantendo a escala de resolução (`r.ScreenPercentage`) configurada no jogo.
+- **TSR + FG 3x:** preserva a escala de resolução definida no jogo e solicita dois quadros gerados via Streamline DLSS-G. O jogo pode não aceitar FG com TSR.
 
 **Além do Engine.ini:** ao aplicar `7`, o instalador mescla os [grupos do GameUserSettings.ini](7-%20Ultra%20Realistic/GameUserSettings.ini) em `[ScalabilityGroups]` no nível 4 (Cinematic), sem tocar em resolução, HDR, áudio, VSync, credenciais ou atalhos. O [Scalability.ini](7-%20Ultra%20Realistic/Scalability.ini) define os detalhes das seções `@Cine` de iluminação, reflexos, sombras, vegetação, pós-processamento, efeitos e anti-aliasing (`AntiAliasingQuality@Cine`).
 
 Na configuração local examinada, efeitos, nuvens e modelos estavam em 0 apesar dos grupos padrão em 4. `sg.CloudQuality` e `sg.ModelQuality` são específicos do cliente: só recebem override se já existirem no arquivo. Não criamos chaves desconhecidas nem alteramos quantidade de jogadores. O cliente pode ignorar/regravar grupos e CVars; a inspeção dos nomes não comprova efeito visual.
 
-**Uso:** selecionar/reinstalar `7` exibe uma confirmação para os três arquivos, retira a camada DLSS do menu `8` e desmarca `A/G/H/J/K/T`, que alteram cor, adicionam FG concorrente ou reduzem qualidade/distância. Isso não troca DLLs nem altera `r.ScreenPercentage`; a tentativa de combinar `G` com o perfil 7 é bloqueada para evitar dois geradores de quadros simultâneos. Outros extras permanecem; se forem ativados depois, continuam podendo sobrepor o preset.
+**Uso:** selecionar/reinstalar `7` exibe uma confirmação para os três arquivos, retira a camada DLSS do menu `8` e desmarca `A/G/H/J/K/T`, que alteram cor, ativam FSR Frame Generation ou reduzem qualidade/distância. Não troca DLLs nem altera `r.ScreenPercentage`; `G` é bloqueado para evitar geradores concorrentes. Outros extras ativados depois podem sobrepor o preset.
 
 **Backups e transições:** cada ativação mantém backups locais `.astral-ultra-backup-*`. Ao trocar de perfil, usar `U` ou restaurar um backup com `R`, o instalador retira os overrides dos INIs complementares. Sem alterações externas, restaura os bytes originais; com alterações externas, preserva campos não controlados e escolhas controladas que já tenham sido mudadas fora do programa. Arquivos criados só para o Ultra são removidos se não tiverem conteúdo externo. Escritas são individuais/atômicas, com rollback de conjunto e diário de recuperação para interrupções; a recuperação exige o jogo fechado.
 
-**Limites:** Cinematic é destinado pela Epic ao Movie Render Queue e pode causar quedas fortes de FPS, mais VRAM, ruído ou instabilidade neste MMO. Frame Generation 3x via Streamline (`DLSS-G`) depende de GPU NVIDIA RTX compatível, driver e suporte na build do jogo; no menu interno do AION 2, o Frame Generation pode exigir DLSS/FSR selecionado e ignorar ou desativar `DLSSG` quando TSR estiver ativo. Quadros gerados não aceleram simulação ou resposta de habilidades. Não há validação visual ou benchmark em jogo. Não editamos `DeviceSetting_V2.dat`: relatos da comunidade indicam ajustes de HUD e outros dados, mas não há esquema validado. Nenhum INI substitui assets, materiais ou iluminação artística para garantir fotorrealismo.
+**Limites:** Cinematic é destinado pela Epic ao Movie Render Queue e pode causar quedas fortes de FPS, mais VRAM, ruído ou instabilidade neste MMO. Frame Generation via Streamline (`DLSS-G`) depende de GPU NVIDIA RTX compatível, driver e suporte na build do jogo; no menu interno do AION 2, o Frame Generation pode exigir DLSS/FSR selecionado e ignorar ou desativar `DLSSG` quando TSR estiver ativo. Quadros gerados não aceleram simulação ou resposta de habilidades. Não há validação visual ou benchmark em jogo. Não editamos `DeviceSetting_V2.dat`: relatos da comunidade indicam ajustes de HUD e outros dados, mas não há esquema validado. Nenhum INI substitui assets, materiais ou iluminação artística para garantir fotorrealismo.
 
 Fontes da pesquisa: [Lumen UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine?application_version=5.3), [Scalability UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3), [nuvens UE 5.3](https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine?application_version=5.3), [histórico e relatos do Astral Vision](https://www.nexusmods.com/aion2/mods/3), [análise comunitária do DeviceSetting](https://github.com/Darkeys14/AION2-Graphics-Studio/blob/main/docs/DeviceSetting_V2.md) e [exemplo de `@Cine` verificado na UE 5.3.2](https://qiita.com/mechamogera/items/76e24bc554386a3986c7). O índice Context7 não possui snapshot 5.3; os parâmetros centrais foram conferidos nas páginas versionadas da Epic. Um gerador indexado para AION 2 redirecionou a conteúdo alheio ao jogo e foi descartado.
 
@@ -189,31 +189,23 @@ São uma camada independente sobre o perfil gráfico `1`–`7`, não novos níve
 
 | Perfil | Super Resolution solicitado | Modelo SR | Geração de quadros | Distância |
 |---|---|---|---|---|
-| PvP | Performance, 50% | M (13) | Desligada | Sem override |
-| Equilíbrio | Balanced, 58% | K (11) | 2x | Sem override |
-| PvE | Performance, 50% | M (13) | 4x | Sem override |
-| Mass Combat | Performance, 50% | M (13) | Desligada | 5x experimental |
-| High Astral + Mass Combat | Ultra Performance, 33,3333% | L (12) | Até 6x, exige suporte | 10x experimental |
+| PvP | Pelo jogo | NVIDIA App/jogo | Desligada | Sem override |
+| Equilíbrio | Pelo jogo | NVIDIA App/jogo | 2x | Sem override |
+| PvE | Pelo jogo | NVIDIA App/jogo | 4x | Sem override |
+| Mass Combat | Pelo jogo | NVIDIA App/jogo | Desligada | 2x |
+| High Astral + Mass Combat | Pelo jogo | NVIDIA App/jogo | Até 6x | 10x experimental |
 
-Preservamos os ajustes dos blocos do documento: NGX/DLSS ligados, Reflex solicitado, VSync e resolução dinâmica desligados. O Mass Combat inclui os cortes de iluminação/sombras/reflexos, Nanite, LODs elevados de personagens, vegetação reduzida, partículas em 0,75, limites de latência e FPS ilimitado. **Esses cortes de partículas também podem afetar indicadores de combate.** Não é um perfil “sem concessões” nem uma correção validada de latência.
+O Mass Combat reduz iluminação, reflexos e sombras, mantém os emissores em 1 e usa LOD padrão para personagens. O orçamento de texturas vem do jogo ou do backup original. Em 4K, comece com DLSS Balanced no jogo e compare 2x e 3x na mesma batalha, acompanhando frametime e indicadores de combate.
 
-O pool de texturas de 6144 MB do Mass Combat é uma solicitação do perfil: os orçamentos automáticos conforme a GPU continuam vencendo; `N` restaura a memória original. `O` e `T` também vencem a distância do perfil DLSS. Para usar somente a distância escolhida no menu `8`, desmarque `O` e `T`.
-
-**High Astral + Mass Combat — FPS máximo:** no menu `8`, escolha esse novo perfil. A aplicação seleciona automaticamente `4- High → Astral Shadows → Lumen OFF → Astral Clouds → TSR (Recommended)` como base gráfica e sobrepõe DLSS Ultra Performance/L e geração de quadros até 6x. O nome TSR identifica a pasta de origem; o upscaler solicitado passa a ser DLSS. `G` e `T` são desmarcados ao aplicar para evitar FG concorrente e distância reduzida.
-
-O preset mantém AO e SSR do High, ativa Nanite/VSM com cache, anisotropia 16x, LODs automáticos, oclusão e emissores de combate em 1. **Vegetação muito alta:** densidade de vegetação e grama em 1 (completa), LOD de vegetação 2x e distância de culling da vegetação/grama 2x. **Sombras muito altas:** `r.ShadowQuality=5`, oito raios SMRT direcionais/locais e quatro amostras por raio, substituindo as sombras duras SMRT 0 da base Astral. Não aplica os cortes de partículas ou o LOD bias -2 do Mass Combat antigo. Lumen e nuvens volumétricas ficam desligados. A distância 10x continua sendo a maior solicitada neste conjunto, não um máximo universal nem garantia de jogadores mais distantes.
-
-**Concessões:** Ultra Performance renderiza aproximadamente em 1280×720 para saída 4K; reduz detalhe mesmo com o preset gráfico High. O modo 6x aumenta FPS exibido, não quadros reais ou velocidade das habilidades; exige suporte da integração, driver e GPU, que o instalador não detecta. Use Personalizar para selecionar Performance/M ou reduzir/desligar FG caso necessário. Distância 10x e Mass Combat no máximo podem piorar FPS e tempos de frame em cidades e batalhas. Não há ganho medido.
-
-Vegetação densa e sombras suaves aumentam trabalho de GPU e consumo de recursos; podem reduzir FPS mesmo com DLSS. Densidade e distâncias dependem dos tipos de vegetação e assets compilados pelo jogo. Reaplique o perfil pelo menu `8` para atualizar o INI já instalado; não basta substituir o executável.
+O High Astral + Mass Combat usa High/Astral Shadows/Lumen OFF/Astral Clouds como base, solicita vegetação/grama com alcance 2x, sombras SMRT 8/4, distância 10x e até 6x FG. O jogo pode ignorar as CVars; FG 6x depende de suporte. Os extras O e T têm precedência sobre a distância. Reaplique os presets pelo menu 8 para atualizar um perfil já instalado.
 
 No AION 2, ajuste **Mass Combat Quality, View Distance e Character Quality no máximo**; nenhuma chave INI comprovada para a contagem de personagens é fabricada. Para o modelo de Frame Generation voltado a desempenho, use o NVIDIA App quando essa opção estiver disponível. Não trocamos DLLs, não instalamos DLSS 5 e não garantimos compatibilidade com anti-cheat.
 
 
 **Personalizar perfil DLSS atual** oferece:
 
-- Escala pretendida: DLAA/nativo 100%, Quality 66,6667%, Balanced 58%, Performance 50% e Ultra Performance 33,3333%.
-- Modelo Super Resolution: Automático (0), J (10), K (11), L (12) ou M (13). Não oferecemos modelos legados, obsoletos ou reservados. O guia NVIDIA recomenda K para DLAA/Quality/Balanced, M para Performance e L para Ultra Performance.
+- Escala pretendida: pelo jogo ou DLAA/nativo 100%, Quality 66,6667%, Balanced 58%, Performance 50% e Ultra Performance 33,3333%.
+- Modelo Super Resolution: jogo/NVIDIA App, Automático (0), J (10), K (11), L (12) ou M (13). Não oferecemos modelos legados, obsoletos ou reservados. O guia NVIDIA recomenda K para DLAA/Quality/Balanced, M para Performance e L para Ultra Performance.
 - Frame Generation: desligado ou multiplicadores 2x–6x, escrevendo de um a cinco quadros extras. 5x/6x exigem integração compatível; oferecer uma configuração não detecta suporte nem desbloqueia hardware.
 - Distância: sem override, 2x, 3x, 5x ou 10x. Nenhum valor supera limites de visibilidade do servidor.
 

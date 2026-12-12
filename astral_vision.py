@@ -60,7 +60,7 @@ LEVEL_INFO = {
     "4": "Nanite contra pop-in em GPUs modernas; pesa em placas antigas",
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
-    "7": "Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares (alto custo)",
+    "7": "Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x (alto custo)",
 }
 VARIANT_INFO = {
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
@@ -644,7 +644,7 @@ class Manager:
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
-        if "N" in option_keys:
+        if "N" in option_keys or (self.state["dlss"] and self.state["dlss"]["profile"] == "mass"):
             for section in sections:
                 keys = MEMORY_KEYS | ({"poolsizevrampercentage"}
                                       if (section.name or "").lower() == TEXTURE_STREAMING_SECTION.lower()
@@ -1091,7 +1091,7 @@ Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volume
 High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
 Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
 Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
-Ultra Realistic Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares""",
+Ultra Realistic Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -1102,11 +1102,11 @@ Volumetric Clouds   Nuvens padrão""",
 Perfil 7: amostragem Lumen Cinematic, reflexos translúcidos, materiais High e anisotropia 16x.
 Sombras: 8 raios/8 amostras; vegetação/grama máximas (densidade 1, LOD 4x, alcance 3x, sombras na grama).
 Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini (qualidade detalhada).
-Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR e Frame Gen 3x (Reflex ON, VSync OFF).
-Mantém a escala de resolução do jogo. FG 3x via Streamline (DLSS-G) depende de suporte da GPU/build;
+Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR + FG 3x (Reflex ON).
+Mantém a escala de resolução do jogo. FG depende de suporte da GPU/build;
 no AION 2, o menu do jogo pode exigir DLSS/FSR para Frame Generation e ignorar DLSS-G com TSR.
 CloudQuality/ModelQuality só são escritos se já existirem no cliente. Não edita DeviceSetting_V2.dat.
-Compare escala nativa ou Quality no jogo; TSR + FG 3x não garante 3x de fluidez real nem baixa latência.
+Compare escala nativa ou Quality no jogo; FG 3x não garante 3x de fluidez real nem baixa latência.
 Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
 Backups .astral-ultra-backup-* e diário permitem restaurar uma gravação interrompida.
 Y é opcional: PSO de recursos, Lumen async e reuso de raios; pode piorar RAM/carregamento.
@@ -1135,15 +1135,14 @@ Compare Quality e escala nativa, movimento, cabelo, transparências e HUD.
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
     "Perfis DLSS do documento (8)": """\
-PvP: Performance/M, FG OFF. Equilíbrio: Balanced/K, FG 2x. PvE: Performance/M, FG 4x.
-Mass Combat: Performance/M, FG OFF, distância 5x, LODs altos, menos luz/sombras/partículas.
-High Astral + Mass Combat: aplica High/Astral Shadows/Lumen OFF/Astral Clouds, distância 10x.
-Vegetação muito alta: densidade completa, LOD/distância 2x. Sombras muito altas: qualidade 5, SMRT 8/4.
-Prioriza FPS exibido: Ultra Performance/L (33,33%) e FG até 6x, só com integração/GPU compatíveis.
+PvP e Mass Combat: FG desligado. Equilíbrio: FG 2x. PvE: FG 4x.
+Mass Combat: distância 2x e orçamento de texturas original do jogo.
+High Astral + Mass Combat: distância 10x, vegetação 2x, sombras SMRT 8/4 e FG até 6x.
+Escolha a qualidade DLSS no jogo e o modelo no NVIDIA App.
 Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
 Personalizar: DLAA/Quality/Balanced/Performance/Ultra, modelos Auto/J/K/L/M, FG OFF ou 2x–6x.
-Distância: sem override, 2x/3x/5x/10x. O/T vencem. Memória automática/N vence pool 6144 do Mass.
+Distância: sem override, 2x/3x/5x/10x. O/T vencem. O Mass usa a configuração original dos pools.
 Aplicar desmarca G e desliga FSR FI/FSR SR/XeSS SR; desative outros geradores no jogo.
 Mass pode afetar indicadores de combate. Mass Combat Quality e Character Quality: máximo no jogo.
 Não há chave validada para quantidade de jogadores nem variável comprovada para modelos FG A/B/C.
@@ -1318,7 +1317,7 @@ def level_action(mgr: Manager, level: Path) -> str:
     ultra = rel.split("/", 1)[0].startswith("7-")
     if ultra and select(
             "Ultra Realistic: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
-            "Solicita TSR + Frame Gen 3x (Streamline DLSS-G, Reflex ON, VSync OFF); depende de suporte.\n"
+            "Solicita TSR + FG 3x (Reflex ON, VSync OFF); requer suporte do jogo e GPU.\n"
             "Desmarca A/G/H/J/K/T e a camada DLSS do menu 8; mantém a escala de resolução do jogo.\n"
             "Sair deste perfil restaura os INIs complementares com backups.",
             ["Aplicar com backup", "Cancelar"], 1) != 0:
@@ -1449,13 +1448,13 @@ def dlss_menu(mgr: Manager) -> str:
         "Mass Combat máximo e Character Quality: configure no jogo; nenhuma chave validada.",
     ]
     if config["profile"] == "mass":
-        details += ["Mass: reduz partículas a 0,75 e iluminação; pode afetar indicadores de combate.",
-                    "Solicita pool de 6144 MB; detecção da GPU/N podem substituir este valor."]
+        details += ["Mass: reduz iluminação e sombras. Confira os indicadores em combate.",
+                    "Usa o orçamento original do jogo para os pools."]
     high_mass = config["profile"] == "high_mass"
     if high_mass:
         details += ["Aplica High Astral/Lumen OFF/Astral Clouds; desmarca T para preservar a distância.",
-                    "Vegetação muito alta e sombras Epic (SMRT 8/4) aumentam custo de GPU e podem reduzir FPS.",
-                    "Ultra Performance perde detalhe; FG 6x exige suporte e não melhora simulação/latência.",
+                    "Vegetação 2x e sombras Epic (SMRT 8/4) podem reduzir FPS.",
+                    "Distância 10x e FG até 6x dependem da build; personalize se necessário.",
                     "Não troca DLLs; modelos de FG desempenho são controlados pelo NVIDIA App.",
                     "Mass Combat Quality, View Distance e Character Quality: máximo no menu do jogo."]
     if select("\n".join(details), ["Aplicar (desmarca G/T)" if high_mass else "Aplicar (desmarca G)", "Cancelar"], 1) != 0:

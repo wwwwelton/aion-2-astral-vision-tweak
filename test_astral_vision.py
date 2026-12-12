@@ -319,7 +319,7 @@ class UltraRealisticProfile(unittest.TestCase):
             self.assertIn("ResolutionSizeX=3840", game.read_text(encoding="utf-8"))
             self.assertIn("[GlobalIlluminationQuality@Cine]", scal.read_text(encoding="utf-8"))
             # With active DLSS layer, reinstalling 7 clears DLSS and keeps pre-DLSS upscaler (66)
-            manager.set_dlss(av.dlss_profiles.defaults("balanced"))
+            manager.set_dlss(dict(av.dlss_profiles.defaults("balanced"), mode="balanced"))
             self.assertIn("r.ScreenPercentage=58", engine.read_text(encoding="utf-8"))
             with patch.object(av, "select", side_effect=[0, 0]):
                 av.handle(manager, "7")
@@ -504,7 +504,8 @@ class DlssIntegration(unittest.TestCase):
             manager.set_dlss(av.dlss_profiles.defaults("balanced"))
             result = path.read_text(encoding="utf-8")
             self.assertNotIn("G", manager.state["options"])
-            self.assertIn("r.NGX.DLSS.Preset=11", result)
+            self.assertNotIn("r.NGX.DLSS.Preset", result)
+            self.assertIn("r.ScreenPercentage=66", result)
             self.assertIn("r.Streamline.DLSSG.FramesToGenerate=1", result)
             self.assertIn("r.FidelityFX.FI.Enabled=0", result)
             self.assertNotIn("r.FidelityFX.FSR.Enabled=1", result)
@@ -530,8 +531,8 @@ class DlssIntegration(unittest.TestCase):
             manager.set_dlss(av.dlss_profiles.defaults("mass"))
             self.assertTrue(manager.installed)
             text = path.read_text(encoding="utf-8")
-            self.assertIn("r.Streaming.PoolSize=6144", text)
-            self.assertIn("r.ViewDistanceScale=5", text)
+            self.assertIn("r.Streaming.PoolSize=3000", text)
+            self.assertIn("r.ViewDistanceScale=2", text)
             manager.apply(None, ["O", "T", "N"])
             text = path.read_text(encoding="utf-8")
             self.assertIn("r.Streaming.PoolSize=3000", text)
@@ -540,7 +541,7 @@ class DlssIntegration(unittest.TestCase):
                     if av.line_key(line) == "r.viewdistancescale":
                         self.assertEqual("0.4", line.split("=", 1)[1])
             manager.set_dlss(None)
-            self.assertNotIn("r.EmitterSpawnRateScale=0.75", path.read_text(encoding="utf-8"))
+            self.assertNotIn("r.EmitterSpawnRateScale=1", path.read_text(encoding="utf-8"))
 
     def test_diagnostic_search_is_read_only_even_with_game_open(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -620,7 +621,7 @@ class DlssIntegration(unittest.TestCase):
                         for s in av.parse_ini(path.read_text(encoding="utf-8"))}
             system = sections["SystemSettings"]
             for key, expected in {
-                    "r.viewdistancescale": "10", "r.ngx.dlss.preset": "12", "r.screenpercentage": "33.3333",
+                    "r.viewdistancescale": "10", "r.streamline.dlssg.enable": "1",
                     "r.streamline.dlssg.framestogenerate": "5", "r.fidelityfx.fi.enabled": "0",
                     "r.nanite": "1", "r.emitterspawnratescale": "1", "r.ssr.quality": "2",
                     "r.ambientocclusionlevels": "4", "r.lumen.diffuseindirect.allow": "0",
@@ -643,7 +644,7 @@ class DlssIntegration(unittest.TestCase):
                         self.assertEqual(system[key], sections[name][key])
             manager = av.Manager(path, REPO)
             self.assertEqual("high_mass", manager.state["dlss"]["profile"])
-            with patch.object(av, "select", side_effect=[5, 3, 4, 0, 4, 0]):
+            with patch.object(av, "select", side_effect=[5, 4, 5, 0, 4, 0]):
                 av.handle(manager, "8")
             self.assertEqual("performance", manager.state["dlss"]["mode"])
             self.assertEqual(0, manager.state["dlss"]["frames"])

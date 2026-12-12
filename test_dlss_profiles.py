@@ -10,14 +10,13 @@ def values(config):
 
 class DlssProfiles(unittest.TestCase):
     def test_transcript_presets_and_single_frame_generator(self):
-        expected = {"pvp": ("13", "50", "0", None), "balanced": ("11", "58", "1", "1"),
-                    "pve": ("13", "50", "1", "3"), "mass": ("13", "50", "0", None),
-                    "high_mass": ("12", "33.3333", "1", "5")}
-        for name, (model, scale, enabled, frames) in expected.items():
+        expected = {"pvp": ("0", None), "balanced": ("1", "1"),
+                    "pve": ("1", "3"), "mass": ("0", None), "high_mass": ("1", "5")}
+        for name, (enabled, frames) in expected.items():
             with self.subTest(profile=name):
                 system = values(dlss.defaults(name))["SystemSettings"]
-                self.assertEqual(model, system["r.NGX.DLSS.Preset"])
-                self.assertEqual(scale, system["r.ScreenPercentage"])
+                self.assertNotIn("r.NGX.DLSS.Preset", system)
+                self.assertNotIn("r.ScreenPercentage", system)
                 self.assertEqual(enabled, system["r.Streamline.DLSSG.Enable"])
                 self.assertEqual(frames, system.get("r.Streamline.DLSSG.FramesToGenerate"))
                 self.assertEqual("0", system["r.FidelityFX.FI.Enabled"])
@@ -50,10 +49,10 @@ class DlssProfiles(unittest.TestCase):
         config = dlss.defaults("mass")
         sections = values(config)
         system = sections["SystemSettings"]
-        for key, expected in {"r.ViewDistanceScale": "5", "r.SkeletalMeshLODBias": "-2",
-                              "r.Streaming.PoolSize": "6144", "r.Nanite": "1",
+        for key, expected in {"r.ViewDistanceScale": "2", "r.SkeletalMeshLODBias": "0",
+                              "r.SkeletalMeshLODRadiusScale": "1.0", "r.Nanite": "1",
                               "r.Lumen.DiffuseIndirect.Allow": "0", "r.Lumen.Reflections.Allow": "0",
-                              "r.EmitterSpawnRateScale": "0.75", "r.AllowOcclusionQueries": "1",
+                              "r.EmitterSpawnRateScale": "1", "r.AllowOcclusionQueries": "1",
                               "r.OneFrameThreadLag": "0", "t.MaxFPS": "0"}.items():
             self.assertEqual(expected, system[key], key)
         self.assertEqual("False", sections["/Script/Engine.Engine"]["bUseFixedFrameRate"])
@@ -61,7 +60,7 @@ class DlssProfiles(unittest.TestCase):
         self.assertNotIn("r.ViewDistanceScale", values(config)["SystemSettings"])
         self.assertFalse(any("MassCombat" in key for key in system))
 
-    def test_high_mass_keeps_combat_visibility_and_requests_maximum_distance(self):
+    def test_high_mass_keeps_combat_visibility_at_maximum_distance(self):
         config = dlss.defaults("high_mass")
         system = values(config)["SystemSettings"]
         for key, expected in {
