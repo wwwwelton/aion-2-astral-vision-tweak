@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import time
+import tempfile
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,6 +29,7 @@ from pathlib import Path
 import sibling_ini
 import dlss_profiles
 import profile_bundle
+import config_lock
 
 APP = "Astral Vision"
 INI_NAME = "Engine.ini"
@@ -433,7 +435,10 @@ def sha256(path: Path) -> str | None:
 
 def replace_with_retry(source: Path, dest: Path, attempts: int = 25) -> None:
     """Antivírus e sincronizadores, como o Google Drive, seguram arquivos por instantes."""
+    expected = profile_bundle._read(dest)
     for attempt in range(attempts):
+        if profile_bundle._read(dest) != expected:
+            raise ValueError(f"{dest.name} mudou durante as tentativas de gravação; operação cancelada.")
         try:
             os.replace(source, dest)
             return
@@ -494,11 +499,16 @@ def running_game_process() -> str | None:
     entry = PROCESSENTRY32W()
     entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
     try:
+        ctypes.set_last_error(0)
         found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while found:
             if entry.szExeFile.lower() in GAME_PROCESSES:
                 return entry.szExeFile
+            ctypes.set_last_error(0)
             found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        error = ctypes.get_last_error()
+        if error != 18:  # ERROR_NO_MORE_FILES: única conclusão normal da enumeração.
+            raise OSError(error, "Não foi possível verificar se o AION 2 está fechado.")
     finally:
         kernel32.CloseHandle(snapshot)
     return None
@@ -531,14 +541,20 @@ class Manager:
             "options": [],
             "dlss": None,
             "last_sha": None,
-            "upscaler": [],
+            "upscaler": None,
+            "written_upscaler": None,
             "original_missing": False,
             "original_readonly": False,
             "sign_asked": None,  # hash do .exe já perguntado: cada versão publicada tem certificado próprio
         }
         if self.state_path.is_file():
             try:
-                self.state.update(json.loads(self.state_path.read_text(encoding="utf-8")))
+                loaded = json.loads(self.state_path.read_text(encoding="utf-8"))
+                if not isinstance(loaded, dict):
+                    raise ValueError("Estado deve ser um objeto.")
+                self.state.update(loaded)
+                if "written_upscaler" not in loaded and loaded.get("upscaler") == []:
+                    self.state["upscaler"] = None
             except (OSError, ValueError):
                 self.problems.append(f"Estado ilegível, ignorado: {STATE_NAME}")
         if self.state["dlss"] is not None:
@@ -548,6 +564,7 @@ class Manager:
                 self.state["dlss"] = None
                 self.problems.append("Configuração DLSS inválida no estado; selecione novamente no menu 8.")
 
+    @config_lock.serialized
     def save_state(self) -> None:
         replace_file(self.state_path, json.dumps(self.state, indent=2, ensure_ascii=False).encode("utf-8"))
 
@@ -565,10 +582,12 @@ class Manager:
         return self.installed and sha256(self.ini) != self.state["last_sha"]
 
     # -- backups
+    @config_lock.serialized
     def ensure_original(self) -> str | None:
         """Primeira execução: cria o backup original ao lado do Engine.ini."""
         if self.original.exists():
             return None
+        require_game_closed()
         if self.ini.is_file():
             self.state["original_readonly"] = self.readonly
             copy_writable(self.ini, self.original)
@@ -580,11 +599,20 @@ class Manager:
         self.save_state()
         return message
 
+    @config_lock.serialized
     def backup_now(self, tag: str = "") -> Path | None:
         if not self.ini.is_file():
             return None
-        dest = self.dir / f"{BACKUP_PREFIX}{datetime.now():%Y%m%d-%H%M%S}{tag}"
-        copy_writable(self.ini, dest)
+        prefix = f"{BACKUP_PREFIX}{datetime.now():%Y%m%d-%H%M%S-%f}{tag}-"
+        fd, name = tempfile.mkstemp(prefix=prefix, dir=self.dir)
+        os.close(fd)
+        dest = Path(name)
+        try:
+            copy_writable(self.ini, dest)
+        except OSError:
+            os.chmod(dest, stat.S_IWRITE)
+            dest.unlink(missing_ok=True)
+            raise
         return dest
 
     def list_backups(self) -> list[Path]:
@@ -598,10 +626,34 @@ class Manager:
             self.backup_now("-auto")
 
     def capture_upscaler(self) -> None:
-        section = find_section(parse_ini(read_text(self.ini)), RENDERER_SECTION)
-        self.state["upscaler"] = [line for line in section.lines if line_key(line) in UPSCALER_KEYS]
+        def settings(text):
+            section = find_section(parse_ini(text), RENDERER_SECTION)
+            return {line_key(line): line for line in section.lines if line_key(line) in UPSCALER_KEYS}
+
+        original = settings(read_text(self.original)) if self.original.is_file() else {}
+        saved = self.state["upscaler"]
+        chosen = original if saved is None else {line_key(line): line for line in saved}
+        written = self.state["written_upscaler"]
+        if written is None:
+            expected = (settings(self.build(self.state["profile"], self.state["options"]))
+                        if self.installed and self.original.is_file() else original)
+        else:
+            expected = {line_key(line): line for line in written}
+        current = settings(read_text(self.ini))
+        for key in UPSCALER_KEYS:
+            actual = current.get(key)
+            prior = expected.get(key)
+            value = actual.split("=", 1)[1].strip() if actual is not None else None
+            old_value = prior.split("=", 1)[1].strip() if prior is not None else None
+            if value != old_value:
+                if actual is None:
+                    chosen.pop(key, None)
+                else:
+                    chosen[key] = actual
+        self.state["upscaler"] = list(chosen.values())
 
     # -- ações
+    @config_lock.serialized
     def toggle_readonly(self) -> str:
         require_game_closed()
         if not self.ini.is_file():
@@ -617,8 +669,10 @@ class Manager:
         original_text = read_text(self.original)
         original = parse_ini(original_text)
         sections = parse_ini(original_text)
-        if self.state["upscaler"]:
-            overlay(find_section(sections, RENDERER_SECTION), self.state["upscaler"])
+        if self.state["upscaler"] is not None:
+            section = find_section(sections, RENDERER_SECTION)
+            section.lines = [line for line in section.lines if line_key(line) not in UPSCALER_KEYS]
+            overlay(section, self.state["upscaler"])
         if profile:
             folder = self.root / profile
             source = find_engine_ini(folder) if folder.is_dir() else None
@@ -661,6 +715,7 @@ class Manager:
                     overlay(find_section(sections, name), lines)
         return render_ini(sections)
 
+    @config_lock.serialized
     def apply(self, profile: str | None, option_keys: list[str], *, preserve_upscaler: bool = False,
               clean_ultra: bool = False) -> str:
         available = {option.key for option in self.options}
@@ -671,7 +726,7 @@ class Manager:
         self.ensure_original()
         ultra = bool(profile and profile.split("/", 1)[0].startswith("7-"))
         previous_dlss = self.state["dlss"]
-        previous_upscaler = list(self.state["upscaler"])
+        previous_upscaler = None if self.state["upscaler"] is None else list(self.state["upscaler"])
         if ultra and clean_ultra:
             self.state["dlss"] = None
             if previous_dlss is not None:
@@ -679,12 +734,14 @@ class Manager:
             option_keys = [key for key in option_keys if key not in {"A", "G", "H", "J", "K", "T"}]
         try:
             rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
-            if rewritten and self.state["dlss"] is None and not preserve_upscaler:
+            if rewritten and not preserve_upscaler:
                 self.capture_upscaler()
             data = self.build(profile, option_keys).encode("utf-8")
             self.keep_outside_changes()
+            rendered = find_section(parse_ini(data.decode("utf-8")), RENDERER_SECTION)
+            written = [line for line in rendered.lines if line_key(line) in UPSCALER_KEYS]
             next_state = dict(self.state, profile=profile, options=option_keys,
-                              last_sha=hashlib.sha256(data).hexdigest())
+                              written_upscaler=written, last_sha=hashlib.sha256(data).hexdigest())
             updates = {self.ini: data, self.state_path: json.dumps(
                 next_state, indent=2, ensure_ascii=False).encode("utf-8")}
             profile_bundle.apply(self.ini, self.root / profile if ultra else None,
@@ -702,12 +759,13 @@ class Manager:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
         return message
 
+    @config_lock.serialized
     def uninstall(self) -> str:
         require_game_closed()
         self.ensure_original()
         self.keep_outside_changes()
         data = None if self.state["original_missing"] else self.original.read_bytes()
-        next_state = dict(self.state, profile=None, options=[], dlss=None, upscaler=[],
+        next_state = dict(self.state, profile=None, options=[], dlss=None, upscaler=None, written_upscaler=None,
                           last_sha=hashlib.sha256(data).hexdigest() if data is not None else None)
         profile_bundle.apply(self.ini, None, {self.ini: data, self.state_path: json.dumps(
             next_state, indent=2, ensure_ascii=False).encode("utf-8")}, replace_with_retry)
@@ -716,6 +774,7 @@ class Manager:
             os.chmod(self.ini, stat.S_IREAD if self.state["original_readonly"] else stat.S_IWRITE)
         return "Desinstalado: Engine.ini original restaurado; overrides dos INIs Ultra retirados."
 
+    @config_lock.serialized
     def restore(self, backup: Path) -> str:
         if backup == self.original:
             return self.uninstall()
@@ -726,17 +785,19 @@ class Manager:
         section = find_section(parse_ini(read_text(backup)), RENDERER_SECTION)
         upscaler = [line for line in section.lines if line_key(line) in UPSCALER_KEYS]
         next_state = dict(self.state, profile=None, options=[], dlss=None, upscaler=upscaler,
+                          written_upscaler=upscaler,
                           last_sha=hashlib.sha256(data).hexdigest())
         profile_bundle.apply(self.ini, None, {self.ini: data, self.state_path: json.dumps(
             next_state, indent=2, ensure_ascii=False).encode("utf-8")}, replace_with_retry)
         self.state.update(next_state)
         return f"Restaurado de {backup.name}. Overrides dos INIs Ultra retirados."
 
+    @config_lock.serialized
     def set_dlss(self, config: dict | None) -> str:
         if config is not None:
             dlss_profiles.lines(config)
         previous = self.state["dlss"]
-        if previous is None and self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]:
+        if self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]:
             self.capture_upscaler()
         self.state["dlss"] = config
         try:
@@ -1553,17 +1614,18 @@ def main() -> int:
     if root is None:
         return fail("Nenhuma pasta de perfil (1- a 7-) encontrada.")
 
-    manager = Manager(ini, root, detect_gpu())
-    message = manager.ensure_original() or ""
+    with config_lock.lock(ini):
+        manager = Manager(ini, root, detect_gpu())
+        message = manager.ensure_original() or ""
 
-    sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")
-    try:
-        run_tui(manager, message)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        sys.stdout.write("\x1b[?25h\x1b[?1049l")
-        sys.stdout.flush()
+        sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")
+        try:
+            run_tui(manager, message)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            sys.stdout.write("\x1b[?25h\x1b[?1049l")
+            sys.stdout.flush()
     return 0
 
 

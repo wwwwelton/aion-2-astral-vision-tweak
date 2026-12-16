@@ -12,7 +12,7 @@ As versões anteriores estão em [Releases](https://github.com/wwwwelton/aion-2-
 
 1. **Feche o jogo.** Com o `AION2.exe` aberto, o programa bloqueia alterações nos `.ini`; o diagnóstico continua disponível.
 2. Abra o `AstralVision.exe`. Se o SmartScreen avisar, clique em **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o `.exe` usa um certificado autoassinado, sem reputação no Windows.
-3. Na primeira execução, o programa cria o `Engine.ini.original.bak` e pergunta sobre o certificado. Veja [Assinatura](#assinatura) antes de responder; se preferir, escolha **Agora não**, pois o programa funciona do mesmo jeito.
+3. Na primeira execução, com o jogo fechado, o programa cria o `Engine.ini.original.bak` e pergunta sobre o certificado. Criar esse backup original também exige o jogo fechado. Veja [Assinatura](#assinatura) antes de responder; se preferir, escolha **Agora não**, pois o programa funciona do mesmo jeito.
 4. Pressione uma tecla de `1` a `7` para instalar um perfil e escolha a variante, quando houver. Só um perfil fica instalado por vez: instalar outro substitui o atual.
 5. Marque as opções extras que quiser e abra o jogo pela Steam.
 
@@ -275,8 +275,13 @@ Os arquivos ficam em `%LOCALAPPDATA%\AION2\Saved_Steam\Config\Windows`:
 | `GameUserSettings.ini` / `Scalability.ini` | Grupos e qualidade complementar do perfil 7 |
 | `*.astral-ultra-backup-*` | Backups dos INIs complementares antes dos overrides |
 | `Engine.ini.astral-ultra.json` / `Engine.ini.astral-ultra.pending.json` | Registro de overrides e diário de recuperação (não editar) |
+| `.astralvision.lock` | Arquivo do bloqueio por pasta (não apagar enquanto o programa estiver aberto) |
 
-O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, são mantidas. Ativação, qualidade e escala dos upscalers em `[/Script/Engine.RendererSettings]` acompanham o arquivo atual quando ele é alterado fora do instalador. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
+O instalador mantém um bloqueio do sistema operacional por pasta: uma segunda janela ou gravação pela API recebe erro de pasta ocupada, em vez de gravar em paralelo. Não apague `.astralvision.lock` enquanto o programa estiver aberto; se ele encerrar inesperadamente, o sistema operacional libera o bloqueio, mesmo que o arquivo permaneça.
+
+Os backups usam timestamps únicos para não substituir cópias criadas em sequência rápida. Se outro programa alterar o destino enquanto o instalador tenta novamente uma substituição de arquivo, a operação é abortada sem sobrescrever essa alteração.
+
+O perfil é mesclado ao arquivo: as seções que o jogo grava, como `[Core.System]`, são mantidas. Ativação, qualidade e escala dos upscalers em `[/Script/Engine.RendererSettings]` acompanham o arquivo atual quando ele é alterado fora do instalador, inclusive quando o jogo remove uma chave. Essa captura ignora overrides que continuam iguais aos do perfil instalado, para não tratá-los como escolhas do jogo. Outras mudanças feitas pelo jogo depois do primeiro backup não entram numa nova instalação, mas ficam salvas na cópia `-auto`.
 
 A página do mod orienta marcar o `Engine.ini` como somente leitura, para o jogo não regravá-lo. Nesse caso o jogo também não consegue salvar mudanças de upscaler ou de Frame Generation; se isso acontecer, desmarque com a tecla `P`, mude no jogo e marque de novo.
 
@@ -324,6 +329,8 @@ São necessários Windows, Python 3.14, PowerShell 7 e o Visual Studio Build Too
 ```
 
 O script cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild`, compila com o Nuitka em modo onefile e assina o `AstralVision.exe` com carimbo de tempo da DigiCert. Para usar outro certificado local, informe `-CertThumbprint`.
+
+O build verifica explicitamente os códigos de saída dos comandos externos e interrompe em caso de falha. A senha do certificado preserva os espaços em branco, inclusive no início e no fim; informe o valor exato.
 
 O `.exe` é um arquivo só: os perfis (`1-` a `7-`), os arquivos de opção `.txt` (incluindo `Experimental UE5.txt`) e o certificado público vão embutidos pelo `build.ps1`, sem DLL nem pasta ao lado. O build falha se faltar um arquivo de opção listado; as pastas de perfil são copiadas quando presentes.
 

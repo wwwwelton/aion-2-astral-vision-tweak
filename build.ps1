@@ -31,7 +31,6 @@ param(
     [string]$ReleaseThumbprint = "C9DED1BED29518F899115B0DB13A5FE46A25DDEA"
 )
 $ErrorActionPreference = "Stop"
-$PSNativeCommandUseErrorActionPreference = $true
 
 $ExeName = "AstralVision.exe"
 $CertSubject = "CN=Astral Vision Installer - Local Build"
@@ -44,8 +43,10 @@ if ($Stage -ne "Sign") {
     # --- Ambiente de build isolado
     if (-not (Test-Path $VenvPython)) {
         & $Python -m venv $Venv
+        if ($LASTEXITCODE -ne 0) { throw ('Virtual environment creation failed with exit code ' + $LASTEXITCODE) }
     }
     & $VenvPython -m pip install --quiet --disable-pip-version-check "nuitka==4.4.2" "zstandard"
+    if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
 
     # --- Perfis e opções embutidos: o .exe funciona mesmo longe destas pastas.
     $Data = Join-Path $BuildDir "data\profiles"
@@ -82,6 +83,7 @@ if ($Stage -ne "Sign") {
         --file-version=$Version `
         "--include-data-dir=$Data=profiles" `
         (Join-Path $PSScriptRoot "astral_vision.py")
+    if ($LASTEXITCODE -ne 0) { throw ('Nuitka compilation failed with exit code ' + $LASTEXITCODE) }
 }
 
 if ($Stage -eq "Compile") {
@@ -98,7 +100,7 @@ if ($CertThumbprint) {
         throw "Faltam as variáveis de ambiente SIGNING_PFX_BASE64 e SIGNING_PFX_PASSWORD."
     }
     $Cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
-        [Convert]::FromBase64String($env:SIGNING_PFX_BASE64), $env:SIGNING_PFX_PASSWORD.Trim())
+        [Convert]::FromBase64String($env:SIGNING_PFX_BASE64), $env:SIGNING_PFX_PASSWORD)
     if ($Cert.Thumbprint -ne $ReleaseThumbprint) {
         throw "O certificado fornecido é $($Cert.Thumbprint), mas o esperado é $ReleaseThumbprint."
     }

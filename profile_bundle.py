@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 import sibling_ini
+import config_lock
 
 FILES = ("GameUserSettings.ini", "Scalability.ini")
 CLIENT_KEYS = {"sg.cloudquality", "sg.modelquality"}
@@ -29,7 +30,7 @@ def _mode(path):
 
 
 def _write(path, data, mode, replace):
-    _read(path)
+    before = _read(path)
     if data is None:
         if path.exists():
             os.chmod(path, mode | stat.S_IWRITE)
@@ -44,6 +45,8 @@ def _write(path, data, mode, replace):
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
+        if _read(path) != before:
+            raise ValueError(f"{path.name} mudou durante a preparação da gravação.")
         if path.exists():
             os.chmod(path, _mode(path) | stat.S_IWRITE)
         replace(temporary, path)
@@ -173,6 +176,7 @@ def _transaction(engine, changes, replace, expected=None):
     journal.unlink()
 
 
+@config_lock.serialized
 def recover(engine, replace=os.replace):
     receipt, journal = _paths(engine)
     data = _read(journal)
@@ -232,6 +236,7 @@ def _baseline(engine, name, current, record):
     return restored
 
 
+@config_lock.serialized
 def apply(engine, folder, updates, replace=os.replace):
     """Aplica/restaura os dois INIs junto do Engine.ini e do estado do instalador."""
     if not set(updates) <= {engine, engine.with_name("Engine.ini.astralvision.json")}:

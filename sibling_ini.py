@@ -6,6 +6,8 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+import config_lock
+
 HEADER = re.compile(r"^\s*\[([^\]\r\n]+)\]\s*$")
 
 
@@ -100,6 +102,7 @@ def _replace(engine: Path, path: Path, before: bytes, after: bytes) -> Path:
     return backup
 
 
+@config_lock.serialized
 def update(engine: Path, path: Path, section: str, key: str, value: str,
            *, expected: bytes | None = None) -> Path:
     if (not all(isinstance(v, str) and not any(c in v for c in "\r\n\x00\v\f\x1c\x1d\x1e\x85\u2028\u2029")
@@ -124,6 +127,7 @@ def update(engine: Path, path: Path, section: str, key: str, value: str,
     return _replace(engine, path, before, "".join(lines).encode(encoding))
 
 
+@config_lock.serialized
 def restore(engine: Path, path: Path, backup: Path) -> Path:
     before = _file(engine, path).read_bytes()
     after = _file(engine, backup, path).read_bytes()
