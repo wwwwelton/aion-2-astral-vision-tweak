@@ -85,6 +85,27 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(orig_game, game.read_bytes())
                 self.assertEqual(orig_scal, scal.read_bytes())
 
+                # Tips tab: copy Steam Launch Options preset and full tip text
+                with patch.object(core, "copy_to_clipboard", return_value=True) as copied:
+                    await pilot.press("f6")
+                    await pilot.pause()
+                    self.assertFalse(app.query_one("#tips-steam-bar").display)
+                    tips_list = app.query_one("#tips-list")
+                    steam_idx = list(core.TIPS).index("Steam Launch Options")
+                    tips_list.highlighted = steam_idx
+                    await pilot.pause()
+                    self.assertTrue(app.query_one("#tips-steam-bar").display)
+                    xeon_cmd = dict((k, cmd) for k, _, cmd in core.STEAM_LAUNCH_PRESETS)["xeon"]
+                    app.query_one("#steam-preset-select").value = xeon_cmd
+                    await pilot.pause()
+                    await pilot.click("#tip-copy-steam")
+                    await pilot.pause()
+                    self.assertEqual(xeon_cmd, app.clipboard)
+                    await pilot.click("#tip-copy-all")
+                    await pilot.pause()
+                    self.assertEqual(core.TIPS["Steam Launch Options"], app.clipboard)
+                    self.assertEqual(2, copied.call_count)
+
 
 if __name__ == "__main__":
     unittest.main()

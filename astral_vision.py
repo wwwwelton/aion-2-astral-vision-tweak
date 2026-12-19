@@ -38,6 +38,15 @@ STATE_NAME = "Engine.ini.astralvision.json"
 BACKUP_PREFIX = "Engine.ini.backup-"
 EMBEDDED_DIR = "profiles"  # perfis incluídos no .exe pelo build.ps1
 STEAM_LAUNCH = "-xgeshadercompile -nothreadtimeout"
+STEAM_LAUNCH_PRESETS = (
+    ("base", "Base segura (DX12)", "-dx12 -nosplash -nothreadtimeout"),
+    ("weak", "CPU fraca (2-4 cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync"),
+    ("xeon", "Xeon 2699 v3 (18c/36t)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8"),
+    ("xeon_all", "Xeon 2699 v3 (all cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -USEALLAVAILABLECORES"),
+    ("dx11", "Fallback DX11 (crash)", "-dx11 -nosplash -nothreadtimeout"),
+    ("mod", "Mod original (Additions.txt)", STEAM_LAUNCH),
+)
+_LAUNCH_MAP = {key: cmd for key, _, cmd in STEAM_LAUNCH_PRESETS}
 GAME_PROCESSES = {"aion2.exe", "aion.exe"}  # Steam: Aion2\Binaries\Win64\AION2.exe
 RENDERER_SECTION = "/Script/Engine.RendererSettings"
 TEXTURE_STREAMING_SECTION = "TextureStreaming"
@@ -1322,17 +1331,19 @@ Accessibility > Visual Assist > White Point Reduction""",
 Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 
 Recomendadas pelo mod (Additions.txt):
-  {STEAM_LAUNCH}
+  {_LAUNCH_MAP['mod']}
 
 --- Presets prontos para copiar ---
 1. Base segura (UE 5.3 DX12 padrão):
-  -dx12 -nosplash -nothreadtimeout
+  {_LAUNCH_MAP['base']}
 
 2. CPU fraca / poucos núcleos (2-4 cores ou clock baixo):
-  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync
+  {_LAUNCH_MAP['weak']}
 
 3. Xeon / multi-core clock baixo (ex.: E5-2699 v3, 18c/36t Haswell-EP):
-  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8
+  {_LAUNCH_MAP['xeon']}
+  ou com todos os núcleos:
+  {_LAUNCH_MAP['xeon_all']}
   * Combine com perfil W (a.ParallelAnim*=1 nos 18 núcleos).
   * Teste também sem -foregroundworkers=8 ou com 6-12 conforme o PvP.
   * -USEALLAVAILABLECORES já é padrão na UE 5.3 Shipping e em 36 threads
@@ -1342,7 +1353,7 @@ Recomendadas pelo mod (Additions.txt):
     ou afinidade só nos núcleos físicos pares (sem HT) se houver stutter.
 
 4. Fallback se houver crash de boot/driver (LowLevelFatalError):
-  -dx11 -nosplash -nothreadtimeout
+  {_LAUNCH_MAP['dx11']}
 
 --- O que cada opção relevante da UE 5.3 faz ---
 -dx12 / -d3d12      Força DirectX 12 (padrão UE 5.3; necessário p/ Nanite)
@@ -1421,6 +1432,38 @@ oficiais do Astral Vision como confiáveis. Instale apenas se você confia em qu
 }
 
 
+def copy_to_clipboard(text: str) -> bool:
+    if not text:
+        return False
+    try:
+        kwargs = {"input": text.encode("utf-16"), "check": True}
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        subprocess.run(["clip.exe"], **kwargs)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _copy_tip_prompt(title: str) -> None:
+    if title != "Steam Launch Options":
+        ok = copy_to_clipboard(TIPS[title])
+        msg = "Texto da dica copiado." if ok else "Não foi possível copiar para a área de transferência."
+        draw([paint(msg, BRIGHT_GREEN if ok else RED), "", paint("Qualquer tecla para voltar", DIM)])
+        read_key()
+        return
+    labels = [f"{label}: {cmd}" for _, label, cmd in STEAM_LAUNCH_PRESETS] + ["Texto completo da dica"]
+    pick = select("Copiar para a área de transferência", labels)
+    if pick is None:
+        return
+    text = TIPS[title] if pick == len(STEAM_LAUNCH_PRESETS) else STEAM_LAUNCH_PRESETS[pick][2]
+    ok = copy_to_clipboard(text)
+    msg = f"Copiado: {text}" if (ok and pick < len(STEAM_LAUNCH_PRESETS)) else (
+        "Dica copiada." if ok else "Não foi possível copiar para a área de transferência.")
+    draw([paint(msg, BRIGHT_GREEN if ok else RED), "", paint("Qualquer tecla para voltar", DIM)])
+    read_key()
+
+
 def tips_menu() -> None:
     titles = list(TIPS)
     index = 0
@@ -1430,10 +1473,13 @@ def tips_menu() -> None:
             return
         index = choice
         title = titles[index]
-        width = min(max(60, shutil.get_terminal_size((120, 30)).columns - 2), 116)
-        draw([*_box(f"Dicas · {title}", TIPS[title].splitlines(), width), "",
-              paint("Qualquer tecla para voltar", DIM)])
-        read_key()
+        while True:
+            width = min(max(60, shutil.get_terminal_size((120, 30)).columns - 2), 116)
+            footer = "[C] Copiar  ·  Qualquer outra tecla para voltar"
+            draw([*_box(f"Dicas · {title}", TIPS[title].splitlines(), width), "", paint(footer, DIM)])
+            if read_key() != "C":
+                break
+            _copy_tip_prompt(title)
 
 
 def restore_menu(mgr: Manager) -> str:

@@ -736,6 +736,11 @@ class NewProfilesAndModernTui(unittest.TestCase):
                          "-USEALLAVAILABLECORES", "2699 v3", "CPU fraca", "-high", "anti-cheat"):
             self.assertIn(expected, tip)
         self.assertTrue(all(len(line) <= 80 for line in tip.splitlines()))
+        with patch.object(av.subprocess, "run") as run_mock:
+            self.assertTrue(av.copy_to_clipboard("Opções: -dx12"))
+            run_mock.assert_called_once()
+            self.assertEqual(["clip.exe"], run_mock.call_args.args[0])
+            self.assertEqual("Opções: -dx12".encode("utf-16"), run_mock.call_args.kwargs["input"])
 
 if __name__ == "__main__":
     unittest.main()

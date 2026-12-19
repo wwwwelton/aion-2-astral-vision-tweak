@@ -228,7 +228,11 @@ class AstralApp(App[None]):
 
     #tips-pane { height: 1fr; }
     #tips-list { width: 34%; height: 100%; border-right: solid $panel; }
-    #tips-body-box { width: 1fr; height: 100%; padding: 0 1; }
+    #tips-right { width: 1fr; height: 100%; padding: 0 1; }
+    #tips-steam-bar { height: auto; margin-bottom: 1; }
+    #steam-preset-select { width: 1fr; margin-right: 1; }
+    #tips-doc-bar { height: auto; margin-bottom: 1; }
+    #tips-body-box { width: 100%; height: 1fr; }
 
     DataTable { height: 1fr; }
 
@@ -272,6 +276,7 @@ class AstralApp(App[None]):
         self.other_rows: list[tuple[str, str, str]] = []
         self.other_snapshot: bytes = b""
         self.signature: core.ExeSignature | None = None
+        self.selected_tip_title: str = ""
         self._syncing = False
 
     def compose(self) -> ComposeResult:
@@ -350,8 +355,20 @@ class AstralApp(App[None]):
                     with TabPane("Dicas [F6]", id="tab-tips"):
                         with Horizontal(id="tips-pane"):
                             yield OptionList(*list(core.TIPS), id="tips-list")
-                            with VerticalScroll(id="tips-body-box"):
-                                yield Static(id="tips-body")
+                            with Vertical(id="tips-right"):
+                                with Horizontal(id="tips-steam-bar"):
+                                    yield Select(
+                                        [(label, cmd) for _, label, cmd in core.STEAM_LAUNCH_PRESETS],
+                                        value=core.STEAM_LAUNCH_PRESETS[0][2],
+                                        id="steam-preset-select",
+                                        allow_blank=False,
+                                        compact=True,
+                                    )
+                                    yield Button("Copiar", id="tip-copy-steam", compact=True, variant="primary")
+                                with Horizontal(id="tips-doc-bar"):
+                                    yield Button("Copiar texto da dica", id="tip-copy-all", compact=True)
+                                with VerticalScroll(id="tips-body-box"):
+                                    yield Static(id="tips-body")
                     if core.own_exe() is not None:
                         with TabPane("Assinatura", id="tab-signature"):
                             yield Static(id="signature-text")
@@ -395,12 +412,25 @@ class AstralApp(App[None]):
         for level in core.level_dirs(self.mgr.root):
             add_dir(tree.root, level)
 
+    def _show_tip(self, title: str) -> None:
+        self.selected_tip_title = title
+        self.query_one("#tips-body", Static).update(
+            Text.assemble((title + "\n\n", f"bold {TEAL}"), (core.TIPS[title], INK)))
+        self.query_one("#tips-steam-bar").display = (title == "Steam Launch Options")
+
     def _populate_tips(self) -> None:
         titles = list(core.TIPS)
         if titles:
             self.query_one("#tips-list", OptionList).highlighted = 0
-            self.query_one("#tips-body", Static).update(
-                Text.assemble((titles[0] + "\n\n", f"bold {TEAL}"), (core.TIPS[titles[0]], INK)))
+            self._show_tip(titles[0])
+
+    def _copy_text(self, text: str, label: str) -> None:
+        if not text:
+            return
+        self.copy_to_clipboard(text)
+        native_ok = core.copy_to_clipboard(text)
+        where = "área de transferência" if native_ok else "terminal"
+        self.notify(f"{label} copiado para a {where}: {_shorten_left(text, 56)}")
 
     def _sync_dlss_controls(self, config: dict) -> None:
         self._syncing = True
@@ -785,9 +815,18 @@ class AstralApp(App[None]):
     def on_tip_selected(self, event: OptionList.OptionHighlighted) -> None:
         titles = list(core.TIPS)
         if 0 <= event.option_index < len(titles):
-            title = titles[event.option_index]
-            self.query_one("#tips-body", Static).update(
-                Text.assemble((title + "\n\n", f"bold {TEAL}"), (core.TIPS[title], INK)))
+            self._show_tip(titles[event.option_index])
+
+    @on(Button.Pressed, "#tip-copy-steam")
+    def on_tip_copy_steam(self) -> None:
+        value = self.query_one("#steam-preset-select", Select).value
+        if isinstance(value, str):
+            self._copy_text(value, "Preset Steam")
+
+    @on(Button.Pressed, "#tip-copy-all")
+    def on_tip_copy_all(self) -> None:
+        if self.selected_tip_title in core.TIPS:
+            self._copy_text(core.TIPS[self.selected_tip_title], "Dica")
 
     @on(Button.Pressed, "#cert-install")
     def _cert_install(self) -> None:
