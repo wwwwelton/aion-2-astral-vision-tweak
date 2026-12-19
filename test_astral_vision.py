@@ -260,6 +260,12 @@ class UltraRealisticProfile(unittest.TestCase):
             self.assertEqual("-1", ini[name]["foliage.minlod"])
             self.assertEqual("0.00001", ini[name]["foliage.minimumscreensize"])
             self.assertEqual("0", ini[name]["grass.disabledynamicshadows"])
+            self.assertEqual("3", ini[name]["r.detailmode"])
+            self.assertEqual("4", ini[name]["r.materialqualitylevel"])
+            self.assertEqual("1024", ini[name]["r.ais.foliage.rtsize"])
+            self.assertEqual("1", ini[name]["r.fluidflux.usewetcausticsdecal"])
+            self.assertEqual("1", ini[name]["r.hairstrands.deepshadow"])
+            self.assertEqual("1", ini[name]["r.sss.burley.quality"])
             self.assertNotIn("r.screenpercentage", ini[name])
             self.assertNotIn("r.psoprecache.resources", ini[name])
             for key in ("r.vt.poolsizescale", "r.rendertargetpoolmin",
@@ -644,11 +650,12 @@ class DlssIntegration(unittest.TestCase):
                         self.assertEqual(system[key], sections[name][key])
             manager = av.Manager(path, REPO)
             self.assertEqual("high_mass", manager.state["dlss"]["profile"])
-            with patch.object(av, "select", side_effect=[5, 4, 5, 0, 4, 0]):
+            custom_idx = len(av.dlss_profiles.PRESETS)
+            with patch.object(av, "select", side_effect=[custom_idx, 4, 5, 0, 4, 0]):
                 av.handle(manager, "8")
             self.assertEqual("performance", manager.state["dlss"]["mode"])
             self.assertEqual(0, manager.state["dlss"]["frames"])
-            with patch.object(av, "select", return_value=6):
+            with patch.object(av, "select", return_value=custom_idx + 1):
                 av.handle(manager, "8")
             self.assertIsNone(manager.state["dlss"])
             self.assertNotIn("r.NGX.DLSS.Preset", path.read_text(encoding="utf-8"))

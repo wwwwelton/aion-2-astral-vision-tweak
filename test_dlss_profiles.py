@@ -98,6 +98,18 @@ class DlssProfiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             dlss.lines(config)
 
+    def test_ultra_dlss_enables_ray_reconstruction_and_ota(self):
+        cfg = dlss.defaults("ultra_dlss")
+        sections = values(cfg)
+        system = sections["SystemSettings"]
+        self.assertEqual("1", system["r.NGX.DLSS.Enable"])
+        self.assertEqual("1", system["r.NGX.DLSS.DenoiserMode"])
+        self.assertEqual("11", system["r.NGX.DLSS.Preset"])
+        self.assertEqual("66.6667", system["r.ScreenPercentage"])
+        self.assertEqual("1", system["r.Streamline.DLSSG.Enable"])
+        self.assertEqual("2", system["r.Streamline.DLSSG.FramesToGenerate"])
+        self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+
 
 if __name__ == "__main__":
     unittest.main()

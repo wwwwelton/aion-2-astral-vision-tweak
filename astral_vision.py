@@ -39,11 +39,10 @@ BACKUP_PREFIX = "Engine.ini.backup-"
 EMBEDDED_DIR = "profiles"  # perfis incluídos no .exe pelo build.ps1
 STEAM_LAUNCH = "-xgeshadercompile -nothreadtimeout"
 STEAM_LAUNCH_PRESETS = (
-    ("base", "Base segura (DX12)", "-dx12 -nosplash -nothreadtimeout"),
+    ("base", "Base segura (DX12 SM6)", "-dx12 -nosplash -nothreadtimeout"),
     ("weak", "CPU fraca (2-4 cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync"),
     ("xeon", "Xeon 2699 v3 (18c/36t)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8"),
     ("xeon_all", "Xeon 2699 v3 (all cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -USEALLAVAILABLECORES"),
-    ("dx11", "Fallback DX11 (crash)", "-dx11 -nosplash -nothreadtimeout"),
     ("mod", "Mod original (Additions.txt)", STEAM_LAUNCH),
 )
 _LAUNCH_MAP = {key: cmd for key, _, cmd in STEAM_LAUNCH_PRESETS}
@@ -1259,19 +1258,19 @@ Astral Shadows      Sombras nítidas exclusivas do Astral Vision
 Astral Clouds       Nuvens ocultas do AION 2; grande ganho de desempenho em placas antigas
 Volumetric Clouds   Nuvens padrão""",
     "Ultra Realistic e experimentos UE 5.3": """\
-Perfil 7: amostragem Lumen Cinematic, reflexos translúcidos, materiais High e anisotropia 16x.
-Sombras: 8 raios/8 amostras; vegetação/grama máximas (densidade 1, LOD 4x, alcance 3x, sombras na grama).
-Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini (qualidade detalhada).
+Perfil 7: ajusta UE 5.3 e AION 2 para qualidade máxima @Cine real dos pacotes do jogo:
+- Lumen Cinematic (HZB full-res, 3 passes), SSS Burley, AO=4, SSMB=4 e DetailMode=3.
+- MaterialQualityLevel=4 (corrigido do nível 1), HairStrands.DeepShadow=1 e anisotropia 16x.
+- Interação AIS (folhagem/água 1024 px @ 60 Hz) e FluidFlux (cáusticas molhadas e ondas 60 Hz).
+- Vegetação/grama máximas (densidade 1, LOD 4x, alcance 3x, sombras) e nuvens/neblina @Cine.
+- Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini completo @Cine.
 Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR + FG 3x (Reflex ON).
-Mantém a escala de resolução do jogo. FG depende de suporte da GPU/build;
-no AION 2, o menu do jogo pode exigir DLSS/FSR para Frame Generation e ignorar DLSS-G com TSR.
-CloudQuality/ModelQuality só são escritos se já existirem no cliente. Não edita DeviceSetting_V2.dat.
+Para combinar 7 com DLSS 4.5 (310.6) + Ray Reconstruction (nvngx_dlssd), aplique o preset
+'Ultra Realistic DLSS (310.6)' no menu 8 / aba DLSS [F2] após instalar o perfil 7.
 Compare escala nativa ou Quality no jogo; FG 3x não garante 3x de fluidez real nem baixa latência.
 Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
-Backups .astral-ultra-backup-* e diário permitem restaurar uma gravação interrompida.
-Y é opcional: PSO de recursos, Lumen async e reuso de raios; pode piorar RAM/carregamento.
-Não força ray tracing por hardware, path tracing, LOD0, pool ilimitado ou tesselação.
-Requer suporte compilado no jogo; documentação da UE 5.3 não comprova suporte no AION 2.""",
+Y é opcional: PSO de recursos e Lumen async; pode piorar RAM/carregamento.
+Não força ray tracing por hardware, path tracing, LOD0 ou pool ilimitado.""",
     "Se algo não ficar bom": """\
 Nítido demais, prefere a suavidade padrão   No jogo: Upscaler TAA
 Continua nítido demais                      No jogo: Post-Processing Quality VeryLow
@@ -1288,16 +1287,18 @@ Sombras pixeladas: experimente Default Shadows primeiro. N permite testar a mem�
 Reaplique o perfil para remover overrides antigos; atualizar o executável não muda o INI sozinho.""",
     "DLSS 5 e qualidade de imagem": """\
 NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
-Não confirmamos disponibilidade na build instalada. DLSS 4.5 foi anunciado para o lançamento global.
-Use as opções disponíveis no jogo; não existe aqui botão INI que instale ou desbloqueie DLSS 5.
-Não trocamos DLLs ou injetamos plugins. Não force versões/modelos por listas genéricas de CVars.
-Compare Quality e escala nativa, movimento, cabelo, transparências e HUD.
+O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
+nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
+Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
+na aba DLSS [F2] / menu 8 para ativar Preset K, Ray Reconstruction e bAllowOTAUpdate=True.
+Não trocamos DLLs nem injetamos plugins na pasta do jogo (há risco com NCGuard/bb64.dll).
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
     "Perfis DLSS do documento (8)": """\
 PvP e Mass Combat: FG desligado. Equilíbrio: FG 2x. PvE: FG 4x.
 Mass Combat: distância 2x e orçamento de texturas original do jogo.
 High Astral + Mass Combat: distância 10x, vegetação 2x, sombras SMRT 8/4 e FG até 6x.
+Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon (nvngx_dlssd), FG 3x e OTA=True.
 Escolha a qualidade DLSS no jogo e o modelo no NVIDIA App.
 Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
@@ -1352,12 +1353,8 @@ Recomendadas pelo mod (Additions.txt):
     Gerenciador de Tarefas > Detalhes > AION2.exe, testar prioridade Alta
     ou afinidade só nos núcleos físicos pares (sem HT) se houver stutter.
 
-4. Fallback se houver crash de boot/driver (LowLevelFatalError):
-  {_LAUNCH_MAP['dx11']}
-
 --- O que cada opção relevante da UE 5.3 faz ---
--dx12 / -d3d12      Força DirectX 12 (padrão UE 5.3; necessário p/ Nanite)
--dx11 / -d3d11      Fallback DX11 p/ GPU antiga/crash; pode quebrar UE5
+-dx12 / -d3d12      Força DirectX 12 (exclusivo no AION 2: PCD3D_SM6 apenas)
 -nothreadtimeout    Evita crash por timeout da render thread em travadas
 -nosplash           Pula tela inicial (splash) para abrir mais rápido
 -AsyncLoadingThread Thread dedicada p/ streaming assíncrono de assets
@@ -1370,6 +1367,7 @@ Recomendadas pelo mod (Additions.txt):
                     geralmente ignora)
 
 --- O que NÃO funciona em UE 5.3 Shipping ou tem risco (EVITE) ---
+-dx11 / -d3d11      NÃO use no AION 2: DefaultEngine.ini remove PCD3D_SM5
 -high               Não existe na Unreal (é da Source Engine)
 -malloc=system/mimalloc  Ignorado em Shipping (alocador compilado no .exe)
 -availablecores / -workerthreads / -maxthreads  Não são flags padrão UE 5.3

@@ -184,11 +184,11 @@ Fontes oficiais consultadas:
 - [NVIDIA: presets dependem de conteúdo/modo](https://developer.nvidia.com/blog/nvidia-dlss-updates-for-super-resolution-and-unreal-engine/) — referência de 2023; os presets antigos não são recomendação de modelo atual.
 - [Intel: guia oficial do plugin XeSS](https://github.com/GameTechDev/XeSSUnrealPlugin/blob/main/README.md) — modos, exposição, requisitos de escala e recomendação de usar a API integrada no jogo.
 
-### DLSS 5
+### DLSS 5 e plugin embutido (`8.6.0-NGX310.6.0`)
 
-A [NVIDIA anunciou AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/). Na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/), o diretor informou que a integração ainda estava em desenvolvimento. A [publicação NVIDIA sobre o lançamento global](https://www.nvidia.com/en-us/geforce/news/control-resonant-gears-of-war-e-day-geforce-game-ready-driver/) descreve DLSS 4.5 Super Resolution e Multi Frame Generation.
+A [NVIDIA anunciou AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/). Na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/), o diretor informou que a integração ainda estava em desenvolvimento. Os arquivos do cliente Steam atual embarcam UE `5.3.0` com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1`): `nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction) e `nvngx_dlssg.dll` v`310.6.0.0` (DLSS 4.5 + Multi Frame Generation).
 
-Não confirmamos disponibilidade de DLSS 5 na build instalada. Este instalador não cria suporte por INI, não troca DLLs e não injeta plugins. Use somente os recursos disponibilizados pela integração do jogo.
+Não há DLSS 5 nesta build; este instalador não troca DLLs e não injeta plugins na pasta do jogo (risco com NCGuard/`bb64.dll`). Para qualidade máxima com DLSS 4.5 sobre o perfil `7- Ultra Realistic`, selecione o preset **`Ultra Realistic DLSS (310.6)`** na aba **DLSS [F2]** (ou menu `8`), que ativa Super Resolution Quality, Preset `K`, Ray Reconstruction (`r.NGX.DLSS.DenoiserMode=1`), FG 3x e `bAllowOTAUpdate=True`.
 
 ### Perfis DLSS do documento fornecido (`8`)
 
@@ -201,6 +201,7 @@ São uma camada independente sobre o perfil gráfico `1`–`7`, não novos níve
 | PvE | Pelo jogo | NVIDIA App/jogo | 4x | Sem override |
 | Mass Combat | Pelo jogo | NVIDIA App/jogo | Desligada | 2x |
 | High Astral + Mass Combat | Pelo jogo | NVIDIA App/jogo | Até 6x | 10x experimental |
+| Ultra Realistic DLSS (310.6) | Quality (66,67%) + Ray Recon | K (`11`) + OTA | 3x (`Frames=2`) | Sem override |
 
 O Mass Combat reduz iluminação, reflexos e sombras, mantém os emissores em 1 e usa LOD padrão para personagens. O orçamento de texturas vem do jogo ou do backup original. Em 4K, comece com DLSS Balanced no jogo e compare 2x e 3x na mesma batalha, acompanhando frametime e indicadores de combate.
 
@@ -249,15 +250,10 @@ Cole manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicia
   -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8
   ```
   Use junto do perfil `W- Mass PvP Max Vision` (`a.ParallelAnim*=1`). Em 36 threads, `-USEALLAVAILABLECORES` já é o comportamento padrão da UE 5.3 Shipping e pode gerar contenção de locks — compare com e sem `-foregroundworkers=6..12`. No Windows (fora da Steam), mantenha plano de energia **Alto Desempenho** e, se houver micro-stutter, teste afinidade em núcleos físicos pares (sem HT) / prioridade Alta pelo Gerenciador de Tarefas.
-- **Fallback para crashes de boot/driver (`LowLevelFatalError`):**
-  ```text
-  -dx11 -nosplash -nothreadtimeout
-  ```
 
 | Parâmetro UE 5.3 | Função e observação para builds Shipping |
 |---|---|
-| `-dx12` / `-d3d12` | Força RHI DirectX 12 (padrão UE 5.3, necessário para Nanite/VSM) |
-| `-dx11` / `-d3d11` | Fallback para DirectX 11 em caso de crash; pode desabilitar/quebrar recursos UE5 |
+| `-dx12` / `-d3d12` | Força RHI DirectX 12 (exclusivo no AION 2: o cliente cozinha apenas `PCD3D_SM6`) |
 | `-nothreadtimeout` | Desativa timeout da render thread em travadas longas (algumas builds Shipping ignoram) |
 | `-nosplash` | Pula a tela inicial de splash |
 | `-AsyncLoadingThread` | Dedica thread separada para carregamento assíncrono de assets (se suportado pelo cliente) |
@@ -267,7 +263,7 @@ Cole manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicia
 | `-NoVSync` / `-NoVerifyGC` | Força `r.vsync=0` na inicialização / desativa checagens de GC (foco Dev) |
 | `-xgeshadercompile` | Flag herdada do mod; usada em build distribuída XGE e geralmente ignorada em Shipping |
 
-**Evite flags inexistentes ou arriscadas com anti-cheat:** `-high` (é da Source Engine), `-malloc=system`/`-malloc=mimalloc` (alocador já fixado na build Shipping), `-availablecores`/`-workerthreads`/`-maxthreads` (não são flags padrão UE 5.3), `-onethread`/`-norhithread` (cortam multithread de renderização) e wrappers `cmd /c start /high %command%` (risco de bloqueio por anti-cheat).
+**Evite flags incompatíveis, inexistentes ou arriscadas com anti-cheat:** `-dx11`/`-d3d11` (`DefaultEngine.ini` do AION 2 remove `PCD3D_SM5`), `-high` (é da Source Engine), `-malloc=system`/`-malloc=mimalloc` (alocador já fixado na build Shipping), `-availablecores`/`-workerthreads`/`-maxthreads` (não são flags padrão UE 5.3), `-onethread`/`-norhithread` (cortam multithread de renderização) e wrappers `cmd /c start /high %command%` (risco de bloqueio por anti-cheat).
 
 ### Distance View Low e experimental
 

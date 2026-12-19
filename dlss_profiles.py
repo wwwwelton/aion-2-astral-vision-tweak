@@ -6,6 +6,7 @@ PRESETS = {
     "pve": "PvE: qualidade pelo jogo, FG 4x",
     "mass": "Mass Combat: distância 2x, FG desligado",
     "high_mass": "High Astral + Mass Combat: distância 10x, vegetação muito alta, FG até 6x",
+    "ultra_dlss": "Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon, FG 3x",
 }
 MODE_LABELS = {
     "game": "Qualidade escolhida no jogo",
@@ -91,6 +92,8 @@ t.MaxFPS=0""".splitlines()
 def defaults(profile: str) -> dict:
     if profile not in PRESETS:
         raise ValueError("Perfil DLSS desconhecido.")
+    if profile == "ultra_dlss":
+        return {"profile": profile, "mode": "quality", "model": 11, "frames": 2, "distance": None}
     return {"profile": profile,
             "mode": "game", "model": -1,
             "frames": {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile],
@@ -116,6 +119,8 @@ def lines(config: dict) -> dict[str, list[str]]:
                f"r.Streamline.DLSSG.Enable={int(frames > 0)}",
                "r.FidelityFX.FI.Enabled=0", "r.FidelityFX.FSR.Enabled=0", "r.XeSS.Enabled=0",
                "t.Streamline.Reflex.Mode=1", "r.VSync=0", "r.DynamicRes.OperationMode=0"]
+    if profile == "ultra_dlss":
+        system.append("r.NGX.DLSS.DenoiserMode=1")
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
     if mode != "game":
@@ -125,6 +130,8 @@ def lines(config: dict) -> dict[str, list[str]]:
     if distance is not None:
         system.append(f"r.ViewDistanceScale={distance}")
     result = {"SystemSettings": system}
+    if profile == "ultra_dlss":
+        result["/Script/StreamlineRHI.StreamlineSettings"] = ["bAllowOTAUpdate=True"]
     if profile in ("mass", "high_mass"):
         result["/Script/Engine.Engine"] = ["bSmoothFrameRate=False", "bUseFixedFrameRate=False"]
     return result
