@@ -1319,11 +1319,54 @@ Upscaler                  TSR, FSR, DLSS ou XeSS
 Para reduzir a sensibilidade à luz:
 Accessibility > Visual Assist > White Point Reduction""",
     "Steam Launch Options": f"""\
-Recomendadas pelo mod (Additions.txt):
+Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 
+Recomendadas pelo mod (Additions.txt):
   {STEAM_LAUNCH}
 
-Cole em: Steam > AION 2 > Propriedades > Geral > Opções de inicialização""",
+--- Presets prontos para copiar ---
+1. Base segura (UE 5.3 DX12 padrão):
+  -dx12 -nosplash -nothreadtimeout
+
+2. CPU fraca / poucos núcleos (2-4 cores ou clock baixo):
+  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync
+
+3. Xeon / multi-core clock baixo (ex.: E5-2699 v3, 18c/36t Haswell-EP):
+  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8
+  * Combine com perfil W (a.ParallelAnim*=1 nos 18 núcleos).
+  * Teste também sem -foregroundworkers=8 ou com 6-12 conforme o PvP.
+  * -USEALLAVAILABLECORES já é padrão na UE 5.3 Shipping e em 36 threads
+    pode aumentar disputa de locks/Windows scheduler; compare com/sem.
+  * Dica 2699 v3 no Windows (fora da Steam): plano Alto Desempenho e, no
+    Gerenciador de Tarefas > Detalhes > AION2.exe, testar prioridade Alta
+    ou afinidade só nos núcleos físicos pares (sem HT) se houver stutter.
+
+4. Fallback se houver crash de boot/driver (LowLevelFatalError):
+  -dx11 -nosplash -nothreadtimeout
+
+--- O que cada opção relevante da UE 5.3 faz ---
+-dx12 / -d3d12      Força DirectX 12 (padrão UE 5.3; necessário p/ Nanite)
+-dx11 / -d3d11      Fallback DX11 p/ GPU antiga/crash; pode quebrar UE5
+-nothreadtimeout    Evita crash por timeout da render thread em travadas
+-nosplash           Pula tela inicial (splash) para abrir mais rápido
+-AsyncLoadingThread Thread dedicada p/ streaming assíncrono de assets
+-USEALLAVAILABLECORES Usa todos os núcleos físicos/lógicos (já padrão UE5)
+-foregroundworkers=N Limita workers em 1º plano na TaskGraph (útil em Xeon)
+-PreferredProcessor=N Define afinidade de núcleo preferencial na engine
+-NoVSync            Força VSync=0 na inicialização
+-NoVerifyGC         Pula checagens extras de Garbage Collection (Dev/Debug)
+-xgeshadercompile   Do mod original; flag de build distribuída (Shipping
+                    geralmente ignora)
+
+--- O que NÃO funciona em UE 5.3 Shipping ou tem risco (EVITE) ---
+-high               Não existe na Unreal (é da Source Engine)
+-malloc=system/mimalloc  Ignorado em Shipping (alocador compilado no .exe)
+-availablecores / -workerthreads / -maxthreads  Não são flags padrão UE 5.3
+-onethread / -norhithread  Desliga multithread de render (destrói o FPS)
+cmd /c start /high %command%  Risco de bloqueio por anti-cheat (NCGuard)
+
+A build Shipping do AION 2 pode ignorar flags de desenvolvimento; compare
+em campo (especialmente em cidade/PvP) antes de manter qualquer parâmetro.""",
     "SCSKiller: compilar os shaders": """\
 O SCSKiller compila os shaders antes de você jogar e deixa o jogo mais fluido.
 É gratuito, de código aberto e funciona com GPU NVIDIA ou AMD.

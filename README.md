@@ -230,11 +230,44 @@ Fontes técnicas: [presets do SDK DLSS](https://github.com/NVIDIA/DLSS/blob/main
 
 ### Steam Launch Options
 
-O mod recomenda as opções abaixo, que você precisa colar manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicialização**:
+Cole manualmente em **Steam > AION 2 > Propriedades > Geral > Opções de inicialização** (também acessível na aba **Dicas [F6] > Steam Launch Options** dentro do app):
 
-```text
--xgeshadercompile -nothreadtimeout
-```
+- **Recomendadas pelo mod (`Additions.txt`):**
+  ```text
+  -xgeshadercompile -nothreadtimeout
+  ```
+- **Base segura (UE 5.3 DX12):**
+  ```text
+  -dx12 -nosplash -nothreadtimeout
+  ```
+- **CPU fraca / poucos núcleos (2–4 cores ou clock baixo):**
+  ```text
+  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync
+  ```
+- **Xeon / muitos núcleos com clock baixo (ex.: Intel Xeon E5-2699 v3, 18c/36t):**
+  ```text
+  -dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8
+  ```
+  Use junto do perfil `W- Mass PvP Max Vision` (`a.ParallelAnim*=1`). Em 36 threads, `-USEALLAVAILABLECORES` já é o comportamento padrão da UE 5.3 Shipping e pode gerar contenção de locks — compare com e sem `-foregroundworkers=6..12`. No Windows (fora da Steam), mantenha plano de energia **Alto Desempenho** e, se houver micro-stutter, teste afinidade em núcleos físicos pares (sem HT) / prioridade Alta pelo Gerenciador de Tarefas.
+- **Fallback para crashes de boot/driver (`LowLevelFatalError`):**
+  ```text
+  -dx11 -nosplash -nothreadtimeout
+  ```
+
+| Parâmetro UE 5.3 | Função e observação para builds Shipping |
+|---|---|
+| `-dx12` / `-d3d12` | Força RHI DirectX 12 (padrão UE 5.3, necessário para Nanite/VSM) |
+| `-dx11` / `-d3d11` | Fallback para DirectX 11 em caso de crash; pode desabilitar/quebrar recursos UE5 |
+| `-nothreadtimeout` | Desativa timeout da render thread em travadas longas (algumas builds Shipping ignoram) |
+| `-nosplash` | Pula a tela inicial de splash |
+| `-AsyncLoadingThread` | Dedica thread separada para carregamento assíncrono de assets (se suportado pelo cliente) |
+| `-USEALLAVAILABLECORES` | Pede uso de todos os núcleos na TaskGraph (redundante na UE 5.3 Shipping) |
+| `-foregroundworkers=N` | Ajusta quantidade de worker threads de primeiro plano na TaskGraph |
+| `-PreferredProcessor=N` | Define núcleo preferencial de afinidade na engine |
+| `-NoVSync` / `-NoVerifyGC` | Força `r.vsync=0` na inicialização / desativa checagens de GC (foco Dev) |
+| `-xgeshadercompile` | Flag herdada do mod; usada em build distribuída XGE e geralmente ignorada em Shipping |
+
+**Evite flags inexistentes ou arriscadas com anti-cheat:** `-high` (é da Source Engine), `-malloc=system`/`-malloc=mimalloc` (alocador já fixado na build Shipping), `-availablecores`/`-workerthreads`/`-maxthreads` (não são flags padrão UE 5.3), `-onethread`/`-norhithread` (cortam multithread de renderização) e wrappers `cmd /c start /high %command%` (risco de bloqueio por anti-cheat).
 
 ### Distance View Low e experimental
 

@@ -730,5 +730,12 @@ class NewProfilesAndModernTui(unittest.TestCase):
                 self.assertEqual("HOME", av.read_key())
                 self.assertEqual("END", av.read_key())
 
+    def test_steam_launch_options_tip_covers_weak_and_xeon_cpus(self):
+        tip = av.TIPS["Steam Launch Options"]
+        for expected in ("-nothreadtimeout", "-AsyncLoadingThread", "-foregroundworkers=",
+                         "-USEALLAVAILABLECORES", "2699 v3", "CPU fraca", "-high", "anti-cheat"):
+            self.assertIn(expected, tip)
+        self.assertTrue(all(len(line) <= 80 for line in tip.splitlines()))
+
 if __name__ == "__main__":
     unittest.main()
