@@ -45,7 +45,7 @@ if ($Stage -ne "Sign") {
         & $Python -m venv $Venv
         if ($LASTEXITCODE -ne 0) { throw ('Virtual environment creation failed with exit code ' + $LASTEXITCODE) }
     }
-    & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0"
+    & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0" -r (Join-Path $PSScriptRoot "requirements.txt")
     if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
 
     # --- Perfis e opções embutidos: o .exe funciona mesmo longe destas pastas.
@@ -77,6 +77,12 @@ if ($Stage -ne "Sign") {
         --msvc=latest `
         --assume-yes-for-downloads `
         --windows-console-mode=force `
+        --include-module=astral_tui `
+        --include-package=textual.widgets `
+        --include-package=rich._unicode_data `
+        --include-distribution-metadata=textual `
+        --nofollow-import-to=textual.demo `
+        --nofollow-import-to=textual.cli `
         --output-dir=$Output `
         --output-filename=$ExeName `
         --product-name="Astral Vision Installer" `

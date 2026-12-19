@@ -322,9 +322,10 @@ Se houver pastas de perfil ao lado do `.exe`, elas têm prioridade sobre as embu
 
 ### Rodar via Python
 
-O programa usa apenas a biblioteca padrão do Windows/Python, sem necessidade de `pip install`:
+Para a interface Textual, instale a dependência listada em [requirements.txt](requirements.txt) (sem `textual`, o script cai para a TUI ANSI de fallback):
 
 ```powershell
+pip install -r requirements.txt
 python astral_vision.py
 ```
 ## Compilar

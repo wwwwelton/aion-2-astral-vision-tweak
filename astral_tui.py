@@ -1,0 +1,803 @@
+"""Interface moderna do Astral Vision em Textual: árvore de perfis, abas interativas e modais."""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+from rich.text import Text
+from textual import on
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.theme import Theme
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Input,
+    OptionList,
+    Select,
+    SelectionList,
+    Static,
+    Switch,
+    TabbedContent,
+    TabPane,
+    Tabs,
+    Tree,
+)
+from textual.widgets.selection_list import Selection
+
+import astral_vision as core
+import dlss_profiles
+import sibling_ini
+
+INK, MUTED = "#E2E8F0", "#8FA3BF"
+TEAL, PURPLE, PINK = "#5EEAD4", "#C084FC", "#F472B6"
+GREEN, YELLOW, RED = "#34D399", "#FBBF24", "#F87171"
+
+ASTRAL_THEME = Theme(
+    name="astral",
+    primary=TEAL,
+    secondary=PURPLE,
+    accent=PINK,
+    foreground=INK,
+    background="#0B1424",
+    surface="#0F1B30",
+    panel="#16243D",
+    success=GREEN,
+    warning=YELLOW,
+    error=RED,
+    dark=True,
+)
+
+DLSS_PRESET_CHOICES = [(label, key) for key, label in dlss_profiles.PRESETS.items()]
+DLSS_MODE_CHOICES = [(label, key) for key, label in dlss_profiles.MODE_LABELS.items()]
+DLSS_MODEL_CHOICES = [(f"{label} ({code})" if code else label, code) for code, label in dlss_profiles.MODELS.items()]
+DLSS_FRAME_CHOICES = [("Desligado", 0), *((f"{n + 1}x ({n} extra)", n) for n in range(1, 6))]
+DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
+
+
+def _shorten_left(text: str, width: int) -> str:
+    return text if len(text) <= width else "…" + text[-(width - 1):]
+
+
+def _describe_node(name: str, rel: str) -> str:
+    if "/" not in rel:
+        return core.LEVEL_INFO.get(name[0], "")
+    low = name.lower()
+    return next((text for key, text in core.VARIANT_INFO.items() if low.startswith(key)), "")
+
+
+def _describe_option(opt: core.Option) -> Text:
+    details: list[str] = []
+    if opt.main_lines:
+        details.append(f"{len(opt.main_lines)} ajuste(s) nas seções principais")
+    if opt.extra:
+        details.append("Seções extras: " + ", ".join(opt.extra.keys()))
+    preview = list(opt.main_lines[:4]) + [
+        f"[{sec}] {line}" for sec, lines in opt.extra.items() for line in lines[:2]
+    ]
+    body = " | ".join(details) if details else "Sem parâmetros adicionais."
+    if preview:
+        body += "\n\n" + "\n".join(preview[:6])
+    return Text.assemble((f"[{opt.key}] {opt.label}\n\n", f"bold {TEAL}"), (body, MUTED))
+
+
+class ConfirmScreen(ModalScreen[bool]):
+    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+
+    def __init__(self, heading: str, text: str, confirm: str = "Confirmar",
+                 cancel: str = "Cancelar", danger: bool = False) -> None:
+        super().__init__()
+        self.heading = heading
+        self.text = text
+        self.confirm_label = confirm
+        self.cancel_label = cancel
+        self.danger = danger
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Text(self.heading, style=f"bold {TEAL}"), id="dialog-heading")
+            yield Static(Text(self.text, style=INK), id="dialog-text")
+            with Horizontal(id="dialog-buttons"):
+                yield Button(self.confirm_label, id="yes", variant="error" if self.danger else "primary")
+                yield Button(self.cancel_label, id="no")
+
+    def on_mount(self) -> None:
+        self.query_one("#no" if self.danger else "#yes", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+
+class InputScreen(ModalScreen[str | None]):
+    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+
+    def __init__(self, heading: str, prompt: str, initial: str = "") -> None:
+        super().__init__()
+        self.heading = heading
+        self.prompt = prompt
+        self.initial = initial
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Text(self.heading, style=f"bold {TEAL}"), id="dialog-heading")
+            yield Static(Text(self.prompt, style=MUTED), id="dialog-text")
+            yield Input(value=self.initial, id="modal-input")
+            with Horizontal(id="dialog-buttons"):
+                yield Button("Confirmar", id="ok", variant="primary")
+                yield Button("Cancelar", id="cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#modal-input", Input).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        value = event.value.strip()
+        self.dismiss(value if value else None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ok":
+            value = self.query_one("#modal-input", Input).value.strip()
+            self.dismiss(value if value else None)
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ChoiceScreen(ModalScreen[int | None]):
+    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+
+    def __init__(self, heading: str, items: list[str]) -> None:
+        super().__init__()
+        self.heading = heading
+        self.items = items
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Text(self.heading, style=f"bold {TEAL}"), id="dialog-heading")
+            yield OptionList(*self.items, id="choice-list")
+            with Horizontal(id="dialog-buttons"):
+                yield Button("Cancelar", id="cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#choice-list", OptionList).focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option_index)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class AstralApp(App[None]):
+    TITLE = core.APP
+    AUTO_FOCUS = "#profiles"
+    CSS = """
+    Screen { background: $background; }
+    #header-bar { height: 1; padding: 0 1; background: $surface; }
+    #brand { width: auto; }
+    #gpu-bar { width: 1fr; text-align: right; color: $foreground-muted; }
+    #chips { height: 1; padding: 0 1; margin-top: 1; }
+    .chip { width: auto; padding: 0 1; margin-right: 1; }
+    .chip.ok { background: $success-muted; color: $text-success; }
+    .chip.bad { background: $error; color: $background; text-style: bold; }
+    .chip.warn { background: $warning-muted; color: $text-warning; }
+    .chip.off { background: $panel; color: $foreground-muted; }
+    #ini-path { width: 1fr; color: $foreground-muted; text-align: right; }
+
+    #body { height: 1fr; margin-top: 1; padding: 0 1; }
+    #sidebar { width: 34%; min-width: 28; max-width: 46; height: 100%; margin-right: 1; }
+    #profiles {
+        height: 1fr; background: $surface; padding: 0 1;
+        border: round $secondary 50%; border-title-color: $secondary;
+    }
+    #profiles:focus { border: round $secondary; }
+    #profile-help { height: 3; padding: 0 1; color: $foreground-muted; background: $surface; }
+
+    #main { width: 1fr; height: 100%; }
+    #current {
+        height: auto; padding: 0 1; margin-bottom: 1; background: $surface;
+        border: round $secondary 50%; border-title-color: $secondary;
+    }
+    #current-actions { height: auto; margin-top: 1; }
+    #current-actions Button { margin-right: 1; }
+
+    #tabs { height: 1fr; background: $surface; border: round $panel; }
+    #options-pane { height: 1fr; }
+    #options { width: 58%; height: 100%; }
+    #option-help-box { width: 42%; height: 100%; padding: 0 1; border-left: solid $panel; }
+
+    TabPane { padding: 0 1; }
+    .toolbar { height: auto; padding: 1 0; }
+    .toolbar Button { margin-right: 1; }
+    .dlss-row { height: auto; margin-bottom: 1; }
+    .dlss-col { width: 1fr; height: auto; margin-right: 1; }
+    .dlss-col Label, .field-label { color: $foreground-muted; margin-bottom: 0; }
+    #other-select { width: 1fr; margin-right: 1; }
+    .switch-row { height: auto; padding: 1 0; align: left middle; }
+    .switch-row Switch { margin-right: 1; }
+
+    #tips-pane { height: 1fr; }
+    #tips-list { width: 34%; height: 100%; border-right: solid $panel; }
+    #tips-body-box { width: 1fr; height: 100%; padding: 0 1; }
+
+    DataTable { height: 1fr; }
+
+    ModalScreen { align: center middle; background: $background 75%; }
+    #dialog {
+        width: 72; max-width: 90%; height: auto; max-height: 85%;
+        background: $surface; padding: 1 2; border: round $primary;
+    }
+    #dialog-heading { margin-bottom: 1; }
+    #dialog-text { margin-bottom: 1; }
+    #dialog-buttons { height: auto; align: right middle; margin-top: 1; }
+    #dialog-buttons Button { margin-left: 1; }
+    #choice-list { height: auto; max-height: 14; margin-bottom: 1; }
+    """
+
+    BINDINGS = [
+        Binding("f1", "tab('tab-options')", "Opções"),
+        Binding("f2", "tab('tab-dlss')", "DLSS"),
+        Binding("f3", "tab('tab-diag')", "Diagnóstico"),
+        Binding("f4", "tab('tab-other')", "Outros INIs"),
+        Binding("f5", "tab('tab-backups')", "Backups"),
+        Binding("f6", "tab('tab-tips')", "Dicas"),
+        Binding("i", "install_selected", "Instalar"),
+        Binding("p", "toggle_readonly", "Leitura"),
+        Binding("b", "create_backup", "Backup"),
+        Binding("r", "restore_backup", "Restaurar"),
+        Binding("u", "uninstall_all", "Desinstalar"),
+        Binding("q", "quit", "Sair"),
+    ]
+
+    def __init__(self, manager: core.Manager, message: str = "") -> None:
+        super().__init__()
+        self.mgr = manager
+        self.first_message = message
+        self.register_theme(ASTRAL_THEME)
+        self.theme = ASTRAL_THEME.name
+        self.selected_profile: str | None = None
+        self.selected_is_leaf = False
+        self.backup_rows: list[Path] = []
+        self.other_files: list[Path] = []
+        self.other_rows: list[tuple[str, str, str]] = []
+        self.other_snapshot: bytes = b""
+        self.signature: core.ExeSignature | None = None
+        self._syncing = False
+
+    def compose(self) -> ComposeResult:
+        brand = Text.assemble(("✦ " + core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) · UE 5.3", MUTED))
+        with Horizontal(id="header-bar"):
+            yield Static(brand, id="brand")
+            yield Static(id="gpu-bar")
+        with Horizontal(id="chips"):
+            yield Static(id="chip-game", classes="chip")
+            yield Static(id="chip-ro", classes="chip")
+            yield Static(id="chip-dlss", classes="chip")
+            yield Static(Text(_shorten_left(str(self.mgr.ini), 58)), id="ini-path")
+        with Horizontal(id="body"):
+            with Vertical(id="sidebar"):
+                tree: Tree[str] = Tree("Perfis", id="profiles")
+                tree.border_title = "Perfis (0-7, W)"
+                yield tree
+                yield Static(id="profile-help")
+            with Vertical(id="main"):
+                with Vertical(id="current") as box:
+                    box.border_title = "Estado atual"
+                    yield Static(id="current-text")
+                    with Horizontal(id="current-actions"):
+                        yield Button("Instalar [I]", id="install", compact=True, variant="primary", disabled=True)
+                        yield Button("Somente leitura [P]", id="btn-ro", compact=True)
+                        yield Button("Backup [B]", id="btn-backup", compact=True)
+                        yield Button("Desinstalar [U]", id="uninstall", compact=True, variant="error")
+                with TabbedContent(initial="tab-options", id="tabs"):
+                    with TabPane("Opções [F1]", id="tab-options"):
+                        with Horizontal(id="options-pane"):
+                            yield SelectionList[str](id="options")
+                            with VerticalScroll(id="option-help-box"):
+                                yield Static(id="option-help")
+                    with TabPane("DLSS [F2]", id="tab-dlss"):
+                        with VerticalScroll():
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Preset base", classes="field-label")
+                                    yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Escala", classes="field-label")
+                                    yield Select(DLSS_MODE_CHOICES, value="balanced", id="dlss-mode", allow_blank=False)
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Modelo SR", classes="field-label")
+                                    yield Select(DLSS_MODEL_CHOICES, value=11, id="dlss-model", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Frame Generation", classes="field-label")
+                                    yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Distância", classes="field-label")
+                                    yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Aplicar camada DLSS", id="dlss-apply", compact=True, variant="primary")
+                                yield Button("Desativar camada DLSS", id="dlss-clear", compact=True, variant="error")
+                            yield Static(id="dlss-info")
+                    with TabPane("Diagnóstico [F3]", id="tab-diag"):
+                        with Horizontal(classes="toolbar"):
+                            yield Button("Buscar DLLs DLSS (Steam)", id="diag-dlls", compact=True, variant="primary")
+                            yield Button("Buscar chaves de combate (.ini)", id="diag-keys", compact=True)
+                        yield DataTable(id="diag-table", cursor_type="row", zebra_stripes=True)
+                    with TabPane("Outros INIs [F4]", id="tab-other"):
+                        with Horizontal(classes="toolbar"):
+                            yield Select([("Selecione um .ini", -1)], value=-1, id="other-select", allow_blank=False)
+                            yield Button("Editar chave", id="other-edit", compact=True, variant="primary", disabled=True)
+                            yield Button("Restaurar backup", id="other-restore", compact=True, disabled=True)
+                        yield DataTable(id="other-table", cursor_type="row", zebra_stripes=True)
+                    with TabPane("Backups [F5]", id="tab-backups"):
+                        yield DataTable(id="backups-table", cursor_type="row", zebra_stripes=True)
+                        with Horizontal(classes="toolbar"):
+                            yield Button("Criar backup [B]", id="tab-backup-btn", compact=True, variant="primary")
+                            yield Button("Restaurar selecionado [R]", id="tab-restore-btn", compact=True)
+                        with Horizontal(classes="switch-row"):
+                            yield Switch(id="ro-switch")
+                            yield Static("Engine.ini somente leitura [P]")
+                    with TabPane("Dicas [F6]", id="tab-tips"):
+                        with Horizontal(id="tips-pane"):
+                            yield OptionList(*list(core.TIPS), id="tips-list")
+                            with VerticalScroll(id="tips-body-box"):
+                                yield Static(id="tips-body")
+                    if core.own_exe() is not None:
+                        with TabPane("Assinatura", id="tab-signature"):
+                            yield Static(id="signature-text")
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Instalar certificado", id="cert-install", compact=True, variant="primary")
+                                yield Button("Remover certificado", id="cert-remove", compact=True, variant="error")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        diag = self.query_one("#diag-table", DataTable)
+        diag.add_columns("Item / Arquivo", "Detalhes")
+        other = self.query_one("#other-table", DataTable)
+        other.add_columns("Seção", "Chave", "Valor")
+        backups = self.query_one("#backups-table", DataTable)
+        backups.add_columns("Arquivo", "Data / Hora", "Tipo")
+
+        self._populate_tree()
+        self._populate_tips()
+        self._sync_dlss_controls(self.mgr.state["dlss"] or dlss_profiles.defaults("balanced"))
+        self._refresh()
+        if self.first_message:
+            self.notify(self.first_message)
+        for problem in self.mgr.problems:
+            self.notify(problem, severity="warning")
+        self._check_first_run_signature()
+
+    def _populate_tree(self) -> None:
+        tree = self.query_one("#profiles", Tree)
+        tree.root.expand()
+        tree.show_root = False
+
+        def add_dir(parent, folder: Path) -> None:
+            rel = folder.relative_to(self.mgr.root).as_posix()
+            if core.find_engine_ini(folder) is not None:
+                parent.add_leaf(folder.name, data=rel)
+                return
+            node = parent.add(folder.name, data=rel, expand=False)
+            for child in core.subdirs(folder):
+                add_dir(node, child)
+
+        for level in core.level_dirs(self.mgr.root):
+            add_dir(tree.root, level)
+
+    def _populate_tips(self) -> None:
+        titles = list(core.TIPS)
+        if titles:
+            self.query_one("#tips-list", OptionList).highlighted = 0
+            self.query_one("#tips-body", Static).update(
+                Text.assemble((titles[0] + "\n\n", f"bold {TEAL}"), (core.TIPS[titles[0]], INK)))
+
+    def _sync_dlss_controls(self, config: dict) -> None:
+        self._syncing = True
+        try:
+            self.query_one("#dlss-preset", Select).value = config["profile"]
+            self.query_one("#dlss-mode", Select).value = config["mode"]
+            self.query_one("#dlss-model", Select).value = config["model"]
+            self.query_one("#dlss-frames", Select).value = config["frames"]
+            self.query_one("#dlss-distance", Select).value = -1 if config["distance"] is None else config["distance"]
+        finally:
+            self._syncing = False
+
+    def _refresh(self) -> None:
+        self._syncing = True
+        try:
+            # Header chips & GPU
+            try:
+                game = core.running_game_process()
+                game_err = None
+            except OSError as error:
+                game, game_err = None, str(error)
+            chip_game = self.query_one("#chip-game", Static)
+            chip_game.set_classes(["chip", "bad" if (game or game_err) else "ok"])
+            chip_game.update(f"Jogo: ABERTO ({game})" if game else ("Jogo: erro ao verificar" if game_err else "Jogo: fechado"))
+
+            chip_ro = self.query_one("#chip-ro", Static)
+            chip_ro.set_classes(["chip", "warn" if self.mgr.readonly else "off"])
+            chip_ro.update("Somente leitura: ON" if self.mgr.readonly else "Somente leitura: OFF")
+            self.query_one("#ro-switch", Switch).value = self.mgr.readonly
+
+            dlss = self.mgr.state["dlss"]
+            chip_dlss = self.query_one("#chip-dlss", Static)
+            chip_dlss.set_classes(["chip", "ok" if dlss else "off"])
+            dlss_label = dlss_profiles.PRESETS.get(dlss["profile"], "ativo") if isinstance(dlss, dict) else "desligado"
+            chip_dlss.update(f"DLSS: {dlss_label.split(':', 1)[0]}")
+
+            gpu_text = ("Memória: original (N)" if "N" in self.mgr.state["options"]
+                        else f"{self.mgr.gpu.name} ({self.mgr.gpu.memory_mb / 1024:.0f} GB)"
+                        if self.mgr.gpu else f"VRAM teto {core.MAX_GPU_MEMORY_PERCENT}%")
+            self.query_one("#gpu-bar", Static).update(gpu_text)
+
+            # Current status card
+            profile_name = core.pretty_profile(self.mgr.state["profile"])
+            opts = self.mgr.state["options"]
+            warnings = []
+            if self.mgr.changed_outside:
+                warnings.append("Engine.ini mudou fora do programa.")
+            if (self.mgr.state["profile"] or "").startswith(("7-", "W-")) and "T" in opts:
+                warnings.append("T reduz a distância do perfil ativo.")
+            summary = Text.assemble(
+                ("Perfil instalado: ", MUTED),
+                (profile_name, f"bold {GREEN}" if self.mgr.state["profile"] else MUTED),
+                ("\nOpções extras: ", MUTED),
+                (", ".join(opts) if opts else "nenhuma", TEAL if opts else MUTED),
+            )
+            if warnings:
+                summary.append("\n" + " ".join(warnings), style=YELLOW)
+            self.query_one("#current-text", Static).update(summary)
+
+            # SelectionList options
+            opt_list = self.query_one("#options", SelectionList)
+            opt_list.clear_options()
+            for opt in self.mgr.options:
+                opt_list.add_option(Selection(f"[{opt.key}] {opt.label}", opt.key, opt.key in opts))
+            if self.mgr.options:
+                self.query_one("#option-help", Static).update(_describe_option(self.mgr.options[0]))
+
+            # DLSS info
+            self.query_one("#dlss-info", Static).update(
+                Text(f"Camada atual: {dlss_label}" if dlss else "Camada DLSS: desligada", style=TEAL if dlss else MUTED))
+
+            # Backups table
+            table = self.query_one("#backups-table", DataTable)
+            table.clear()
+            self.backup_rows = self.mgr.list_backups()
+            for path in self.backup_rows:
+                when = datetime.fromtimestamp(path.stat().st_mtime).strftime("%d/%m/%Y %H:%M:%S")
+                kind = "ORIGINAL" if path == self.mgr.original else ("auto" if "-auto" in path.name else "manual")
+                table.add_row(path.name, when, kind)
+
+            # Other INIs list
+            self._refresh_other_files()
+            self._refresh_signature()
+        finally:
+            self._syncing = False
+
+    def _refresh_other_files(self) -> None:
+        self.other_files = sibling_ini.list_files(self.mgr.ini)
+        sel = self.query_one("#other-select", Select)
+        options = [(p.name, i) for i, p in enumerate(self.other_files)] if self.other_files else [("Nenhum outro .ini", -1)]
+        sel.set_options(options)
+        sel.value = 0 if self.other_files else -1
+        self._load_other_entries()
+
+    def _load_other_entries(self) -> None:
+        idx = self.query_one("#other-select", Select).value
+        table = self.query_one("#other-table", DataTable)
+        table.clear()
+        self.other_rows = []
+        valid = isinstance(idx, int) and 0 <= idx < len(self.other_files)
+        self.query_one("#other-edit", Button).disabled = not valid
+        self.query_one("#other-restore", Button).disabled = not valid
+        if not valid:
+            return
+        path = self.other_files[idx]
+        try:
+            self.other_snapshot = path.read_bytes()
+            self.other_rows = sibling_ini.entries(self.mgr.ini, path)
+            for section, key, value in self.other_rows:
+                table.add_row(section, key, value)
+        except (OSError, ValueError) as error:
+            self.notify(str(error), severity="error")
+
+    def _refresh_signature(self) -> None:
+        exe = core.own_exe()
+        if exe is None:
+            return
+        try:
+            self.signature = core.read_signature(exe)
+            lines = [
+                f"Assinatura: {self.signature.status}",
+                f"Assinante: {self.signature.subject}",
+                f"Carimbo DigiCert: {'sim' if self.signature.timestamped else 'não'}",
+            ]
+            self.query_one("#signature-text", Static).update(Text("\n".join(lines), style=INK))
+        except OSError as error:
+            self.query_one("#signature-text", Static).update(Text(f"Erro: {error}", style=RED))
+
+    def _check_first_run_signature(self) -> None:
+        exe = core.own_exe()
+        if exe is None or self.mgr.state["sign_asked"] == core.sha256(exe):
+            return
+        try:
+            sig = core.read_signature(exe)
+        except OSError:
+            return
+        if sig.status not in ("Valid", "NotSigned", "HashMismatch"):
+            def on_confirm(install: bool | None) -> None:
+                self.mgr.state["sign_asked"] = core.sha256(exe)
+                self.mgr.save_state()
+                if install:
+                    try:
+                        core.change_trust(exe, "install")
+                        self.notify("Certificado instalado neste usuário.")
+                        self._refresh_signature()
+                    except OSError as error:
+                        self.notify(str(error), severity="error")
+
+            self.push_screen(
+                ConfirmScreen("Assinatura do executável",
+                              f"Assinante: {sig.subject}\nInstalar certificado confiável neste usuário?",
+                              "Instalar", "Mais tarde"),
+                on_confirm,
+            )
+
+    def _run_action(self, fn) -> None:
+        try:
+            msg = fn()
+            if msg:
+                self.notify(msg)
+        except (OSError, ValueError, core.GameRunning) as error:
+            self.notify(str(error), severity="error")
+        finally:
+            self._refresh()
+
+    # -- eventos e ações
+    def action_tab(self, tab_id: str) -> None:
+        tabs = self.query_one("#tabs", TabbedContent)
+        tabs.query_one(Tabs).focus()
+        tabs.active = tab_id
+
+    def _select_tree_node(self, node) -> None:
+        rel = node.data
+        self.selected_profile = rel
+        self.selected_is_leaf = bool(rel and core.find_engine_ini(self.mgr.root / rel) is not None)
+        self.query_one("#install", Button).disabled = not self.selected_is_leaf
+        desc = _describe_node(str(node.label), rel or "")
+        self.query_one("#profile-help", Static).update(
+            Text(desc or "Selecione uma variante para instalar.", style=INK if self.selected_is_leaf else MUTED))
+
+    @on(Tree.NodeHighlighted, "#profiles")
+    def on_profile_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        self._select_tree_node(event.node)
+
+    @on(Tree.NodeSelected, "#profiles")
+    def on_profile_selected(self, event: Tree.NodeSelected) -> None:
+        self._select_tree_node(event.node)
+
+    def action_install_selected(self) -> None:
+        if not self.selected_is_leaf or not self.selected_profile:
+            return
+        rel = self.selected_profile
+        options = list(self.mgr.state["options"])
+        ultra = rel.split("/", 1)[0].startswith("7-")
+        mass_pvp = rel.split("/", 1)[0].startswith("W-")
+        if ultra or mass_pvp:
+            text = ("Altera Engine.ini, GameUserSettings.ini e Scalability.ini (TSR + FG 3x, limpa A/G/H/J/K/T e DLSS 8)."
+                    if ultra else
+                    "Altera Engine.ini, GameUserSettings.ini e Scalability.ini (visão 10x, players máx., limpa T).")
+            self.push_screen(
+                ConfirmScreen(f"Aplicar {core.pretty_profile(rel)}?", text, "Aplicar com backup", "Cancelar"),
+                lambda ok: ok and self._run_action(lambda: self.mgr.apply(rel, options, clean_ultra=True)),
+            )
+        else:
+            self._run_action(lambda: self.mgr.apply(rel, options))
+
+    @on(Button.Pressed, "#install")
+    def _btn_install(self) -> None:
+        self.action_install_selected()
+
+    @on(SelectionList.SelectedChanged, "#options")
+    def on_options_changed(self, event: SelectionList.SelectedChanged) -> None:
+        if self._syncing:
+            return
+        selected = list(event.selection_list.selected)
+        self._run_action(lambda: self.mgr.apply(self.mgr.state["profile"], selected))
+
+    @on(SelectionList.SelectionHighlighted, "#options")
+    def on_option_highlighted(self, event: SelectionList.SelectionHighlighted) -> None:
+        key = event.selection.value
+        opt = next((o for o in self.mgr.options if o.key == key), None)
+        if opt:
+            self.query_one("#option-help", Static).update(_describe_option(opt))
+
+    @on(Select.Changed, "#dlss-preset")
+    def on_dlss_preset_changed(self, event: Select.Changed) -> None:
+        if self._syncing or not isinstance(event.value, str):
+            return
+        self._sync_dlss_controls(dlss_profiles.defaults(event.value))
+
+    @on(Button.Pressed, "#dlss-apply")
+    def on_dlss_apply(self) -> None:
+        dist = self.query_one("#dlss-distance", Select).value
+        config = {
+            "profile": self.query_one("#dlss-preset", Select).value,
+            "mode": self.query_one("#dlss-mode", Select).value,
+            "model": self.query_one("#dlss-model", Select).value,
+            "frames": self.query_one("#dlss-frames", Select).value,
+            "distance": None if dist == -1 else dist,
+        }
+        self._run_action(lambda: self.mgr.set_dlss(config))
+
+    @on(Button.Pressed, "#dlss-clear")
+    def on_dlss_clear(self) -> None:
+        self._run_action(lambda: self.mgr.set_dlss(None))
+
+    @on(Button.Pressed, "#diag-dlls")
+    def on_diag_dlls(self) -> None:
+        table = self.query_one("#diag-table", DataTable)
+        table.clear()
+        try:
+            found = [line for line in core.find_dlss_dlls() if line.strip()]
+        except OSError as error:
+            table.add_row("Aviso", str(error))
+            return
+        if not found:
+            table.add_row("Nenhuma DLL encontrada", "Abra o AION 2 Steam ou confira a pasta do jogo.")
+            return
+        for row in found:
+            parts = row.split("  |  ", 1)
+            table.add_row(parts[0].strip(), parts[1].strip() if len(parts) > 1 else "")
+
+    @on(Button.Pressed, "#diag-keys")
+    def on_diag_keys(self) -> None:
+        table = self.query_one("#diag-table", DataTable)
+        table.clear()
+        try:
+            found = core.find_combat_keys(self.mgr.ini)
+        except OSError as error:
+            table.add_row("Erro", str(error))
+            return
+        if not found:
+            table.add_row("Nenhuma chave encontrada", f"Pasta: {self.mgr.dir}")
+            return
+        for row in found:
+            loc, _, setting = row.partition(" ")
+            table.add_row(loc, setting)
+
+    @on(Select.Changed, "#other-select")
+    def on_other_file_changed(self) -> None:
+        if not self._syncing:
+            self._load_other_entries()
+
+    @on(Button.Pressed, "#other-edit")
+    def on_other_edit(self) -> None:
+        idx = self.query_one("#other-select", Select).value
+        table = self.query_one("#other-table", DataTable)
+        row = table.cursor_row
+        if not isinstance(idx, int) or idx < 0 or row < 0 or row >= len(self.other_rows):
+            self.notify("Selecione uma chave na tabela primeiro.", severity="warning")
+            return
+        path = self.other_files[idx]
+        section, key, current = self.other_rows[row]
+        snapshot = self.other_snapshot
+
+        def on_value(value: str | None) -> None:
+            if not value:
+                return
+            self.push_screen(
+                ConfirmScreen(f"Gravar em {path.name}?", f"[{section}] {key}={value}", "Gravar", "Cancelar"),
+                lambda ok: ok and self._run_action(
+                    lambda: f"{path.name} salvo. Backup: {sibling_ini.update(self.mgr.ini, path, section, key, value, expected=snapshot).name}"),
+            )
+
+        self.push_screen(InputScreen(f"Editar {path.name}", f"[{section}] {key} (atual: {current})", current), on_value)
+
+    @on(Button.Pressed, "#other-restore")
+    def on_other_restore(self) -> None:
+        idx = self.query_one("#other-select", Select).value
+        if not isinstance(idx, int) or idx < 0:
+            return
+        path = self.other_files[idx]
+        try:
+            backups = sibling_ini.backups(self.mgr.ini, path)
+        except (OSError, ValueError) as error:
+            self.notify(str(error), severity="error")
+            return
+        if not backups:
+            self.notify(f"{path.name}: nenhum backup encontrado.", severity="warning")
+            return
+
+        def on_pick(choice: int | None) -> None:
+            if choice is None:
+                return
+            self.push_screen(
+                ConfirmScreen(f"Restaurar {path.name}?", backups[choice].name, "Restaurar", "Cancelar"),
+                lambda ok: ok and self._run_action(
+                    lambda: f"{path.name} restaurado. Backup: {sibling_ini.restore(self.mgr.ini, path, backups[choice]).name}"),
+            )
+
+        self.push_screen(ChoiceScreen(f"Backups de {path.name}", [b.name for b in backups]), on_pick)
+
+    def action_toggle_readonly(self) -> None:
+        self._run_action(self.mgr.toggle_readonly)
+
+    @on(Button.Pressed, "#btn-ro")
+    def _btn_ro(self) -> None:
+        self.action_toggle_readonly()
+
+    @on(Switch.Changed, "#ro-switch")
+    def _switch_ro(self, event: Switch.Changed) -> None:
+        if not self._syncing and event.value != self.mgr.readonly:
+            self.action_toggle_readonly()
+
+    def action_create_backup(self) -> None:
+        self._run_action(lambda: (b := self.mgr.backup_now()) and f"Backup criado: {b.name}" or "Engine.ini não existe.")
+
+    @on(Button.Pressed, "#btn-backup")
+    @on(Button.Pressed, "#tab-backup-btn")
+    def _btn_backup(self) -> None:
+        self.action_create_backup()
+
+    def action_restore_backup(self) -> None:
+        table = self.query_one("#backups-table", DataTable)
+        row = table.cursor_row
+        if row < 0 or row >= len(self.backup_rows):
+            self.notify("Nenhum backup selecionado na aba Backups.", severity="warning")
+            return
+        backup = self.backup_rows[row]
+        self.push_screen(
+            ConfirmScreen("Restaurar backup?", f"Restaurar Engine.ini de {backup.name}?", "Restaurar", "Cancelar"),
+            lambda ok: ok and self._run_action(lambda: self.mgr.restore(backup)),
+        )
+
+    @on(Button.Pressed, "#tab-restore-btn")
+    def _btn_restore(self) -> None:
+        self.action_restore_backup()
+
+    def action_uninstall_all(self) -> None:
+        self.push_screen(
+            ConfirmScreen("Desinstalar tudo?", "Restaurar Engine.ini original e retirar overrides dos INIs complementares?",
+                          "Desinstalar", "Cancelar", danger=True),
+            lambda ok: ok and self._run_action(self.mgr.uninstall),
+        )
+
+    @on(Button.Pressed, "#uninstall")
+    def _btn_uninstall(self) -> None:
+        self.action_uninstall_all()
+
+    @on(OptionList.OptionHighlighted, "#tips-list")
+    @on(OptionList.OptionSelected, "#tips-list")
+    def on_tip_selected(self, event: OptionList.OptionHighlighted) -> None:
+        titles = list(core.TIPS)
+        if 0 <= event.option_index < len(titles):
+            title = titles[event.option_index]
+            self.query_one("#tips-body", Static).update(
+                Text.assemble((title + "\n\n", f"bold {TEAL}"), (core.TIPS[title], INK)))
+
+    @on(Button.Pressed, "#cert-install")
+    def _cert_install(self) -> None:
+        self._run_action(lambda: (core.change_trust(core.own_exe(), "install") or "Certificado instalado."))
+
+    @on(Button.Pressed, "#cert-remove")
+    def _cert_remove(self) -> None:
+        self._run_action(lambda: (core.change_trust(core.own_exe(), "remove") or "Certificado removido."))
+
+
+def run(manager: core.Manager, message: str = "") -> int:
+    AstralApp(manager, message).run()
+    return 0

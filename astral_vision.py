@@ -1549,24 +1549,32 @@ Get-ChildItem $root -Recurse -File |
 """
 
 
+def find_dlss_dlls() -> list[str]:
+    result = run_powershell(DLSS_DLL_SCRIPT)
+    if result.returncode:
+        raise OSError(result.stderr.strip())
+    return result.stdout.splitlines()
+
+
+def find_combat_keys(ini: Path) -> list[str]:
+    rows: list[str] = []
+    paths = [ini, *sibling_ini.list_files(ini)]
+    for path in paths:
+        if path.is_file() and not path.is_symlink():
+            for number, line in enumerate(read_text(path).splitlines(), 1):
+                if SETTING_RE.match(line.strip()) and re.search(
+                        r"Mass|Combat|Crowd|Character|ViewDistance|DrawDistance|Visibility|CullDistance",
+                        line.split("=", 1)[0], re.I):
+                    rows.append(f"{path.name}:{number} {line.strip()}")
+    return rows
+
+
 def diagnostic_menu(mgr: Manager) -> str:
     choice = select("Diagnóstico (somente leitura)", ["DLLs do AION 2 Steam aberto", "Buscar chaves Mass Combat nos .ini"])
     if choice == 0:
-        result = run_powershell(DLSS_DLL_SCRIPT)
-        if result.returncode:
-            raise OSError(result.stderr.strip())
-        rows = result.stdout.splitlines() or ["Nenhuma DLL encontrada."]
+        rows = find_dlss_dlls() or ["Nenhuma DLL encontrada."]
     elif choice == 1:
-        rows = []
-        paths = [mgr.ini, *sibling_ini.list_files(mgr.ini)]
-        for path in paths:
-            if path.is_file() and not path.is_symlink():
-                for number, line in enumerate(read_text(path).splitlines(), 1):
-                    if SETTING_RE.match(line.strip()) and re.search(
-                            r"Mass|Combat|Crowd|Character|ViewDistance|DrawDistance|Visibility|CullDistance",
-                            line.split("=", 1)[0], re.I):
-                        rows.append(f"{path.name}:{number} {line.strip()}")
-        rows = rows or ["Nenhuma chave candidata encontrada. Use Mass Combat Quality no menu do jogo."]
+        rows = find_combat_keys(mgr.ini) or ["Nenhuma chave candidata encontrada. Use Mass Combat Quality no menu do jogo."]
     else:
         return ""
     select("Resultado (setas para percorrer; Esc para voltar)", rows)
@@ -1723,6 +1731,12 @@ def main() -> int:
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())
         message = manager.ensure_original() or ""
+        try:
+            import astral_tui
+        except ImportError:
+            astral_tui = None
+        if astral_tui is not None:
+            return astral_tui.run(manager, message)
 
         sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")
         try:
