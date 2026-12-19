@@ -54,13 +54,15 @@ if ($Stage -ne "Sign") {
         Remove-Item $Data -Recurse -Force
     }
     $null = New-Item -ItemType Directory $Data
-    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[1-7]-') {
+    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[0-9W]-') {
         Copy-Item -LiteralPath $Level.FullName -Destination $Data -Recurse
     }
-    foreach ($File in "GameUserSettings.ini", "Scalability.ini") {
-        $Companion = Join-Path $Data "7- Ultra Realistic\$File"
-        if (-not (Test-Path -LiteralPath $Companion -PathType Leaf)) {
-            throw "Arquivo complementar do Ultra ausente: $File"
+    foreach ($BundleDir in "7- Ultra Realistic", "W- Mass PvP Max Vision") {
+        foreach ($File in "GameUserSettings.ini", "Scalability.ini") {
+            $Companion = Join-Path $Data "$BundleDir\$File"
+            if (-not (Test-Path -LiteralPath $Companion -PathType Leaf)) {
+                throw "Arquivo complementar ausente em ${BundleDir}: $File"
+            }
         }
     }
     # Sem Test-Path: se um arquivo faltar, o build falha em vez de publicar um .exe sem a opção.

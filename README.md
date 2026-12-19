@@ -49,6 +49,7 @@ Use as setas e Enter, ou as teclas abaixo:
 
 | Perfil | Resumo |
 |---|---|
+| 0. PerfMod | 4 tiers prontos (`new_profiles`): MaxPerf, Balanced Sharp, Ultra 8GB VRAM e BudgetFix |
 | 1. Very Low | Denoisers e SSR desativados |
 | 2. Default | Sombras e reflexos estáveis |
 | 3. Normal | Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais |
@@ -56,10 +57,16 @@ Use as setas e Enter, ou as teclas abaixo:
 | 5. Very High | Lumen e Nanite ativados; cabelo e sombras de contato seguem a configuração do jogo |
 | 6. Clear Visuals | Remove profundidade de campo, granulação, aberração cromática e motion blur, com os mesmos ajustes de memória dos demais perfis |
 | 7. Ultra Realistic | Lumen Cinematic, reflexos translúcidos, sombras 8/8, vegetação densa, TSR + FG 3x e INIs complementares; alto custo |
+| W. Mass PvP Max Vision | UE 5.3 + AION 2: visão 10x e players no máximo (sem cap `MeshVisible`), PSO cache fix e cortes de rigs/sombras/Lumen para rodar liso em PvP massivo |
 
 Nos perfis 2–5, as variantes com sombras padrão usam até oito raios SMRT e quatro amostras locais em vez de 22; as variantes Astral mantêm seus valores próprios. O perfil 5 também deixa o jogo controlar cabelo e sombras de contato e amplia o limite de roughness dos reflexos Lumen para 0,4. Isso pode melhorar detalhes ou reduzir custo de sombras, mas também pode aumentar o custo de cabelo, sombras de contato e reflexos. A eficácia depende da build do jogo e não foi medida.
 
 O menu **Dicas** traz as variantes, as configurações recomendadas no jogo, o que fazer se a imagem ficar nítida demais ou você perder FPS, e o link do [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller), que compila os shaders antes de jogar e deixa o jogo mais fluido. Se usá-lo, não ative o gravador dele no AION 2: ele coloca uma DLL na pasta do jogo, e o próprio SCSKiller avisa que isso pode dar ban em jogos com anti-cheat.
+
+### PerfMod (`0`) e Mass PvP Max Vision (`W`)
+
+- **`0. PerfMod`:** integra os quatro presets da pasta `new_profiles` ([Tier 1 MaxPerf](0-%20PerfMod/Tier%201%20-%20MaxPerf/Engine.ini), [Tier 2 Balanced Sharp](0-%20PerfMod/Tier%202%20-%20Balanced%20Sharp/Engine.ini), [Tier 3 Ultra 8GB VRAM](0-%20PerfMod/Tier%203%20-%20Ultra%20%288GB%20VRAM%29/Engine.ini) e [Tier 3 Ultra BudgetFix](0-%20PerfMod/Tier%203%20-%20Ultra%20%28BudgetFix%29/Engine.ini)), mantendo suas seções `[/Script/Engine.RendererSettings]`, `[/Script/Engine.StreamingSettings]` e `[SystemSettings]` (PSO cache fix, streaming de texturas, orçamentos dinâmicos de memória e `g.OptimizeChar.*`) sem sobrescrever `r.Streaming.PoolSize=-1`.
+- **`W. Mass PvP Max Vision`:** perfil dedicado a **PvP massivo liso com visão máxima e players no máximo**. Combina o fix de PSO/streaming da UE 5.3 com `r.ViewDistanceScale=10.0`, `r.SkeletalMeshLODRadiusScale=2.0`, `wp.Runtime.LoadingRangeRatio=1.25`, sem limite de `g.OptimizeChar.MeshVisible.Count`, mantendo `r.EmitterSpawnRateScale=1` e cortando ControlRig/pets/IK/ragdoll secundários, sombras pesadas, Lumen e nuvens. Também aplica [GameUserSettings.ini](W-%20Mass%20PvP%20Max%20Vision/GameUserSettings.ini) (`sg.ViewDistanceQuality=4`, `sg.ModelQuality=3`, grupos de sombra/GI/nuvem em `0`) e [Scalability.ini](W-%20Mass%20PvP%20Max%20Vision/Scalability.ini) com backup e restauração automática ao sair.
 
 ### Ultra Realistic: qualidade alta com distância extrema opcional
 

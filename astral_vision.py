@@ -54,8 +54,9 @@ UPSCALER_KEYS = {
     "r.xess.enabled", "r.xess.quality",
     "r.screenpercentage", "r.antialiasingmethod", "r.temporalaa.upsampling",
 }
-LEVEL_RE = re.compile(r"^[1-7]-")
+LEVEL_RE = re.compile(r"^[0-9W]-")
 LEVEL_INFO = {
+    "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
     "3": "Mais sombras e AO melhor; Astral Shadows e nuvens opcionais",
@@ -63,8 +64,13 @@ LEVEL_INFO = {
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
     "7": "Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x (alto custo)",
+    "W": "Mass PvP Max Vision: visão 10x, players máx., PSO fix e FPS liso",
 }
 VARIANT_INFO = {
+    "tier 1": "Maximum Performance (Lowest+): máximo FPS e 1% lows, sem sombras/GI",
+    "tier 2": "Balanced Sharp (Recommended): texturas 16x/MipBias 0, CSM 1024 e HZB AO",
+    "tier 3 - ultra (8gb": "Ultra 8GB VRAM Safe: Lumen + VSM otimizados para 8 GB de VRAM",
+    "tier 3 - ultra (budgetfix": "Ultra BudgetFix: Lumen + VSM sem oversampling @Cine, pool até 6 GB",
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
     "tsr": "Temporal Super Resolution, nitidez máxima",
     "astral shadows": "Sombras nítidas exclusivas do Astral Vision",
@@ -707,13 +713,21 @@ class Manager:
                 baseline = next((part for part in original if part.name == section.name), None)
                 if baseline:
                     overlay(section, [line for line in baseline.lines if line_key(line) in keys])
-        else:
+        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-"))):
             overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
             if self.gpu:
                 lines = memory_lines(self.gpu)
                 for name in MAIN_SECTIONS:
                     overlay(find_section(sections, name), lines)
         return render_ini(sections)
+
+    def _bundle_folder(self, profile: str | None) -> Path | None:
+        if not profile:
+            return None
+        folder = self.root / profile
+        if all((folder / name).is_file() for name in profile_bundle.FILES):
+            return folder
+        return None
 
     @config_lock.serialized
     def apply(self, profile: str | None, option_keys: list[str], *, preserve_upscaler: bool = False,
@@ -725,6 +739,8 @@ class Manager:
         require_game_closed()
         self.ensure_original()
         ultra = bool(profile and profile.split("/", 1)[0].startswith("7-"))
+        mass_pvp = bool(profile and profile.split("/", 1)[0].startswith("W-"))
+        bundle_folder = self._bundle_folder(profile)
         previous_dlss = self.state["dlss"]
         previous_upscaler = None if self.state["upscaler"] is None else list(self.state["upscaler"])
         if ultra and clean_ultra:
@@ -732,6 +748,8 @@ class Manager:
             if previous_dlss is not None:
                 preserve_upscaler = True
             option_keys = [key for key in option_keys if key not in {"A", "G", "H", "J", "K", "T"}]
+        elif mass_pvp and clean_ultra:
+            option_keys = [key for key in option_keys if key != "T"]
         try:
             rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
             if rewritten and not preserve_upscaler:
@@ -744,8 +762,7 @@ class Manager:
                               written_upscaler=written, last_sha=hashlib.sha256(data).hexdigest())
             updates = {self.ini: data, self.state_path: json.dumps(
                 next_state, indent=2, ensure_ascii=False).encode("utf-8")}
-            profile_bundle.apply(self.ini, self.root / profile if ultra else None,
-                                 updates, replace_with_retry)
+            profile_bundle.apply(self.ini, bundle_folder, updates, replace_with_retry)
         except (OSError, ValueError):
             self.state["dlss"] = previous_dlss
             self.state["upscaler"] = previous_upscaler
@@ -753,8 +770,9 @@ class Manager:
         previous = self.state["profile"]
         self.state.update(next_state)
         message = f"Instalado. Perfil: {pretty_profile(profile)} | Opções extras: {len(option_keys)}"
-        if ultra:
-            message += "\nUltra: Engine.ini, GameUserSettings.ini e Scalability.ini aplicados com backup."
+        if bundle_folder is not None:
+            label = "Ultra" if ultra else "Mass PvP"
+            message += f"\n{label}: Engine.ini, GameUserSettings.ini e Scalability.ini aplicados com backup."
         if previous and profile and previous != profile:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
         return message
@@ -936,10 +954,39 @@ def change_trust(exe: Path | None, action: str) -> None:
 # TUI (sequências ANSI + msvcrt)
 # --------------------------------------------------------------------------- #
 BOLD, DIM, RED, GREEN, YELLOW, MAGENTA, CYAN, INVERSE = "1", "2", "31", "32", "33", "35", "36", "7"
+BRIGHT_CYAN, BRIGHT_GREEN, BRIGHT_WHITE, BG_ACCENT, BORDER, GRAY = "96", "92", "97", "48;5;24", "38;5;61", "38;5;244"
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def paint(text: str, *codes: str) -> str:
     return f"\x1b[{';'.join(codes)}m{text}\x1b[0m"
+
+
+def _visible_len(text: str) -> int:
+    return len(ANSI_RE.sub("", text))
+
+
+def _pad_visible(text: str, width: int) -> str:
+    return text + (" " * max(0, width - _visible_len(text)))
+
+
+def _clip_plain(text: str, width: int) -> str:
+    if width <= 1 or len(text) <= width:
+        return text[:max(0, width)]
+    return text[:width - 1] + "…"
+
+
+def _box(title: str, body_lines: list[str], width: int, accent: str = BORDER) -> list[str]:
+    inner = max(20, width - 4)
+    head = f" {title} " if title else ""
+    fill = max(0, inner + 2 - len(head))
+    top = (paint("╭─ ", accent) + paint(title, BOLD, BRIGHT_CYAN) + paint(" " + ("─" * fill) + "╮", accent)
+           if title else paint("╭" + ("─" * (inner + 2)) + "╮", accent))
+    rows = [top]
+    for line in body_lines:
+        rows.append(paint("│ ", accent) + _pad_visible(line, inner) + paint(" │", accent))
+    rows.append(paint("╰" + ("─" * (inner + 2)) + "╯", accent))
+    return rows
 
 
 def enable_vt() -> None:
@@ -962,7 +1009,7 @@ def draw(lines: list[str]) -> None:
 def read_key() -> str:
     ch = msvcrt.getwch()
     if ch in ("\x00", "\xe0"):
-        return {"H": "UP", "P": "DOWN"}.get(msvcrt.getwch(), "")
+        return {"H": "UP", "P": "DOWN", "I": "PGUP", "Q": "PGDN", "G": "HOME", "O": "END"}.get(msvcrt.getwch(), "")
     if ch == "\x03":
         raise KeyboardInterrupt
     return {"\r": "ENTER", "\x1b": "ESC", " ": "ENTER"}.get(ch, ch.upper())
@@ -972,18 +1019,36 @@ def select(title: str, items: list[str], default: int = 0) -> int | None:
     """Lista com cursor e rolagem. Retorna o índice escolhido ou None (Esc)."""
     index = default
     while True:
-        visible = max(3, shutil.get_terminal_size((120, 30)).lines - len(title.splitlines()) - 5)
+        term = shutil.get_terminal_size((120, 30))
+        width = min(max(50, term.columns - 2), 116)
+        title_lines = title.splitlines()
+        visible = max(3, term.lines - len(title_lines) - 8)
         start = max(0, min(index - visible // 2, len(items) - visible))
-        lines = [paint(APP, BOLD, MAGENTA), *(paint(t, BOLD) for t in title.splitlines()), ""]
+        body = [paint(t, BOLD, BRIGHT_WHITE) for t in title_lines] + [""]
         for i, item in enumerate(items[start:start + visible], start):
-            lines.append(paint(f"> {item}", INVERSE) if i == index else f"  {item}")
-        lines += ["", paint("Setas: mover | Enter: escolher | Esc: voltar", DIM)]
-        draw(lines)
+            marker = f"{i + 1:>2}. " if len(items) <= 99 else ""
+            row = f"{marker}{item}"
+            if i == index:
+                body.append(paint(_pad_visible(f"› {row}", width - 4), BOLD, BRIGHT_WHITE, BG_ACCENT))
+            else:
+                body.append(f"  {row}")
+        if len(items) > visible:
+            body.append(paint(f"[{index + 1}/{len(items)}]", GRAY))
+        footer = paint("↑↓ Mover · PgUp/PgDn Pular · 1-9 Atalho · Enter Escolher · Esc Voltar", DIM)
+        draw([*_box(APP, body, width), footer])
         key = read_key()
         if key == "UP":
             index = (index - 1) % len(items)
         elif key == "DOWN":
             index = (index + 1) % len(items)
+        elif key == "PGUP":
+            index = max(0, index - 6)
+        elif key == "PGDN":
+            index = min(len(items) - 1, index + 6)
+        elif key == "HOME":
+            index = 0
+        elif key == "END":
+            index = len(items) - 1
         elif key == "ENTER":
             return index
         elif key == "ESC":
@@ -1073,52 +1138,67 @@ def gpu_status(gpu: Gpu | None) -> str:
 
 
 def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) -> None:
+    term = shutil.get_terminal_size((120, 30))
+    width = min(max(60, term.columns - 2), 116)
+    inner = max(20, width - 4)
     source = "embutidos no programa" if mgr.root == embedded_root() else str(mgr.root)
-    lines = [
-        f"{paint(APP, BOLD, MAGENTA)} {paint('| AION 2 Global (Steam)', DIM)}",
-        f"{paint('Engine.ini:', DIM)} {mgr.ini}",
-        f"{paint('Perfis:', DIM)} {source}",
-        f"{paint('Instalado:', DIM)} "
-        + paint(pretty_profile(mgr.state["profile"]), GREEN if mgr.state["profile"] else DIM),
-        f"{paint('Jogo:', DIM)} {game_status()}",
-        (paint("Memória: valores do jogo/backup original; orçamento automático desativado.", CYAN)
-         if "N" in mgr.state["options"] else f"{paint('GPU:', DIM)} {gpu_status(mgr.gpu)}"),
+    profile_badge = (paint(f"● {pretty_profile(mgr.state['profile'])}", BOLD, BRIGHT_GREEN)
+                     if mgr.state["profile"] else paint("○ nenhum", DIM))
+    ro_badge = paint("RO ON", BOLD, YELLOW) if mgr.readonly else paint("RO OFF", DIM)
+    mem_line = (paint("Memória: valores do jogo/backup original; orçamento automático desativado.", CYAN)
+                if "N" in mgr.state["options"] else f"{paint('GPU:', DIM)} {gpu_status(mgr.gpu)}")
+    header_body = [
+        f"{paint('Perfil:', DIM)} {profile_badge}   {paint('Jogo:', DIM)} {game_status()}   {ro_badge}",
+        _clip_plain(f"INI: {mgr.ini}  |  Perfis: {source}", inner),
+        mem_line,
     ]
+    lines = _box(f"✦ {APP} · AION 2 Global (Steam)", header_body, width)
     if mgr.changed_outside:
-        lines.append(paint("Aviso: o Engine.ini mudou fora do programa (o jogo pode tê-lo regravado). "
+        lines.append(paint("⚠ Aviso: o Engine.ini mudou fora do programa (o jogo pode tê-lo regravado). "
                            "Reaplique se preciso.", YELLOW))
-    if (mgr.state["profile"] or "").startswith("7-") and "T" in mgr.state["options"]:
-        lines.append(paint("Aviso: T reduz a distância do Ultra Realistic e vence O (10x).", YELLOW))
+    if (mgr.state["profile"] or "").startswith(("7-", "W-")) and "T" in mgr.state["options"]:
+        lines.append(paint("⚠ Aviso: T reduz a distância do perfil ativo e vence O (10x).", YELLOW))
     if "O" in mgr.state["options"] and "T" not in mgr.state["options"]:
-        lines.append(paint("O: distância 10x pode aumentar CPU/GPU, streaming e travadas.", YELLOW))
+        lines.append(paint("⚠ O: distância 10x pode aumentar CPU/GPU, streaming e travadas.", YELLOW))
     if (mgr.state["profile"] or "").startswith("1-") and {"F", "G"} & set(mgr.state["options"]):
-        lines.append(paint("Very Low + F/FG: há relatos de congelamentos; compare sem extras.", YELLOW))
+        lines.append(paint("⚠ Very Low + F/FG: há relatos de congelamentos; compare sem extras.", YELLOW))
     if "T" in mgr.state["options"]:
-        lines.append(paint("T reduz alcance/detalhes e decalques; verifique indicadores de combate.", YELLOW))
+        lines.append(paint("⚠ T reduz alcance/detalhes e decalques; verifique indicadores de combate.", YELLOW))
     if "G" in mgr.state["options"]:
-        lines.append(paint("G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
+        lines.append(paint("⚠ G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
     if mgr.state["dlss"] is not None:
-        lines.append(paint("DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
-    lines += [paint(f"Aviso: {problem}", YELLOW) for problem in mgr.problems]
+        lines.append(paint("⚠ DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
+    lines += [paint(f"⚠ Aviso: {problem}", YELLOW) for problem in mgr.problems]
     menu_lines = []
     cursor_line = 0
     group = None
     for i, item in enumerate(items):
         if item.group != group:
             group = item.group
-            menu_lines += ["", paint(group, BOLD, CYAN)]
+            menu_lines += ["", paint(f"▸ {group}", BOLD, BRIGHT_CYAN)]
         text = f" {item.key}  {item.text}"
+        dot = paint("●", BRIGHT_GREEN) if item.active else paint("○", GRAY)
         if i == cursor:
             cursor_line = len(menu_lines)
-            menu_lines.append(paint(text, INVERSE))
+            menu_lines.append(paint(_pad_visible(f"›{text}", width - 2), BOLD, BRIGHT_WHITE, BG_ACCENT))
         else:
-            menu_lines.append(paint(text, GREEN) if item.active else text)
-    visible = max(1, shutil.get_terminal_size((120, 30)).lines - len(lines) - max(1, len(message.splitlines())) - 2)
+            row = f"{dot}{text}"
+            menu_lines.append(paint(row, GREEN) if item.active else row)
+    msg_lines = (message or "").splitlines()
+    footer_count = max(1, len(msg_lines)) + 2
+    visible = max(1, term.lines - len(lines) - footer_count)
     start = max(0, min(cursor_line - visible // 2, len(menu_lines) - visible))
     lines.extend(menu_lines[start:start + visible])
-    lines.append("")
-    for part in (message or paint("Setas + Enter, ou a tecla do item", DIM)).splitlines():
-        lines.append(paint(part, RED) if message.startswith(("Erro", "Bloqueado")) else part)
+    if message:
+        for part in msg_lines:
+            if part.startswith(("Erro", "Bloqueado")):
+                lines.append(paint(f"✕ {part}", BOLD, RED))
+            else:
+                lines.append(paint(f"✓ {part}", BRIGHT_GREEN))
+    else:
+        lines.append(paint("Pronto. Use as setas ou a tecla do item para aplicar.", DIM))
+    if len(lines) < term.lines:
+        lines.append(paint(f"[{cursor + 1}/{len(items)}] ↑↓ Mover · PgUp/PgDn Pular · Enter Selecionar · D Dicas · Q Sair", GRAY))
     draw(lines)
 
 
@@ -1146,13 +1226,23 @@ def vram_tip() -> str:
 # Os quatro primeiros tópicos são o Readme.txt do mod, traduzido.
 TIPS = {
     "Perfis": """\
-Very Low       Denoisers e SSR desativados
-Default        Sombras e reflexos estáveis
-Normal         Mais sombras e AO melhor; Sharp Shadows do Astral Vision e Volumetric Clouds opcionais
-High           Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
-Very High      Lumen e Nanite ativados, com todas as otimizações de nitidez
-Clear Visuals  Só remove profundidade de campo, granulação, aberração cromática e motion blur
-Ultra Realistic Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x""",
+0. PerfMod          4 tiers prontos: MaxPerf, Balanced Sharp, Ultra 8GB e BudgetFix
+1. Very Low         Denoisers e SSR desativados
+2. Default          Sombras e reflexos estáveis
+3. Normal           Mais sombras e AO melhor; Sharp Shadows e Volumetric Clouds opcionais
+4. High             Nanite ativado contra pop-in em GPUs modernas; reduz o desempenho em placas antigas
+5. Very High        Lumen e Nanite ativados, com todas as otimizações de nitidez
+6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
+7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
+W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
+    "PerfMod (0) e Mass PvP Max Vision (W)": """\
+0 (PerfMod): traz os 4 perfis prontos (Tier 1 MaxPerf, Tier 2 Balanced Sharp, Tier 3 Ultra 8GB VRAM e BudgetFix),
+preservando todas as chaves de PSO cache, streaming e memória dinâmica de cada arquivo original.
+W (Mass PvP Max Vision): combina UE 5.3 + CVars do AION 2 para PvP massivo liso com visão máxima:
+- r.ViewDistanceScale=10.0, r.SkeletalMeshLODRadiusScale=2.0, wp.Runtime.LoadingRangeRatio=1.25
+- Sem limite artificial de MeshVisible.Count (todos os players visíveis conforme o menu do jogo)
+- Corta ControlRig/pets/IK/ragdoll secundários, sombras pesadas, Lumen e nuvens para manter 1% lows altos
+- Aplica também GameUserSettings.ini (ViewDistanceQuality=4, ModelQuality=3) e Scalability.ini""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -1297,7 +1387,8 @@ def tips_menu() -> None:
             return
         index = choice
         title = titles[index]
-        draw([paint(f"Dicas: {title}", BOLD, MAGENTA), "", *TIPS[title].splitlines(), "",
+        width = min(max(60, shutil.get_terminal_size((120, 30)).columns - 2), 116)
+        draw([*_box(f"Dicas · {title}", TIPS[title].splitlines(), width), "",
               paint("Qualquer tecla para voltar", DIM)])
         read_key()
 
@@ -1376,6 +1467,7 @@ def level_action(mgr: Manager, level: Path) -> str:
     if not rel:
         return ""
     ultra = rel.split("/", 1)[0].startswith("7-")
+    mass_pvp = rel.split("/", 1)[0].startswith("W-")
     if ultra and select(
             "Ultra Realistic: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
             "Solicita TSR + FG 3x (Reflex ON, VSync OFF); requer suporte do jogo e GPU.\n"
@@ -1383,7 +1475,13 @@ def level_action(mgr: Manager, level: Path) -> str:
             "Sair deste perfil restaura os INIs complementares com backups.",
             ["Aplicar com backup", "Cancelar"], 1) != 0:
         return ""
-    return mgr.apply(rel, options, clean_ultra=ultra)
+    if mass_pvp and select(
+            "Mass PvP Max Vision: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
+            "Visão 10x e players no máximo (sem cap MeshVisible), cortando sombras/Lumen/rigs secundários.\n"
+            "Desmarca T para preservar a distância 10x. Sair restaura os INIs complementares.",
+            ["Aplicar com backup", "Cancelar"], 1) != 0:
+        return ""
+    return mgr.apply(rel, options, clean_ultra=ultra or mass_pvp)
 
 
 def signature_menu(exe: Path | None, signature: ExeSignature, first_run: bool = False) -> str:
@@ -1571,6 +1669,14 @@ def run_tui(mgr: Manager, message: str) -> None:
             cursor = (cursor - 1) % len(items)
         elif key == "DOWN":
             cursor = (cursor + 1) % len(items)
+        elif key == "PGUP":
+            cursor = max(0, cursor - 6)
+        elif key == "PGDN":
+            cursor = min(len(items) - 1, cursor + 6)
+        elif key == "HOME":
+            cursor = 0
+        elif key == "END":
+            cursor = len(items) - 1
         else:
             message = ""
             if key == "ENTER":
@@ -1612,7 +1718,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (1- a 7-) encontrada.")
+        return fail("Nenhuma pasta de perfil (0- a 7-, W-) encontrada.")
 
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())

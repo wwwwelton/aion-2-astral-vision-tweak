@@ -655,5 +655,76 @@ class DlssIntegration(unittest.TestCase):
             manager.uninstall()
             self.assertEqual(original, path.read_text(encoding="utf-8"))
 
+
+class NewProfilesAndModernTui(unittest.TestCase):
+    def test_perfmod_tiers_preserve_all_settings_and_dynamic_memory(self):
+        levels = {d.name[0]: d for d in av.level_dirs(REPO)}
+        self.assertIn("0", levels)
+        tiers = [p.parent.relative_to(REPO).as_posix() for p in sorted(levels["0"].rglob("Engine.ini"))]
+        self.assertEqual(4, len(tiers))
+        gpu = av.Gpu("RTX 5070", 11943)
+        for rel in tiers:
+            ini = installed(rel, gpu=gpu)
+            self.assertEqual("1", ini["/Script/Engine.RendererSettings"]["r.shaderpipelinecache.enabled"], rel)
+            self.assertEqual("2.5", ini["/Script/Engine.StreamingSettings"]["s.levelstreamingactorsupdatetimelimit"], rel)
+            self.assertEqual("-1", ini["SystemSettings"]["r.streaming.poolsize"], rel)
+            self.assertEqual("false", ini["SystemSettings"]["g.optimizechar.other.controlrigbodyenable"], rel)
+
+    def test_mass_pvp_max_vision_maximizes_players_and_restores_companion_inis(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            root = Path(folder)
+            engine = root / "Engine.ini"
+            game = root / "GameUserSettings.ini"
+            scal = root / "Scalability.ini"
+            orig_engine = b"[Core.System]\r\nPaths=keep\r\n"
+            orig_game = b"[ScalabilityGroups]\r\nsg.ViewDistanceQuality=1\r\nsg.ShadowQuality=3\r\nsg.ModelQuality=1\r\nsg.CloudQuality=2\r\n"
+            orig_scal = b"[ShadowQuality@1]\nr.ShadowQuality=2\n"
+            engine.write_bytes(orig_engine)
+            game.write_bytes(orig_game)
+            scal.write_bytes(orig_scal)
+            manager = av.Manager(engine, REPO, av.Gpu("RTX 5070", 11943))
+            manager.apply("6- Clear Visuals", ["T", "S"])
+            with patch.object(av, "select", return_value=0):
+                message = av.handle(manager, "W")
+            self.assertIn("Mass PvP:", message)
+            self.assertEqual(["S"], manager.state["options"])
+            text = engine.read_text(encoding="utf-8")
+            self.assertIn("r.ViewDistanceScale=10.0", text)
+            self.assertIn("r.SkeletalMeshLODRadiusScale=2.0", text)
+            self.assertIn("r.Streaming.PoolSize=-1", text)
+            self.assertIn("g.OptimizeChar.PetSpawn.Count=0", text)
+            self.assertNotIn("g.OptimizeChar.MeshVisible.Count", text)
+            gus = game.read_text(encoding="utf-8")
+            self.assertIn("sg.ViewDistanceQuality=4", gus)
+            self.assertIn("sg.ShadowQuality=0", gus)
+            self.assertIn("sg.ModelQuality=3", gus)
+            self.assertIn("sg.CloudQuality=0", gus)
+            self.assertIn("[ViewDistanceQuality@Cine]", scal.read_text(encoding="utf-8"))
+            manager.uninstall()
+            self.assertEqual(orig_engine, engine.read_bytes())
+            self.assertEqual(orig_game, game.read_bytes())
+            self.assertEqual(orig_scal, scal.read_bytes())
+
+    def test_modern_tui_box_and_extended_keys(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manager = av.Manager(Path(folder) / "Engine.ini", REPO)
+            items = av.menu_items(manager)
+            keys = {item.key for item in items}
+            self.assertLessEqual({"0", "1", "7", "8", "9", "W"}, keys)
+            with patch.object(av.shutil, "get_terminal_size", return_value=av.os.terminal_size((100, 26))), \
+                    patch.object(av, "game_status", return_value="fechado"):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    av.draw_main(manager, items, 0, "Aplicado.")
+                rendered = output.getvalue()
+                self.assertIn("╭─", rendered)
+                self.assertIn("╰", rendered)
+                self.assertIn("✓ Aplicado.", rendered)
+                self.assertLessEqual(len(rendered.splitlines()), 26)
+            with patch.object(av.msvcrt, "getwch", side_effect=["\xe0", "I", "\xe0", "Q", "\xe0", "G", "\xe0", "O"]):
+                self.assertEqual("PGUP", av.read_key())
+                self.assertEqual("PGDN", av.read_key())
+                self.assertEqual("HOME", av.read_key())
+                self.assertEqual("END", av.read_key())
+
 if __name__ == "__main__":
     unittest.main()
