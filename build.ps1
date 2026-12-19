@@ -45,7 +45,7 @@ if ($Stage -ne "Sign") {
         & $Python -m venv $Venv
         if ($LASTEXITCODE -ne 0) { throw ('Virtual environment creation failed with exit code ' + $LASTEXITCODE) }
     }
-    & $VenvPython -m pip install --quiet --disable-pip-version-check "nuitka==4.4.2" "zstandard"
+    & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0"
     if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
 
     # --- Perfis e opções embutidos: o .exe funciona mesmo longe destas pastas.
