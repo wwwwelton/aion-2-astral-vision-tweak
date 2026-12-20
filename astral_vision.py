@@ -62,7 +62,7 @@ UPSCALER_KEYS = {
     "r.xess.enabled", "r.xess.quality",
     "r.screenpercentage", "r.antialiasingmethod", "r.temporalaa.upsampling",
 }
-LEVEL_RE = re.compile(r"^[0-9W]-")
+LEVEL_RE = re.compile(r"^(?:[0-9W]|PT)-")
 LEVEL_INFO = {
     "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
@@ -72,6 +72,7 @@ LEVEL_INFO = {
     "5": "Lumen e Nanite com otimizações máximas de nitidez",
     "6": "Remove efeitos de imagem e ajusta pools de memória",
     "7": "Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x (alto custo)",
+    "PT": "Potato Mode (Reddit), Semi-Potato e Potato-Massive (Mass Combat)",
     "W": "Mass PvP Max Vision: visão 10x, players máx., PSO fix e FPS liso",
 }
 VARIANT_INFO = {
@@ -79,6 +80,9 @@ VARIANT_INFO = {
     "tier 2": "Balanced Sharp (Recommended): texturas 16x/MipBias 0, CSM 1024 e HZB AO",
     "tier 3 - ultra (8gb": "Ultra 8GB VRAM Safe: Lumen + VSM otimizados para 8 GB de VRAM",
     "tier 3 - ultra (budgetfix": "Ultra BudgetFix: Lumen + VSM sem oversampling @Cine, pool até 6 GB",
+    "potato mode": "Potato Mode (Reddit r/Aion2): sombras/efeitos/AO OFF, MipBias 3, máximo FPS",
+    "semi-potato": "Semi-Potato: mesma base Potato sem sombras/efeitos, mas texturas MipBias 1 e AF 8x",
+    "potato-massive": "Potato-Massive (Mass Combat): visão 10x players/mobs, sem cap MeshVisible, PSO fix e corte de rigs",
     "taa": "Temporal AA otimizado, efeitos temporais minimizados",
     "tsr": "Temporal Super Resolution, nitidez máxima",
     "astral shadows": "Sombras nítidas exclusivas do Astral Vision",
@@ -128,6 +132,10 @@ def app_dir() -> Path:
 
 def embedded_root() -> Path:
     return Path(__file__).resolve().parent / EMBEDDED_DIR
+
+
+def level_key(folder: Path) -> str:
+    return folder.name.split("-", 1)[0]
 
 
 def level_dirs(root: Path) -> list[Path]:
@@ -725,7 +733,7 @@ class Manager:
                 baseline = next((part for part in original if part.name == section.name), None)
                 if baseline:
                     overlay(section, [line for line in baseline.lines if line_key(line) in keys])
-        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-"))):
+        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-", "PT-"))):
             overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
             if self.gpu:
                 lines = memory_lines(self.gpu)
@@ -1111,7 +1119,7 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
     items = []
     profile = mgr.state["profile"] or ""
     for level in level_dirs(mgr.root):
-        number = level.name[0]
+        number = level_key(level)
         name = level.name.split("-", 1)[1].strip()
         items.append(MenuItem(number, f"{name:<13} {LEVEL_INFO[number]}", "Perfis (um por vez; Enter instala)",
                               in_level(profile, level)))
@@ -1253,6 +1261,7 @@ TIPS = {
 5. Very High        Lumen e Nanite ativados, com todas as otimizações de nitidez
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
+PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
     "PerfMod (0) e Mass PvP Max Vision (W)": """\
 0 (PerfMod): traz os 4 perfis prontos (Tier 1 MaxPerf, Tier 2 Balanced Sharp, Tier 3 Ultra 8GB VRAM e BudgetFix),
@@ -1743,7 +1752,7 @@ def handle(mgr: Manager, key: str) -> str:
     require_game_closed()  # daqui em diante, tudo altera o Engine.ini
     if key == "8":
         return dlss_menu(mgr)
-    level = next((d for d in level_dirs(mgr.root) if d.name[0] == key), None)
+    level = next((d for d in level_dirs(mgr.root) if level_key(d) == key), None)
     if level:
         return level_action(mgr, level)
     if key in {option.key for option in mgr.options}:
@@ -1826,7 +1835,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (0- a 7-, W-) encontrada.")
+        return fail("Nenhuma pasta de perfil (0- a 7-, PT-, W-) encontrada.")
 
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())

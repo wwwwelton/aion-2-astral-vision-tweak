@@ -790,5 +790,42 @@ class NewProfilesAndModernTui(unittest.TestCase):
             self.assertEqual(["@C"], manager.state["options"])
             self.assertEqual("balanced", manager.state["dlss"]["profile"])
 
+    def test_potato_mode_and_semi_potato_variants_preserve_expected_settings(self):
+        levels = {av.level_key(d): d for d in av.level_dirs(REPO)}
+        self.assertIn("PT", levels)
+        gpu = av.Gpu("RTX 5070", 11943)
+        potato = installed("PT- Potato Mode/Potato Mode (Reddit)", gpu=gpu)["SystemSettings"]
+        self.assertEqual("0", potato["r.shadowquality"])
+        self.assertEqual("0", potato["r.streaming.poolsize"])
+        self.assertEqual("1", potato["r.texturequalityreduction"])
+        self.assertEqual("3", potato["r.mipmaplodbias"])
+        self.assertEqual("4", potato["r.maxanisotropy"])
+        self.assertEqual("10", potato["r.particlelodbias"])
+        self.assertEqual("2.0", potato["r.tonemapper.saturation"])
+
+        semi = installed("PT- Potato Mode/Semi-Potato (Better Textures)", gpu=gpu)["SystemSettings"]
+        self.assertEqual("0", semi["r.shadowquality"])
+        self.assertEqual("0", semi["r.bloomquality"])
+        self.assertEqual("10", semi["r.particlelodbias"])
+        self.assertEqual("-1", semi["r.streaming.poolsize"])
+        self.assertEqual("0", semi["r.texturequalityreduction"])
+        self.assertEqual("1", semi["r.mipmaplodbias"])
+        self.assertEqual("8", semi["r.maxanisotropy"])
+
+        massive = installed("PT- Potato Mode/Potato-Massive (Mass Combat)", gpu=gpu)
+        ms = massive["SystemSettings"]
+        self.assertEqual("1", massive["/Script/Engine.RendererSettings"]["r.shaderpipelinecache.enabled"])
+        self.assertEqual("10.0", ms["r.viewdistancescale"])
+        self.assertEqual("2.0", ms["r.skeletalmeshlodradiusscale"])
+        self.assertEqual("1.0", ms["wp.runtime.loadingrangeratio"])
+        self.assertEqual("3072", ms["r.streaming.poolsize.adjustbasedonavailablemem.maxpoolsizemb"])
+        self.assertEqual("1", ms["r.emitterspawnratescale"])
+        self.assertEqual("0", ms["r.shadowquality"])
+        self.assertEqual("0", ms["r.lumen.diffuseindirect.allow"])
+        self.assertEqual("-1", ms["r.streaming.poolsize"])
+        self.assertEqual("false", ms["g.optimizechar.other.controlrigbodyenable"])
+        self.assertEqual("1", ms["a.parallelanimevaluation"])
+        self.assertNotIn("g.optimizechar.meshvisible.count", ms)
+
 if __name__ == "__main__":
     unittest.main()

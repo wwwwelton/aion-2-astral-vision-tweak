@@ -60,7 +60,7 @@ DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles
 
 
 PROFILE_GROUPS = (
-    ("Desempenho & PvP", ("0", "W")),
+    ("Desempenho & PvP", ("0", "PT", "W")),
     ("Qualidade & Realismo", ("6", "7")),
     ("Perfis Clássicos (1-5)", ("1", "2", "3", "4", "5")),
 )
@@ -74,7 +74,7 @@ def _describe_node(name: str, rel: str | None) -> str:
     if rel is None:
         return "Grupo de perfis. Selecione um perfil abaixo e clique em Instalar [I]."
     if "/" not in rel:
-        return core.LEVEL_INFO.get(name[0], "")
+        return core.LEVEL_INFO.get(name.split("-", 1)[0], "")
     low = name.lower()
     return next((text for key, text in core.VARIANT_INFO.items() if low.startswith(key)), "")
 
@@ -304,7 +304,7 @@ class AstralApp(App[None]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 tree: Tree[str] = Tree("Perfis", id="profiles")
-                tree.border_title = "Perfis (0-7, W)"
+                tree.border_title = "Perfis (0-7, PT, W)"
                 yield tree
                 yield Static(id="profile-help")
             with Vertical(id="main"):
@@ -412,7 +412,7 @@ class AstralApp(App[None]):
         tree = self.query_one("#profiles", Tree)
         tree.root.expand()
         tree.show_root = False
-        levels = {d.name[0]: d for d in core.level_dirs(self.mgr.root)}
+        levels = {core.level_key(d): d for d in core.level_dirs(self.mgr.root)}
 
         def add_dir(parent, folder: Path) -> None:
             rel = folder.relative_to(self.mgr.root).as_posix()

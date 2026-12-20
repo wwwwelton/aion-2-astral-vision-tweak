@@ -64,7 +64,7 @@ python astral_vision.py
    - Se desejar remover futuros avisos do SmartScreen neste usuário Windows, aceite instalar o certificado público no aviso inicial (ou depois na aba **Assinatura**). Se preferir, escolha **Mais tarde** — todas as funções funcionam normalmente sem instalar o certificado.
 5. **Escolha e instale um perfil:**
    - No painel esquerdo **Perfis (0-7, W)**, os perfis já aparecem organizados e expandidos em 3 grupos:
-     - **Desempenho & PvP:** `0- PerfMod` (4 tiers) e `W- Mass PvP Max Vision`
+     - **Desempenho & PvP:** `0- PerfMod` (4 tiers), `PT- Potato Mode` (3 variantes) e `W- Mass PvP Max Vision`
      - **Qualidade & Realismo:** `6- Clear Visuals` e `7- Ultra Realistic`
      - **Perfis Clássicos (1-5):** `1- Very Low`, `2- Default`, `3- Normal`, `4- High` e `5- Very High`
    - Clique ou use as setas para expandir um perfil (`Enter` / `Espaço` abre variantes) e leia a descrição exibida logo abaixo da árvore.
@@ -106,6 +106,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 
 | Seu objetivo / Hardware | Perfil recomendado | Por quê |
 |---|---|---|
+| **PC muito fraco / gráfico integrado (Potato Mode)** | `PT- Potato Mode / Potato Mode (Reddit)`, `Semi-Potato` ou `Potato-Massive` | Desliga sombras, AO, pós-processamento e materiais; `Semi-Potato` melhora texturas (`MipMapLODBias=1`, `8x` AF) e `Potato-Massive` combina Potato + visão `10x` para ver players/mobs distantes sem lag em multidões |
 | **Máximo de FPS possível** em GPU/CPU fraca | `0- PerfMod / Tier 1 - MaxPerf` (ou `1- Very Low / TSR`) | Desliga sombras, Lumen, nuvens, neblina e pós-processamento pesado; `Tier 1` também corrige cache PSO, streaming e corta rigs de terceiros |
 | **Melhor equilíbrio** (imagem nítida + FPS alto) | `0- PerfMod / Tier 2 - Balanced Sharp` | Mantém texturas sem redução (`MipBias=0`, `16x` AF), sombras CSM `1024 px` suaves e HZB AO, superando o *Very Low* nativo |
 | **Visual alto / Ultra em GPU de 8 GB VRAM** | `0- PerfMod / Tier 3 - Ultra (8GB VRAM)` | Mantém Lumen, VSM, nuvens e texturas `16x`, mas corta buffers de VRAM para caber dentro de 8 GB |
@@ -129,6 +130,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | **5. Very High** | 8 variantes combináveis | `Engine.ini` | **Lumen + Nanite ativos**, controle de cabelo/sombras de contato devolvido ao jogo e reflexos até roughness `0,4` |
 | **6. Clear Visuals** | Único | `Engine.ini` | Remove apenas Depth of Field, Motion Blur, granulação e aberração cromática, com ajuste de pools |
 | **7. Ultra Realistic** | Bundle `@Cine` completo | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Lumen Cinematic, VSM 8/8, `MaterialQualityLevel=4`, vegetação/grama densas, AIS 1024 px, FluidFlux, TSR + FG 3x |
+| **PT. Potato Mode** | 3 variantes (`Potato Mode`, `Semi-Potato`, `Potato-Massive`) | `Engine.ini` | Base comunitária do Reddit `r/Aion2` sem sombras/AO/efeitos/AA (`Semi-Potato` melhora texturas; `Potato-Massive` adiciona Mass Combat `10x` + corte de rigs/CPU para multidões) |
 | **W. Mass PvP Max Vision** | Bundle PvP UE 5.3 + AION 2 | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Visão `10x`, máximo de players, `a.ParallelAnim*=1`, PSO fix e corte de rigs/sombras/Lumen para 1% lows altos |
 
 ---
@@ -217,6 +219,16 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 - **INIs complementares, limpeza e segurança:** mescla `[ScalabilityGroups]` em nível `4` (`Cine`) no `GameUserSettings.ini` sem tocar em resolução, áudio, HDR, VSync ou controles (`sg.CloudQuality` e `sg.ModelQuality` só recebem override se já existirem no cliente). Ao confirmar `7`, o instalador limpa a camada DLSS anterior e desmarca `A`, `G`, `H`, `J`, `K` e `T`, salvando backups atômicos `*.astral-ultra-backup-*` para restauração completa ao trocar de perfil, restaurar (`R`) ou desinstalar (`U`).
 
 > **Limites do perfil 7:** o nível `Cinematic` da UE 5.3 foi projetado para Movie Render Queue e tem custo pesado de GPU/VRAM; não força hardware ray tracing, path tracing, LOD0 global nem piscina de VRAM ilimitada. No cliente, FG com TSR pode exigir que DLSS ou FSR esteja selecionado no menu interno do jogo.
+
+---
+
+### `PT- Potato Mode` (Reddit `r/Aion2`, `Semi-Potato` e `Potato-Massive`)
+
+Baseado no preset comunitário [Potato Mode Graphics no Reddit (`r/Aion2`)](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/), voltado para PCs muito fracos, notebooks, gráficos integrados ou combate massivo extremo. Todas as variantes desligam sombras (`r.ShadowQuality=0`, `MaxCascades=0`, `DistanceFieldShadowing=0`, `ContactShadows=0`), Ambient Occlusion (`r.AOQuality=0`, `r.SSAO=0`), anti-aliasing e filtros de pós-processamento (`MotionBlur`, `DoF`, `Bloom`, `LensFlare`, `FilmGrain`, `Refraction`, `PostProcessQuality=0`), mantêm `MaterialQualityLevel=0` e nitidez/saturação (`r.Tonemapper.Sharpen=1`, `r.Tonemapper.Saturation=2.0`):
+
+1. **[Potato Mode (Reddit)](PT-%20Potato%20Mode/Potato%20Mode%20%28Reddit%29/Engine.ini):** fiel ao post original, com partículas mínimas (`r.ParticleLODBias=10`) e texturas mínimas (`r.Streaming.PoolSize=0`, `r.TextureQualityReduction=1`, `r.MipMapLODBias=3`, `r.MaxAnisotropy=4`, `r.Streaming.UseAllMips=0`).
+2. **[Semi-Potato (Better Textures)](PT-%20Potato%20Mode/Semi-Potato%20%28Better%20Textures%29/Engine.ini):** mantém todos os cortes de sombras, efeitos, AO e partículas do Potato Mode, mas melhora a nitidez das texturas (`r.MipMapLODBias=1`, `r.TextureQualityReduction=0`, `r.MaxAnisotropy=8`, `r.VT.MaxAnisotropy=8`, `r.Streaming.PoolSize=-1` dinâmico e streaming sem trava de 1 textura por frame).
+3. **[Potato-Massive (Mass Combat)](PT-%20Potato%20Mode/Potato-Massive%20%28Mass%20Combat%29/Engine.ini):** combina os cortes extremos de GPU do Potato Mode (sem sombras/Lumen/AO/nuvens/grama) com **Mass Combat para ver players e mobs distantes sem lag em multidões**: visão `10x` (`r.ViewDistanceScale=10.0`, `r.SkeletalMeshLODRadiusScale=2.0`, `wp.Runtime.LoadingRangeRatio=1.0` para evitar picos de RAM), **sem limite `g.OptimizeChar.MeshVisible.Count`**, preserva emissores de combate (`r.EmitterSpawnRateScale=1`, `r.ParticleLODBias=2`), teto seguro de streaming (`MaxPoolSizeMB=3072`), corrige PSO cache/streaming, ativa animações paralelas (`a.ParallelAnim*=1`) e corta ControlRigs/pets/IK/colisão/ragdoll de terceiros + Reflex ON / VSync OFF. *(Dica no jogo: deixe **View Distance**, **Mass Combat Quality** e **Character Quality** no máximo; evite ligar `[X]` ou `[M]` junto deste perfil.)*
 
 ---
 
@@ -456,5 +468,5 @@ O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\Astr
 
 ## Avisos
 
-- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `W- Mass PvP Max Vision`, a camada `DLSS [F2]`, a interface Textual e os extras (`DL`, `@C`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
+- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a camada `DLSS [F2]`, a interface Textual e os extras (`DL`, `@C`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.

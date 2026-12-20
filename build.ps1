@@ -63,7 +63,7 @@ if ($Stage -ne "Sign") {
         Remove-Item $Data -Recurse -Force
     }
     $null = New-Item -ItemType Directory $Data
-    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^[0-9W]-') {
+    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^(?:[0-9W]|PT)-') {
         Copy-Item -LiteralPath $Level.FullName -Destination $Data -Recurse
     }
     foreach ($BundleDir in "7- Ultra Realistic", "W- Mass PvP Max Vision") {

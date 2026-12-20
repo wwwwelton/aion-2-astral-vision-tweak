@@ -44,6 +44,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 all_nodes = [child for group in tree.root.children for child in group.children]
                 labels = [str(node.label) for node in all_nodes]
                 self.assertTrue(any(label.startswith("0-") for label in labels))
+                self.assertTrue(any(label.startswith("PT-") for label in labels))
                 self.assertTrue(any(label.startswith("7-") for label in labels))
                 self.assertTrue(any(label.startswith("W-") for label in labels))
 
