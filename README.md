@@ -81,7 +81,7 @@ A interface principal em **Textual** funciona tanto com **mouse** quanto com **t
 |---|---|
 | `Setas` / `Enter` / Mouse | Navega pela árvore **Perfis (0-7, W)** e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
-| `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `S`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) com prévia das CVars |
+| `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
 | `F2` | Aba **DLSS**: aplica, personaliza ou remove a camada DLSS (`Preset`, `Escala`, `Modelo SR`, `Frame Generation`, `Distância`) |
 | `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
 | `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
@@ -253,15 +253,17 @@ Nos perfis clássicos (`1` a `5`), você pode ver subpastas para combinar exatam
 
 ## Opções extras (`Opções [F1]`)
 
-As opções abaixo são opcionais (desligadas por padrão) e combinam sobre o perfil instalado. Marcar/desmarcar na aba **Opções [F1]** recompõe automaticamente o `Engine.ini` a partir do backup original + perfil + extras marcados:
+As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora dos perfis** (sozinhas no `Engine.ini` original) ou combinadas sobre o perfil instalado. Marcar/desmarcar na aba **Opções [F1]** recompõe automaticamente o `Engine.ini` a partir do backup original + perfil + extras marcados:
 
 | Tecla | Origem / Função | Observação |
 |---|---|---|
 | `A` | [Additions.txt](Additions.txt) — *lighting* | Melhoria de iluminação (desmarcada automaticamente ao instalar perfil `7`) |
 | `L` | [Additions.txt](Additions.txt) — *latency* | Ajustes gerais para redução de latência |
-| `G` | [FSR Frame Generation.txt](FSR%20Frame%20Generation.txt) | Ativa `r.FidelityFX.FI.Enabled=1` com composição síncrona; **bloqueada** com perfil `7` ou camada DLSS ativa (use só 1 gerador por vez) |
+| `G` | [FSR Frame Generation.txt](FSR%20Frame%20Generation.txt) | Ativa `r.FidelityFX.FI.Enabled=1` com composição síncrona; **bloqueada** com perfil `7`, `[DL]` ou camada DLSS ativa (use só 1 gerador por vez) |
 | `F` | [FSR, DLSS, XESS.txt](FSR,%20DLSS,%20XESS.txt) | Base conservadora de estabilidade para FSR; mantém padrões do jogo para DLSS/XeSS |
+| `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `K` (`11`), Ray Recon (`DenoiserMode=1`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
 | `S` | [Reduce Stutters.txt](Reduce%20Stutters.txt) | PSO conservador: apenas precaching de PSO/componentes e shader cache, sem corte de partículas ou logs |
+| `@C` | [UE5.3 Cine.txt](UE5.3%20Cine.txt) | **`@Cine` da UE 5.3** fora dos perfis: aplica Lumen Cinematic, VSM 8/8, Nanite, SSS Burley, `MaterialQualityLevel=4`, `HairStrands.DeepShadow=1`, AIS 1024 px, FluidFlux, vegetação/grama e nuvens `@Cine` sobre as 4 seções principais **sem** substituir upscaler/DLSS |
 | `H` | [Lumen Performance.txt](Lumen%20Performance.txt) | Lumen econômico (desliga Detail Traces, reduz densidade de probes e reflexos para downsample 2) |
 | `J` | [Foliage Reflections.txt](Foliage%20Reflections.txt) | Zera limite de roughness em reflexos dedicados da vegetação |
 | `K` | [Crowd Shadows.txt](Crowd%20Shadows.txt) | Retira geometria não Nanite das *coarse pages* de sombra (pode reduzir sombras na neblina) |
@@ -276,6 +278,7 @@ As opções abaixo são opcionais (desligadas por padrão) e combinam sobre o pe
 ### Detalhes e compatibilidade dos extras
 
 - **Compatibilidade em combate:** a antiga opção `E` foi removida porque zerar emissores globalmente pode esconder telegraphs/ataques de chefes (ex.: relatos da comunidade no Ludra). Caso atualize de uma versão antiga, reaplique o perfil ou use `U` para regenerar o `Engine.ini` limpo — atualizar apenas o `.exe` não altera um `.ini` já gravado.
+- **`@C` ([UE5.3 Cine.txt](UE5.3%20Cine.txt)):** aplica as configurações `@Cine` da UE 5.3 diretamente no `Engine.ini` sem exigir o perfil `7` e sem editar `GameUserSettings.ini`/`Scalability.ini`. Como vem antes de `H`, `J`, `K`, `O` e `T`, você pode combiná-lo com economia de Lumen (`H`) ou distância `10x` (`O`) sem perder o ajuste fino; também funciona junto de **`DL` (`Ultra Realistic DLSS 310.6`)** ou qualquer outra escolha de upscaler.
 - **`S` (PSO conservador):** não corta partículas, não força pools e não suprime logs; funciona como reforço conservador caso ainda use perfis clássicos `1`–`6`.
 - **`Y` ([Experimental UE5.txt](Experimental%20UE5.txt)):** compare com e sem `Y` na mesma rota/batalha medindo 1% lows e uso de RAM; em algumas cenas `AsyncCompute` e `PSOPrecache.Resources` podem aumentar tempo de carregamento ou piorar frametime.
 - **`Z` ([Experimental Shader Compile.txt](Experimental%20Shader%20Compile.txt)):** aplicado sempre após `S`, `X` e `Y` em `[SystemSettings]`. Substitui valores dessas chaves apenas nessa seção; para testar `Z` isolado, desmarque `S`, `X` e `Y`.
@@ -302,7 +305,7 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/), e na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/) o diretor confirmou que a integração ainda estava em desenvolvimento. Os arquivos do cliente Steam atual embarcam **UE `5.3.0`** com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1`): `nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction) e `nvngx_dlssg.dll` v`310.6.0.0` (DLSS 4.5 + Multi Frame Generation).
 
 - **Sem DLSS 5 por INI e sem troca de DLLs:** o instalador nunca substitui DLLs nem injeta arquivos na pasta do jogo (risco com NCGuard/`bb64.dll`).
-- **Camada independente:** aplicada na aba **DLSS [F2]** (ou menu `8` no fallback) sobre qualquer perfil (`0`–`7`, `W`) ou sozinha. Ao ativar, desmarca `G`, desliga FSR FI / FSR SR / XeSS SR e solicita Reflex ON (`1`) + VSync OFF.
+- **Camada independente (`DLSS [F2]`) ou extra (`[DL]` em `Opções [F1]`):** você pode aplicar `Ultra Realistic DLSS (310.6)` diretamente na aba **Opções [F1]** (`DL`) — inclusive **sem escolher um perfil gráfico** ou combinando com `@C` / `0`–`7` / `W` — ou escolher qualquer preset/customização na aba **DLSS [F2]** (ou menu `8` no fallback). Ao ativar, desmarca `G`, desliga FSR FI / FSR SR / XeSS SR e solicita Reflex ON (`1`) + VSync OFF.
 
 | Preset DLSS | Super Resolution | Modelo SR | Frame Generation | Distância |
 |---|---|---|---|---|

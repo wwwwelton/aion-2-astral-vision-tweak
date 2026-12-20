@@ -97,7 +97,9 @@ ADDITIONS = (
 OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
     ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
+    ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon, FG 3x"),
     ("S", "Reduce Stutters.txt", "PSO conservador (sem cortes de efeitos ou logs)"),
+    ("@C", "UE5.3 Cine.txt", "@Cine da UE 5.3: Lumen, VSM, texturas, vegetação e pós Cinematic"),
     ("H", "Lumen Performance.txt", "Lumen econômico (menos precisão de luz/reflexos)"),
     ("J", "Foliage Reflections.txt", "Reflexos econômicos na vegetação"),
     ("K", "Crowd Shadows.txt", "Sombras em multidões (menos sombras na neblina)"),
@@ -697,6 +699,8 @@ class Manager:
                     overlay(find_section(sections, part.name), part.lines)
         if profile and profile.split("/", 1)[0].startswith("7-") and "G" in option_keys:
             raise ValueError("Desative FSR Frame Generation (G) antes de usar o Ultra Realistic (já solicita FG 3x).")
+        if "DL" in option_keys and "G" in option_keys:
+            raise ValueError("Desative FSR Frame Generation (G) antes de usar Ultra Realistic DLSS (310.6).")
         if self.state["dlss"] is not None:
             if "G" in option_keys:
                 raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
@@ -758,6 +762,9 @@ class Manager:
             option_keys = [key for key in option_keys if key not in {"A", "G", "H", "J", "K", "T"}]
         elif mass_pvp and clean_ultra:
             option_keys = [key for key in option_keys if key != "T"]
+        if "DL" in option_keys and self.state["dlss"] is not None:
+            self.state["dlss"] = None
+            preserve_upscaler = True
         try:
             rewritten = self.ini.is_file() and sha256(self.ini) != self.state["last_sha"]
             if rewritten and not preserve_upscaler:
@@ -828,7 +835,7 @@ class Manager:
         self.state["dlss"] = config
         try:
             high_mass = config is not None and config["profile"] == "high_mass"
-            excluded = {"G", "T"} if high_mass else {"G"} if config is not None else set()
+            excluded = {"G", "DL", "T"} if high_mass else {"G", "DL"} if config is not None else set()
             options = [key for key in self.state["options"] if key not in excluded]
             profile = dlss_profiles.HIGH_MASS_PROFILE if high_mass else self.state["profile"]
             return self.apply(profile, options, preserve_upscaler=True)
@@ -1174,6 +1181,8 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
         lines.append(paint("⚠ T reduz alcance/detalhes e decalques; verifique indicadores de combate.", YELLOW))
     if "G" in mgr.state["options"]:
         lines.append(paint("⚠ G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
+    if "DL" in mgr.state["options"]:
+        lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, K, Ray Recon, FG 3x, VSync OFF).", YELLOW))
     if mgr.state["dlss"] is not None:
         lines.append(paint("⚠ DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
     lines += [paint(f"⚠ Aviso: {problem}", YELLOW) for problem in mgr.problems]
@@ -1266,7 +1275,8 @@ Perfil 7: ajusta UE 5.3 e AION 2 para qualidade máxima @Cine real dos pacotes d
 - Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini completo @Cine.
 Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR + FG 3x (Reflex ON).
 Para combinar 7 com DLSS 4.5 (310.6) + Ray Reconstruction (nvngx_dlssd), aplique o preset
-'Ultra Realistic DLSS (310.6)' no menu 8 / aba DLSS [F2] após instalar o perfil 7.
+'Ultra Realistic DLSS (310.6)' no menu 8 / aba DLSS [F2] ou marque [DL] em Opções [F1].
+Para aplicar só o pacote @Cine da UE 5.3 sobre outro perfil, marque [@C] em Opções [F1].
 Compare escala nativa ou Quality no jogo; FG 3x não garante 3x de fluidez real nem baixa latência.
 Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
 Y é opcional: PSO de recursos e Lumen async; pode piorar RAM/carregamento.
@@ -1290,7 +1300,7 @@ NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integ
 O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
 nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
 Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
-na aba DLSS [F2] / menu 8 para ativar Preset K, Ray Reconstruction e bAllowOTAUpdate=True.
+na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset K, Ray Recon e OTAUpdate=True.
 Não trocamos DLLs nem injetamos plugins na pasta do jogo (há risco com NCGuard/bb64.dll).
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",

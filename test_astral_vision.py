@@ -749,5 +749,46 @@ class NewProfilesAndModernTui(unittest.TestCase):
             self.assertEqual(["clip.exe"], run_mock.call_args.args[0])
             self.assertEqual("Opções: -dx12".encode("utf-16"), run_mock.call_args.kwargs["input"])
 
+    def test_ultra_dlss_and_ue53_cine_extras_work_standalone_and_combine_cleanly(self):
+        expected_dlss = av.dlss_profiles.lines(av.dlss_profiles.defaults("ultra_dlss"))
+        standalone = installed(None, ["DL"])
+        for line in expected_dlss["SystemSettings"]:
+            key, value = line.split("=", 1)
+            key = key.lower()
+            for section in av.MAIN_SECTIONS:
+                self.assertEqual(value, standalone[section][key], f"{section}:{key}")
+        self.assertEqual("True", standalone["/Script/StreamlineRHI.StreamlineSettings"]["ballowotaupdate"])
+
+        cine_plus_dl = installed("1- Very Low/TSR (Recommended)", ["@C", "DL", "O"])
+        sys_cine = cine_plus_dl["SystemSettings"]
+        self.assertEqual("1", sys_cine["r.lumen.diffuseindirect.allow"])
+        self.assertEqual("1", sys_cine["r.lumen.supported"])
+        self.assertEqual("1", sys_cine["r.nanite"])
+        self.assertEqual("5", sys_cine["r.shadowquality"])
+        self.assertEqual("4", sys_cine["r.materialqualitylevel"])
+        self.assertEqual("1", sys_cine["r.hairstrands.deepshadow"])
+        self.assertEqual("1024", sys_cine["r.ais.foliage.rtsize"])
+        self.assertEqual("10", sys_cine["r.viewdistancescale"])
+        self.assertEqual("1", sys_cine["r.ngx.dlss.enable"])
+        self.assertEqual("1", sys_cine["r.ngx.dlss.denoiserMode".lower()])
+        self.assertEqual("11", sys_cine["r.ngx.dlss.preset"])
+        self.assertEqual("2", sys_cine["r.streamline.dlssg.framestogenerate"])
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            path = Path(folder) / "Engine.ini"
+            path.write_text("[Core.System]\r\nPaths=keep\r\n", encoding="utf-8")
+            manager = av.Manager(path, REPO)
+            manager.ensure_original()
+            with self.assertRaisesRegex(ValueError, "FSR Frame Generation"):
+                manager.apply(None, ["G", "DL"])
+            manager.set_dlss(av.dlss_profiles.defaults("pvp"))
+            manager.apply(None, ["DL", "@C"])
+            self.assertIsNone(manager.state["dlss"])
+            self.assertEqual(["DL", "@C"], manager.state["options"])
+            manager.set_dlss(av.dlss_profiles.defaults("balanced"))
+            self.assertNotIn("DL", manager.state["options"])
+            self.assertEqual(["@C"], manager.state["options"])
+            self.assertEqual("balanced", manager.state["dlss"]["profile"])
+
 if __name__ == "__main__":
     unittest.main()
