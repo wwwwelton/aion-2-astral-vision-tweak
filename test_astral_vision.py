@@ -771,7 +771,7 @@ class NewProfilesAndModernTui(unittest.TestCase):
         self.assertEqual("10", sys_cine["r.viewdistancescale"])
         self.assertEqual("1", sys_cine["r.ngx.dlss.enable"])
         self.assertEqual("1", sys_cine["r.ngx.dlss.denoiserMode".lower()])
-        self.assertEqual("11", sys_cine["r.ngx.dlss.preset"])
+        self.assertEqual("13", sys_cine["r.ngx.dlss.preset"])
         self.assertEqual("2", sys_cine["r.streamline.dlssg.framestogenerate"])
 
         with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):

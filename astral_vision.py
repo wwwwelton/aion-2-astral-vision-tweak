@@ -97,7 +97,7 @@ ADDITIONS = (
 OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
     ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
-    ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon, FG 3x"),
+    ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon, FG 3x"),
     ("S", "Reduce Stutters.txt", "PSO conservador (sem cortes de efeitos ou logs)"),
     ("@C", "UE5.3 Cine.txt", "@Cine da UE 5.3: Lumen, VSM, texturas, vegetação e pós Cinematic"),
     ("H", "Lumen Performance.txt", "Lumen econômico (menos precisão de luz/reflexos)"),
@@ -1184,7 +1184,7 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
     if "G" in mgr.state["options"]:
         lines.append(paint("⚠ G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
     if "DL" in mgr.state["options"]:
-        lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, K, Ray Recon, FG 3x, VSync OFF).", YELLOW))
+        lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, M, Ray Recon, FG 3x, VSync OFF).", YELLOW))
     if mgr.state["dlss"] is not None:
         lines.append(paint("⚠ DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
     lines += [paint(f"⚠ Aviso: {problem}", YELLOW) for problem in mgr.problems]
@@ -1302,7 +1302,7 @@ NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integ
 O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
 nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
 Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
-na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset K, Ray Recon e OTAUpdate=True.
+na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset M, Ray Recon e OTAUpdate=True.
 Não trocamos DLLs nem injetamos plugins na pasta do jogo (há risco com NCGuard/bb64.dll).
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
@@ -1310,7 +1310,7 @@ wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
 PvP e Mass Combat: FG desligado. Equilíbrio: FG 2x. PvE: FG 4x.
 Mass Combat: distância 2x e orçamento de texturas original do jogo.
 High Astral + Mass Combat: distância 10x, vegetação 2x, sombras SMRT 8/4 e FG até 6x.
-Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon (nvngx_dlssd), FG 3x e OTA=True.
+Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon (nvngx_dlssd), FG 3x e OTA=True.
 Escolha a qualidade DLSS no jogo e o modelo no NVIDIA App.
 Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.

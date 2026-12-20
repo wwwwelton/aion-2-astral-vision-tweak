@@ -6,7 +6,7 @@ PRESETS = {
     "pve": "PvE: qualidade pelo jogo, FG 4x",
     "mass": "Mass Combat: distância 2x, FG desligado",
     "high_mass": "High Astral + Mass Combat: distância 10x, vegetação muito alta, FG até 6x",
-    "ultra_dlss": "Ultra Realistic DLSS (310.6): Quality, modelo K, Ray Recon, FG 3x",
+    "ultra_dlss": "Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon, FG 3x",
 }
 MODE_LABELS = {
     "game": "Qualidade escolhida no jogo",
@@ -93,7 +93,7 @@ def defaults(profile: str) -> dict:
     if profile not in PRESETS:
         raise ValueError("Perfil DLSS desconhecido.")
     if profile == "ultra_dlss":
-        return {"profile": profile, "mode": "quality", "model": 11, "frames": 2, "distance": None}
+        return {"profile": profile, "mode": "quality", "model": 13, "frames": 2, "distance": None}
     return {"profile": profile,
             "mode": "game", "model": -1,
             "frames": {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile],

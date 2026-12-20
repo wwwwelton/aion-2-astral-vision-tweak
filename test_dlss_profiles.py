@@ -104,7 +104,7 @@ class DlssProfiles(unittest.TestCase):
         system = sections["SystemSettings"]
         self.assertEqual("1", system["r.NGX.DLSS.Enable"])
         self.assertEqual("1", system["r.NGX.DLSS.DenoiserMode"])
-        self.assertEqual("11", system["r.NGX.DLSS.Preset"])
+        self.assertEqual("13", system["r.NGX.DLSS.Preset"])
         self.assertEqual("66.6667", system["r.ScreenPercentage"])
         self.assertEqual("1", system["r.Streamline.DLSSG.Enable"])
         self.assertEqual("2", system["r.Streamline.DLSSG.FramesToGenerate"])

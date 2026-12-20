@@ -113,7 +113,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | **PvP massivo / cercos com visão máxima (`10x`)** | `W- Mass PvP Max Vision` | Visão `10x` e máximo de jogadores visíveis (sem limite `MeshVisible`), animações paralelas (`a.ParallelAnim*=1`), sem sombras/Lumen/nuvens e preservando efeitos de combate |
 | **Modularidade clássica** (escolher Lumen, sombras e nuvens à mão) | `3- Normal`, `4- High` ou `5- Very High` | Permite combinar `Lumen ON/OFF`, `Astral/Default Shadows`, `Astral/Volumetric Clouds` e `TSR/TAA` |
 | **Só limpar efeitos borrados do visual padrão** | `6- Clear Visuals` | Mantém iluminação e sombras originais do jogo; desliga apenas DoF, Motion Blur, granulação e aberração cromática |
-| **Qualidade fotográfica / capturas / PC topo de linha** | `7- Ultra Realistic` (+ `Ultra Realistic DLSS (310.6)` em `F2`, se usar RTX) | Aplica configurações `@Cine` da UE 5.3 + cliente AION 2 (`MaterialQualityLevel=4`, `AIS`, `FluidFlux`, `HairStrands.DeepShadow=1`, Lumen Cinematic); alto custo de GPU |
+| **Qualidade fotográfica / capturas / PC topo de linha** | `7- Ultra Realistic` (+ `Ultra Realistic DLSS (310.6)` em `F2` ou `[DL]` em `F1`, modelo `M`) | Aplica configurações `@Cine` da UE 5.3 + cliente AION 2 (`MaterialQualityLevel=4`, `AIS`, `FluidFlux`, `HairStrands.DeepShadow=1`, Lumen Cinematic); alto custo de GPU |
 
 ---
 
@@ -213,7 +213,7 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 - **Sombras, vegetação e distância:** VSM `4096 px` em cache com SMRT `8/8` (e `8` amostras por raio), `Nanite.MaxPixelsPerEdge=1` / `8388608` clusters; densidade de vegetação e grama `1`, `foliage.LODDistanceScale=4`, culling `3x`, `foliage.MinLOD=-1`, `DitheredLOD=1` e `grass.DisableDynamicShadows=0`; `r.ViewDistanceScale=2` (`O` permite pedir `10x`).
 - **Atmosfera e imagem:** nuvens volumétricas `@Cine` (`Mode=1`, 384 amostras, 3 cascatas de sombra), neblina volumétrica `GridPixelSize=8`, `GridSizeZ=128`, `Tonemapper.Quality=5`, `BloomQuality=5`, `SSMB.Quality=4`, `Tonemapper.Sharpen=0.2`, sem aberração cromática, motion blur ou DoF.
 - **Anti-aliasing e geração de quadros:** solicita **TSR + Streamline DLSS-G 3x** (`r.AntiAliasingMethod=4`, `r.NGX.DLSS.Enable=0`, `r.Streamline.DLSSG.Enable=1`, `FramesToGenerate=2`, `t.Streamline.Reflex.Mode=1`), preservando a escala de resolução definida no jogo.
-  - **Quer usar DLSS 4.5 + Ray Reconstruction em cima do perfil `7`?** Após instalar o `7- Ultra Realistic`, vá até **DLSS [F2]** e aplique o preset **`Ultra Realistic DLSS (310.6)`** (`Quality`, Modelo `K`, `DenoiserMode=1`, `FG 3x`, `bAllowOTAUpdate=True`).
+  - **Quer usar DLSS 4.5 + Ray Reconstruction em cima do perfil `7`?** Após instalar o `7- Ultra Realistic`, vá até **DLSS [F2]** e aplique o preset **`Ultra Realistic DLSS (310.6)`** (`Quality`, Modelo `M`, `DenoiserMode=1`, `FG 3x`, `bAllowOTAUpdate=True`), ou marque `[DL]` em **Opções [F1]**.
 - **INIs complementares, limpeza e segurança:** mescla `[ScalabilityGroups]` em nível `4` (`Cine`) no `GameUserSettings.ini` sem tocar em resolução, áudio, HDR, VSync ou controles (`sg.CloudQuality` e `sg.ModelQuality` só recebem override se já existirem no cliente). Ao confirmar `7`, o instalador limpa a camada DLSS anterior e desmarca `A`, `G`, `H`, `J`, `K` e `T`, salvando backups atômicos `*.astral-ultra-backup-*` para restauração completa ao trocar de perfil, restaurar (`R`) ou desinstalar (`U`).
 
 > **Limites do perfil 7:** o nível `Cinematic` da UE 5.3 foi projetado para Movie Render Queue e tem custo pesado de GPU/VRAM; não força hardware ray tracing, path tracing, LOD0 global nem piscina de VRAM ilimitada. No cliente, FG com TSR pode exigir que DLSS ou FSR esteja selecionado no menu interno do jogo.
@@ -265,7 +265,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `L` | [Additions.txt](Additions.txt) — *latency* | Ajustes gerais para redução de latência |
 | `G` | [FSR Frame Generation.txt](FSR%20Frame%20Generation.txt) | Ativa `r.FidelityFX.FI.Enabled=1` com composição síncrona; **bloqueada** com perfil `7`, `[DL]` ou camada DLSS ativa (use só 1 gerador por vez) |
 | `F` | [FSR, DLSS, XESS.txt](FSR,%20DLSS,%20XESS.txt) | Base conservadora de estabilidade para FSR; mantém padrões do jogo para DLSS/XeSS |
-| `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `K` (`11`), Ray Recon (`DenoiserMode=1`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
+| `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `M` (`13`), Ray Recon (`DenoiserMode=1`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
 | `S` | [Reduce Stutters.txt](Reduce%20Stutters.txt) | PSO conservador: apenas precaching de PSO/componentes e shader cache, sem corte de partículas ou logs |
 | `@C` | [UE5.3 Cine.txt](UE5.3%20Cine.txt) | **`@Cine` da UE 5.3** fora dos perfis: aplica Lumen Cinematic, VSM 8/8, Nanite, SSS Burley, `MaterialQualityLevel=4`, `HairStrands.DeepShadow=1`, AIS 1024 px, FluidFlux, vegetação/grama e nuvens `@Cine` sobre as 4 seções principais **sem** substituir upscaler/DLSS |
 | `H` | [Lumen Performance.txt](Lumen%20Performance.txt) | Lumen econômico (desliga Detail Traces, reduz densidade de probes e reflexos para downsample 2) |
@@ -318,7 +318,7 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 | **PvE** | Pelo jogo | NVIDIA App / jogo | 4x (`Frames=3`) | Sem override |
 | **Mass Combat** | Pelo jogo | NVIDIA App / jogo | Desligado | `2x` |
 | **High Astral + Mass Combat** | Pelo jogo | NVIDIA App / jogo | Até 6x (`Frames=5`) | `10x` (aplica base High Astral + vegetação 2x + SMRT 8/4) |
-| **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) + Ray Reconstruction (`DenoiserMode=1`) | `K` (`11`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
+| **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) + Ray Reconstruction (`DenoiserMode=1`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
 
 - **Personalização em `DLSS [F2]`:**
   - **Escala:** Pelo jogo, `DLAA / nativo (100%)`, `Quality (66,67%)`, `Balanced (58%)`, `Performance (50%)` ou `Ultra Performance (33,33%)`.

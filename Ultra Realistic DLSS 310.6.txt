@@ -1,13 +1,13 @@
 ; Ultra Realistic DLSS (310.6): extra option outside profiles and DLSS presets.
 ; Targets AION 2 embedded plugin 8.6.0-NGX310.6.0 (Streamline 2.11.1) on RTX GPUs.
-; Enables DLSS Quality (66.67%), Model Preset K (11), Ray Reconstruction (DenoiserMode=1),
+; Enables DLSS Quality (66.67%), Model Preset M (13), Ray Reconstruction (DenoiserMode=1),
 ; Frame Generation 3x (FramesToGenerate=2), Reflex ON, VSync OFF, and OTA updates.
 ; Do not combine with FSR Frame Generation (G); use only one frame generator at a time.
 
 r.NGX.Enable=1
 r.NGX.DLSS.Enable=1
 r.NGX.DLSS.DenoiserMode=1
-r.NGX.DLSS.Preset=11
+r.NGX.DLSS.Preset=13
 r.ScreenPercentage=66.6667
 r.Streamline.DLSSG.Enable=1
 r.Streamline.DLSSG.FramesToGenerate=2
