@@ -277,7 +277,9 @@ class AstralApp(App[None]):
         self.other_snapshot: bytes = b""
         self.signature: core.ExeSignature | None = None
         self.selected_tip_title: str = ""
-        self._syncing = False
+        self._backups_dirty: bool = True
+        self._other_dirty: bool = True
+        self._sig_loaded: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble(("✦ " + core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) · UE 5.3", MUTED))
@@ -386,14 +388,15 @@ class AstralApp(App[None]):
         backups.add_columns("Arquivo", "Data / Hora", "Tipo")
 
         self._populate_tree()
+        self._populate_options()
         self._populate_tips()
         self._sync_dlss_controls(self.mgr.state["dlss"] or dlss_profiles.defaults("balanced"))
-        self._refresh()
+        self._refresh(refresh_heavy=True)
         if self.first_message:
             self.notify(self.first_message)
         for problem in self.mgr.problems:
             self.notify(problem, severity="warning")
-        self._check_first_run_signature()
+        self._start_signature_worker(prompt_first_run=True)
 
     def _populate_tree(self) -> None:
         tree = self.query_one("#profiles", Tree)
@@ -432,98 +435,121 @@ class AstralApp(App[None]):
         where = "área de transferência" if native_ok else "terminal"
         self.notify(f"{label} copiado para a {where}: {_shorten_left(text, 56)}")
 
-    def _sync_dlss_controls(self, config: dict) -> None:
-        self._syncing = True
-        try:
-            self.query_one("#dlss-preset", Select).value = config["profile"]
-            self.query_one("#dlss-mode", Select).value = config["mode"]
-            self.query_one("#dlss-model", Select).value = config["model"]
-            self.query_one("#dlss-frames", Select).value = config["frames"]
-            self.query_one("#dlss-distance", Select).value = -1 if config["distance"] is None else config["distance"]
-        finally:
-            self._syncing = False
-
-    def _refresh(self) -> None:
-        self._syncing = True
-        try:
-            # Header chips & GPU
-            try:
-                game = core.running_game_process()
-                game_err = None
-            except OSError as error:
-                game, game_err = None, str(error)
-            chip_game = self.query_one("#chip-game", Static)
-            chip_game.set_classes(["chip", "bad" if (game or game_err) else "ok"])
-            chip_game.update(f"Jogo: ABERTO ({game})" if game else ("Jogo: erro ao verificar" if game_err else "Jogo: fechado"))
-
-            chip_ro = self.query_one("#chip-ro", Static)
-            chip_ro.set_classes(["chip", "warn" if self.mgr.readonly else "off"])
-            chip_ro.update("Somente leitura: ON" if self.mgr.readonly else "Somente leitura: OFF")
-            self.query_one("#ro-switch", Switch).value = self.mgr.readonly
-
-            dlss = self.mgr.state["dlss"]
-            chip_dlss = self.query_one("#chip-dlss", Static)
-            chip_dlss.set_classes(["chip", "ok" if dlss else "off"])
-            dlss_label = dlss_profiles.PRESETS.get(dlss["profile"], "ativo") if isinstance(dlss, dict) else "desligado"
-            chip_dlss.update(f"DLSS: {dlss_label.split(':', 1)[0]}")
-
-            gpu_text = ("Memória: original (N)" if "N" in self.mgr.state["options"]
-                        else f"{self.mgr.gpu.name} ({self.mgr.gpu.memory_mb / 1024:.0f} GB)"
-                        if self.mgr.gpu else f"VRAM teto {core.MAX_GPU_MEMORY_PERCENT}%")
-            self.query_one("#gpu-bar", Static).update(gpu_text)
-
-            # Current status card
-            profile_name = core.pretty_profile(self.mgr.state["profile"])
-            opts = self.mgr.state["options"]
-            warnings = []
-            if self.mgr.changed_outside:
-                warnings.append("Engine.ini mudou fora do programa.")
-            if (self.mgr.state["profile"] or "").startswith(("7-", "W-")) and "T" in opts:
-                warnings.append("T reduz a distância do perfil ativo.")
-            summary = Text.assemble(
-                ("Perfil instalado: ", MUTED),
-                (profile_name, f"bold {GREEN}" if self.mgr.state["profile"] else MUTED),
-                ("\nOpções extras: ", MUTED),
-                (", ".join(opts) if opts else "nenhuma", TEAL if opts else MUTED),
-            )
-            if warnings:
-                summary.append("\n" + " ".join(warnings), style=YELLOW)
-            self.query_one("#current-text", Static).update(summary)
-
-            # SelectionList options
-            opt_list = self.query_one("#options", SelectionList)
+    def _populate_options(self) -> None:
+        opt_list = self.query_one("#options", SelectionList)
+        active = set(self.mgr.state["options"])
+        with opt_list.prevent(SelectionList.SelectedChanged, SelectionList.SelectionHighlighted):
             opt_list.clear_options()
             for opt in self.mgr.options:
-                opt_list.add_option(Selection(f"[{opt.key}] {opt.label}", opt.key, opt.key in opts))
+                opt_list.add_option(Selection(f"[{opt.key}] {opt.label}", opt.key, opt.key in active))
             if self.mgr.options:
+                opt_list.highlighted = 0
                 self.query_one("#option-help", Static).update(_describe_option(self.mgr.options[0]))
 
-            # DLSS info
-            self.query_one("#dlss-info", Static).update(
-                Text(f"Camada atual: {dlss_label}" if dlss else "Camada DLSS: desligada", style=TEAL if dlss else MUTED))
+    def _sync_options(self, opts: list[str]) -> None:
+        opt_list = self.query_one("#options", SelectionList)
+        target = set(opts)
+        current = set(opt_list.selected)
+        if target == current:
+            return
+        with opt_list.prevent(SelectionList.SelectedChanged):
+            for key in current - target:
+                opt_list.deselect(key)
+            for key in target - current:
+                opt_list.select(key)
 
-            # Backups table
-            table = self.query_one("#backups-table", DataTable)
-            table.clear()
-            self.backup_rows = self.mgr.list_backups()
-            for path in self.backup_rows:
-                when = datetime.fromtimestamp(path.stat().st_mtime).strftime("%d/%m/%Y %H:%M:%S")
-                kind = "ORIGINAL" if path == self.mgr.original else ("auto" if "-auto" in path.name else "manual")
-                table.add_row(path.name, when, kind)
+    def _sync_dlss_controls(self, config: dict) -> None:
+        pairs = (
+            ("#dlss-preset", config["profile"]),
+            ("#dlss-mode", config["mode"]),
+            ("#dlss-model", config["model"]),
+            ("#dlss-frames", config["frames"]),
+            ("#dlss-distance", -1 if config["distance"] is None else config["distance"]),
+        )
+        for selector, value in pairs:
+            sel = self.query_one(selector, Select)
+            with sel.prevent(Select.Changed):
+                sel.value = value
 
-            # Other INIs list
+    def _refresh_backups(self) -> None:
+        table = self.query_one("#backups-table", DataTable)
+        table.clear()
+        self.backup_rows = self.mgr.list_backups()
+        for path in self.backup_rows:
+            when = datetime.fromtimestamp(path.stat().st_mtime).strftime("%d/%m/%Y %H:%M:%S")
+            kind = "ORIGINAL" if path == self.mgr.original else ("auto" if "-auto" in path.name else "manual")
+            table.add_row(path.name, when, kind)
+        self._backups_dirty = False
+
+    def _refresh(self, *, refresh_heavy: bool = True) -> None:
+        # Header chips & GPU
+        try:
+            game = core.running_game_process()
+            game_err = None
+        except OSError as error:
+            game, game_err = None, str(error)
+        chip_game = self.query_one("#chip-game", Static)
+        chip_game.set_classes(["chip", "bad" if (game or game_err) else "ok"])
+        chip_game.update(f"Jogo: ABERTO ({game})" if game else ("Jogo: erro ao verificar" if game_err else "Jogo: fechado"))
+
+        chip_ro = self.query_one("#chip-ro", Static)
+        chip_ro.set_classes(["chip", "warn" if self.mgr.readonly else "off"])
+        chip_ro.update("Somente leitura: ON" if self.mgr.readonly else "Somente leitura: OFF")
+        ro_switch = self.query_one("#ro-switch", Switch)
+        with ro_switch.prevent(Switch.Changed):
+            ro_switch.value = self.mgr.readonly
+
+        dlss = self.mgr.state["dlss"]
+        chip_dlss = self.query_one("#chip-dlss", Static)
+        chip_dlss.set_classes(["chip", "ok" if dlss else "off"])
+        dlss_label = dlss_profiles.PRESETS.get(dlss["profile"], "ativo") if isinstance(dlss, dict) else "desligado"
+        chip_dlss.update(f"DLSS: {dlss_label.split(':', 1)[0]}")
+
+        gpu_text = ("Memória: original (N)" if "N" in self.mgr.state["options"]
+                    else f"{self.mgr.gpu.name} ({self.mgr.gpu.memory_mb / 1024:.0f} GB)"
+                    if self.mgr.gpu else f"VRAM teto {core.MAX_GPU_MEMORY_PERCENT}%")
+        self.query_one("#gpu-bar", Static).update(gpu_text)
+
+        # Current status card
+        profile_name = core.pretty_profile(self.mgr.state["profile"])
+        opts = self.mgr.state["options"]
+        warnings = []
+        if self.mgr.changed_outside:
+            warnings.append("Engine.ini mudou fora do programa.")
+        if (self.mgr.state["profile"] or "").startswith(("7-", "W-")) and "T" in opts:
+            warnings.append("T reduz a distância do perfil ativo.")
+        summary = Text.assemble(
+            ("Perfil instalado: ", MUTED),
+            (profile_name, f"bold {GREEN}" if self.mgr.state["profile"] else MUTED),
+            ("\nOpções extras: ", MUTED),
+            (", ".join(opts) if opts else "nenhuma", TEAL if opts else MUTED),
+        )
+        if warnings:
+            summary.append("\n" + " ".join(warnings), style=YELLOW)
+        self.query_one("#current-text", Static).update(summary)
+
+        self._sync_options(opts)
+        self.query_one("#dlss-info", Static).update(
+            Text(f"Camada atual: {dlss_label}" if dlss else "Camada DLSS: desligada", style=TEAL if dlss else MUTED))
+
+        if refresh_heavy:
+            self._backups_dirty = True
+            self._other_dirty = True
+        active = self.query_one("#tabs", TabbedContent).active
+        if active == "tab-backups" and self._backups_dirty:
+            self._refresh_backups()
+        elif active == "tab-other" and self._other_dirty:
             self._refresh_other_files()
-            self._refresh_signature()
-        finally:
-            self._syncing = False
 
     def _refresh_other_files(self) -> None:
         self.other_files = sibling_ini.list_files(self.mgr.ini)
         sel = self.query_one("#other-select", Select)
         options = [(p.name, i) for i, p in enumerate(self.other_files)] if self.other_files else [("Nenhum outro .ini", -1)]
-        sel.set_options(options)
-        sel.value = 0 if self.other_files else -1
+        with sel.prevent(Select.Changed):
+            sel.set_options(options)
+            sel.value = 0 if self.other_files else -1
         self._load_other_entries()
+        self._other_dirty = False
 
     def _load_other_entries(self) -> None:
         idx = self.query_one("#other-select", Select).value
@@ -544,47 +570,55 @@ class AstralApp(App[None]):
         except (OSError, ValueError) as error:
             self.notify(str(error), severity="error")
 
-    def _refresh_signature(self) -> None:
+    def _start_signature_worker(self, *, prompt_first_run: bool = False) -> None:
         exe = core.own_exe()
         if exe is None:
             return
-        try:
-            self.signature = core.read_signature(exe)
-            lines = [
-                f"Assinatura: {self.signature.status}",
-                f"Assinante: {self.signature.subject}",
-                f"Carimbo DigiCert: {'sim' if self.signature.timestamped else 'não'}",
-            ]
-            self.query_one("#signature-text", Static).update(Text("\n".join(lines), style=INK))
-        except OSError as error:
-            self.query_one("#signature-text", Static).update(Text(f"Erro: {error}", style=RED))
+        self.query_one("#signature-text", Static).update(Text("Verificando assinatura...", style=MUTED))
 
-    def _check_first_run_signature(self) -> None:
-        exe = core.own_exe()
-        if exe is None or self.mgr.state["sign_asked"] == core.sha256(exe):
-            return
-        try:
-            sig = core.read_signature(exe)
-        except OSError:
-            return
-        if sig.status not in ("Valid", "NotSigned", "HashMismatch"):
-            def on_confirm(install: bool | None) -> None:
-                self.mgr.state["sign_asked"] = core.sha256(exe)
-                self.mgr.save_state()
-                if install:
-                    try:
-                        core.change_trust(exe, "install")
-                        self.notify("Certificado instalado neste usuário.")
-                        self._refresh_signature()
-                    except OSError as error:
-                        self.notify(str(error), severity="error")
+        def work() -> None:
+            try:
+                sig = core.read_signature(exe)
+                err = None
+            except OSError as error:
+                sig, err = None, str(error)
+            self.call_from_thread(self._apply_signature_result, exe, sig, err, prompt_first_run)
 
-            self.push_screen(
-                ConfirmScreen("Assinatura do executável",
-                              f"Assinante: {sig.subject}\nInstalar certificado confiável neste usuário?",
-                              "Instalar", "Mais tarde"),
-                on_confirm,
-            )
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _apply_signature_result(self, exe: Path, sig: core.ExeSignature | None, err: str | None,
+                                prompt_first_run: bool) -> None:
+        self._sig_loaded = True
+        if err is not None or sig is None:
+            self.query_one("#signature-text", Static).update(Text(f"Erro: {err}", style=RED))
+            return
+        self.signature = sig
+        lines = [
+            f"Assinatura: {sig.status}",
+            f"Assinante: {sig.subject}",
+            f"Carimbo DigiCert: {'sim' if sig.timestamped else 'não'}",
+        ]
+        self.query_one("#signature-text", Static).update(Text("\n".join(lines), style=INK))
+        if prompt_first_run and sig.status not in ("Valid", "NotSigned", "HashMismatch"):
+            exe_hash = core.sha256(exe)
+            if self.mgr.state["sign_asked"] != exe_hash:
+                def on_confirm(install: bool | None) -> None:
+                    self.mgr.state["sign_asked"] = exe_hash
+                    self.mgr.save_state()
+                    if install:
+                        try:
+                            core.change_trust(exe, "install")
+                            self.notify("Certificado instalado neste usuário.")
+                            self._start_signature_worker(prompt_first_run=False)
+                        except OSError as error:
+                            self.notify(str(error), severity="error")
+
+                self.push_screen(
+                    ConfirmScreen("Assinatura do executável",
+                                  f"Assinante: {sig.subject}\nInstalar certificado confiável neste usuário?",
+                                  "Instalar", "Mais tarde"),
+                    on_confirm,
+                )
 
     def _run_action(self, fn) -> None:
         try:
@@ -602,10 +636,19 @@ class AstralApp(App[None]):
         tabs.query_one(Tabs).focus()
         tabs.active = tab_id
 
+    @on(TabbedContent.TabActivated, "#tabs")
+    def on_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        if event.pane.id == "tab-backups" and self._backups_dirty:
+            self._refresh_backups()
+        elif event.pane.id == "tab-other" and self._other_dirty:
+            self._refresh_other_files()
+        elif event.pane.id == "tab-signature" and not self._sig_loaded:
+            self._start_signature_worker(prompt_first_run=False)
+
     def _select_tree_node(self, node) -> None:
         rel = node.data
         self.selected_profile = rel
-        self.selected_is_leaf = bool(rel and core.find_engine_ini(self.mgr.root / rel) is not None)
+        self.selected_is_leaf = bool(rel and not node.allow_expand)
         self.query_one("#install", Button).disabled = not self.selected_is_leaf
         desc = _describe_node(str(node.label), rel or "")
         self.query_one("#profile-help", Static).update(
@@ -643,8 +686,6 @@ class AstralApp(App[None]):
 
     @on(SelectionList.SelectedChanged, "#options")
     def on_options_changed(self, event: SelectionList.SelectedChanged) -> None:
-        if self._syncing:
-            return
         selected = list(event.selection_list.selected)
         self._run_action(lambda: self.mgr.apply(self.mgr.state["profile"], selected))
 
@@ -657,9 +698,8 @@ class AstralApp(App[None]):
 
     @on(Select.Changed, "#dlss-preset")
     def on_dlss_preset_changed(self, event: Select.Changed) -> None:
-        if self._syncing or not isinstance(event.value, str):
-            return
-        self._sync_dlss_controls(dlss_profiles.defaults(event.value))
+        if isinstance(event.value, str):
+            self._sync_dlss_controls(dlss_profiles.defaults(event.value))
 
     @on(Button.Pressed, "#dlss-apply")
     def on_dlss_apply(self) -> None:
@@ -711,8 +751,7 @@ class AstralApp(App[None]):
 
     @on(Select.Changed, "#other-select")
     def on_other_file_changed(self) -> None:
-        if not self._syncing:
-            self._load_other_entries()
+        self._load_other_entries()
 
     @on(Button.Pressed, "#other-edit")
     def on_other_edit(self) -> None:
@@ -772,7 +811,7 @@ class AstralApp(App[None]):
 
     @on(Switch.Changed, "#ro-switch")
     def _switch_ro(self, event: Switch.Changed) -> None:
-        if not self._syncing and event.value != self.mgr.readonly:
+        if event.value != self.mgr.readonly:
             self.action_toggle_readonly()
 
     def action_create_backup(self) -> None:
@@ -831,10 +870,12 @@ class AstralApp(App[None]):
     @on(Button.Pressed, "#cert-install")
     def _cert_install(self) -> None:
         self._run_action(lambda: (core.change_trust(core.own_exe(), "install") or "Certificado instalado."))
+        self._start_signature_worker(prompt_first_run=False)
 
     @on(Button.Pressed, "#cert-remove")
     def _cert_remove(self) -> None:
         self._run_action(lambda: (core.change_trust(core.own_exe(), "remove") or "Certificado removido."))
+        self._start_signature_worker(prompt_first_run=False)
 
 
 def run(manager: core.Manager, message: str = "") -> int:

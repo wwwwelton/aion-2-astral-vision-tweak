@@ -85,6 +85,26 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(orig_game, game.read_bytes())
                 self.assertEqual(orig_scal, scal.read_bytes())
 
+                # Options tab: toggling option preserves cursor index and avoids sibling scans
+                await pilot.press("f1")
+                await pilot.pause()
+                opt_list = app.query_one("#options")
+                target_idx = min(4, len(mgr.options) - 1)
+                target_key = mgr.options[target_idx].key
+                opt_list.focus()
+                opt_list.highlighted = target_idx
+                await pilot.pause()
+                with patch.object(tui.sibling_ini, "list_files", wraps=tui.sibling_ini.list_files) as list_mock:
+                    await pilot.press("space")
+                    await pilot.pause()
+                    self.assertIn(target_key, mgr.state["options"])
+                    self.assertEqual(target_idx, opt_list.highlighted)
+                    self.assertIn(f"[{target_key}]", str(app.query_one("#option-help").render()))
+                    list_mock.assert_not_called()
+                    await pilot.press("f4")
+                    await pilot.pause()
+                    list_mock.assert_called_once()
+
                 # Tips tab: copy Steam Launch Options preset and full tip text
                 with patch.object(core, "copy_to_clipboard", return_value=True) as copied:
                     await pilot.press("f6")
