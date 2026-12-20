@@ -1,15 +1,16 @@
 """Interface moderna do Astral Vision em Textual: árvore de perfis, abas interativas e modais."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
 from rich.text import Text
 from textual import on
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import ModalScreen
+from textual.screen import ModalScreen, Screen
 from textual.theme import Theme
 from textual.widgets import (
     Button,
@@ -631,6 +632,16 @@ class AstralApp(App[None]):
             self._refresh()
 
     # -- eventos e ações
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
+        yield SystemCommand("Theme", "Alterar tema da interface", self.action_change_theme)
+        yield SystemCommand("Quit", "Sair do Astral Vision", self.action_quit)
+        if screen.maximized is not None:
+            yield SystemCommand("Minimize", "Restaurar tamanho do painel", screen.action_minimize)
+        elif screen.focused is not None and screen.focused.allow_maximize:
+            yield SystemCommand("Maximize", "Maximizar painel focado", screen.action_maximize)
+        yield SystemCommand("Screenshot", "Salvar captura SVG da tela atual",
+                            lambda: self.set_timer(0.1, self.deliver_screenshot))
+
     def action_tab(self, tab_id: str) -> None:
         tabs = self.query_one("#tabs", TabbedContent)
         tabs.query_one(Tabs).focus()

@@ -126,6 +126,12 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(core.TIPS["Steam Launch Options"], app.clipboard)
                     self.assertEqual(2, copied.call_count)
 
+                # Command Palette works without markdown/pygments HelpPanel
+                await pilot.press("ctrl+p")
+                await pilot.pause()
+                await pilot.press("escape")
+                await pilot.pause()
+
 
 if __name__ == "__main__":
     unittest.main()

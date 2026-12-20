@@ -40,13 +40,22 @@ $VenvPython = Join-Path $Venv "Scripts\python.exe"
 $Output = Join-Path $BuildDir "nuitka"
 
 if ($Stage -ne "Sign") {
-    # --- Ambiente de build isolado
+    # --- Ambiente de build isolado (pula pip install quando versão Python, build.ps1 e requirements já batem)
     if (-not (Test-Path $VenvPython)) {
         & $Python -m venv $Venv
         if ($LASTEXITCODE -ne 0) { throw ('Virtual environment creation failed with exit code ' + $LASTEXITCODE) }
     }
-    & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0" -r (Join-Path $PSScriptRoot "requirements.txt")
-    if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
+    $ReqFile = Join-Path $PSScriptRoot "requirements.txt"
+    $ReqHash = (Get-FileHash $ReqFile -Algorithm SHA256).Hash
+    $PyVer = (& $VenvPython -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" | Out-String).Trim()
+    $DepsStamp = "$PyVer|nuitka==4.4.4|zstandard==0.26.0|$ReqHash"
+    $StampFile = Join-Path $Venv ".deps.stamp"
+    $CurrentStamp = if (Test-Path -LiteralPath $StampFile) { (Get-Content -LiteralPath $StampFile -Raw).Trim() } else { "" }
+    if ($CurrentStamp -ne $DepsStamp) {
+        & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0" -r $ReqFile
+        if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
+        Set-Content -LiteralPath $StampFile -Value $DepsStamp -NoNewline
+    }
 
     # --- Perfis e opções embutidos: o .exe funciona mesmo longe destas pastas.
     $Data = Join-Path $BuildDir "data\profiles"
@@ -71,18 +80,66 @@ if ($Stage -ne "Sign") {
     }
     Get-ChildItem $Data -Recurse -Force -Filter desktop.ini | Remove-Item -Force
 
-    # --- Compilação
+    # --- Compilação (somente widgets Textual realmente usados; evita 397 arquivos C de pygments/markdown_it)
+    $Jobs = [Math]::Max(1, [Environment]::ProcessorCount)
+    $WidgetModules = @(
+        "textual.widgets",
+        "textual.widgets._button",
+        "textual.widgets._content_switcher",
+        "textual.widgets._data_table",
+        "textual.widgets._directory_tree",
+        "textual.widgets._footer",
+        "textual.widgets._input",
+        "textual.widgets._key_panel",
+        "textual.widgets._label",
+        "textual.widgets._loading_indicator",
+        "textual.widgets._option_list",
+        "textual.widgets._placeholder",
+        "textual.widgets._select",
+        "textual.widgets._selection_list",
+        "textual.widgets._static",
+        "textual.widgets._switch",
+        "textual.widgets._tab_pane",
+        "textual.widgets._tabbed_content",
+        "textual.widgets._tabs",
+        "textual.widgets._toast",
+        "textual.widgets._toggle_button",
+        "textual.widgets._tooltip",
+        "textual.widgets._tree",
+        "textual.widgets.option_list",
+        "textual.widgets.selection_list"
+    )
+    $IncludeArgs = @("--include-module=astral_tui", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
+    foreach ($Mod in $WidgetModules) {
+        $IncludeArgs += "--include-module=$Mod"
+    }
     & $VenvPython -m nuitka `
         --mode=onefile `
         --msvc=latest `
         --assume-yes-for-downloads `
         --windows-console-mode=force `
-        --include-module=astral_tui `
-        --include-package=textual.widgets `
-        --include-package=rich._unicode_data `
-        --include-distribution-metadata=textual `
+        --lto=no `
+        "--jobs=$Jobs" `
+        @IncludeArgs `
         --nofollow-import-to=textual.demo `
         --nofollow-import-to=textual.cli `
+        --nofollow-import-to=textual._doc `
+        --nofollow-import-to=pygments `
+        --nofollow-import-to=markdown_it `
+        --nofollow-import-to=mdurl `
+        --nofollow-import-to=linkify_it `
+        --nofollow-import-to=textual.widgets._markdown `
+        --nofollow-import-to=textual.widgets._markdown_viewer `
+        --nofollow-import-to=textual.widgets._text_area `
+        --nofollow-import-to=textual.widgets._help_panel `
+        --nofollow-import-to=textual.widgets._pretty `
+        --nofollow-import-to=textual.widgets._rich_log `
+        --nofollow-import-to=textual.widgets._log `
+        --nofollow-import-to=textual.widgets._sparkline `
+        --nofollow-import-to=textual.widgets._digits `
+        --nofollow-import-to=textual.widgets._collapsible `
+        --nofollow-import-to=textual.widgets._header `
+        --nofollow-import-to=textual.widgets._rule `
         --output-dir=$Output `
         --output-filename=$ExeName `
         --product-name="Astral Vision Installer" `

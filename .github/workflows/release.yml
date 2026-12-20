@@ -20,10 +20,26 @@ jobs:
       VERSION: 1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
 
-      - uses: actions/setup-python@v7
+      - id: setup-py
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\AstralVisionBuild\venv
+          key: venv-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('requirements.txt', 'build.ps1') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Nuitka\Nuitka\Cache
+          key: nuitka-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('requirements.txt', 'build.ps1') }}-${{ github.run_id }}
+          restore-keys: |
+            nuitka-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('requirements.txt', 'build.ps1') }}-
+            nuitka-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-
 
       # Sem acesso à chave: o compilador e as dependências dele rodam só nesta etapa.
       - name: Compilar
