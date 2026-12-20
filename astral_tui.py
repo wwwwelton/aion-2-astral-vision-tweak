@@ -59,11 +59,20 @@ DLSS_FRAME_CHOICES = [("Desligado", 0), *((f"{n + 1}x ({n} extra)", n) for n in 
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 
+PROFILE_GROUPS = (
+    ("Desempenho & PvP", ("0", "W")),
+    ("Qualidade & Realismo", ("6", "7")),
+    ("Perfis Clássicos (1-5)", ("1", "2", "3", "4", "5")),
+)
+
+
 def _shorten_left(text: str, width: int) -> str:
-    return text if len(text) <= width else "…" + text[-(width - 1):]
+    return text if len(text) <= width else "..." + text[-(width - 3):]
 
 
-def _describe_node(name: str, rel: str) -> str:
+def _describe_node(name: str, rel: str | None) -> str:
+    if rel is None:
+        return "Grupo de perfis. Selecione um perfil abaixo e clique em Instalar [I]."
     if "/" not in rel:
         return core.LEVEL_INFO.get(name[0], "")
     low = name.lower()
@@ -202,7 +211,7 @@ class AstralApp(App[None]):
         border: round $secondary 50%; border-title-color: $secondary;
     }
     #profiles:focus { border: round $secondary; }
-    #profile-help { height: 3; padding: 0 1; color: $foreground-muted; background: $surface; }
+    #profile-help { height: auto; min-height: 2; max-height: 4; padding: 0 1; color: $foreground-muted; background: $surface; }
 
     #main { width: 1fr; height: 100%; }
     #current {
@@ -283,7 +292,7 @@ class AstralApp(App[None]):
         self._sig_loaded: bool = False
 
     def compose(self) -> ComposeResult:
-        brand = Text.assemble(("✦ " + core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) · UE 5.3", MUTED))
+        brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
         with Horizontal(id="header-bar"):
             yield Static(brand, id="brand")
             yield Static(id="gpu-bar")
@@ -403,6 +412,7 @@ class AstralApp(App[None]):
         tree = self.query_one("#profiles", Tree)
         tree.root.expand()
         tree.show_root = False
+        levels = {d.name[0]: d for d in core.level_dirs(self.mgr.root)}
 
         def add_dir(parent, folder: Path) -> None:
             rel = folder.relative_to(self.mgr.root).as_posix()
@@ -413,8 +423,13 @@ class AstralApp(App[None]):
             for child in core.subdirs(folder):
                 add_dir(node, child)
 
-        for level in core.level_dirs(self.mgr.root):
-            add_dir(tree.root, level)
+        for group_title, keys in PROFILE_GROUPS:
+            group_levels = [levels[k] for k in keys if k in levels]
+            if not group_levels:
+                continue
+            group_node = tree.root.add(group_title, data=None, expand=True)
+            for level in group_levels:
+                add_dir(group_node, level)
 
     def _show_tip(self, title: str) -> None:
         self.selected_tip_title = title
@@ -661,9 +676,10 @@ class AstralApp(App[None]):
         self.selected_profile = rel
         self.selected_is_leaf = bool(rel and not node.allow_expand)
         self.query_one("#install", Button).disabled = not self.selected_is_leaf
-        desc = _describe_node(str(node.label), rel or "")
+        desc = _describe_node(str(node.label), rel)
+        hint = "Pressione [I] ou clique em Instalar para aplicar." if self.selected_is_leaf else "Selecione uma variante para instalar."
         self.query_one("#profile-help", Static).update(
-            Text(desc or "Selecione uma variante para instalar.", style=INK if self.selected_is_leaf else MUTED))
+            Text(desc or hint, style=INK if self.selected_is_leaf else MUTED))
 
     @on(Tree.NodeHighlighted, "#profiles")
     def on_profile_highlighted(self, event: Tree.NodeHighlighted) -> None:

@@ -63,7 +63,11 @@ python astral_vision.py
    - Ao abrir com o jogo fechado, o instalador cria automaticamente o arquivo `Engine.ini.original.bak` ao lado do `Engine.ini` original.
    - Se desejar remover futuros avisos do SmartScreen neste usuário Windows, aceite instalar o certificado público no aviso inicial (ou depois na aba **Assinatura**). Se preferir, escolha **Mais tarde** — todas as funções funcionam normalmente sem instalar o certificado.
 5. **Escolha e instale um perfil:**
-   - No painel esquerdo **Perfis (0-7, W)**, clique ou use as setas para expandir um nível (`Enter` / `Espaço` abre subpastas) e destaque a variante desejada (veja o resumo exibido logo abaixo da árvore).
+   - No painel esquerdo **Perfis (0-7, W)**, os perfis já aparecem organizados e expandidos em 3 grupos:
+     - **Desempenho & PvP:** `0- PerfMod` (4 tiers) e `W- Mass PvP Max Vision`
+     - **Qualidade & Realismo:** `6- Clear Visuals` e `7- Ultra Realistic`
+     - **Perfis Clássicos (1-5):** `1- Very Low`, `2- Default`, `3- Normal`, `4- High` e `5- Very High`
+   - Clique ou use as setas para expandir um perfil (`Enter` / `Espaço` abre variantes) e leia a descrição exibida logo abaixo da árvore.
    - Clique em **Instalar [I]** ou pressione a tecla **`I`**. Só um perfil fica ativo por vez: instalar outro substitui o anterior limpo a partir do backup original.
 6. **Ajustes finais opcionais e inicialização:**
    - Marque opções extras na aba **Opções [F1]** (se necessário).
@@ -75,11 +79,11 @@ python astral_vision.py
 
 ## Como usar a interface (atalhos e abas)
 
-A interface principal em **Textual** funciona tanto com **mouse** quanto com **teclado**:
+A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 65001`) automaticamente (evitando caracteres quebrados mesmo ao abrir com dois cliques no `conhost.exe`) e funciona tanto com **mouse** quanto com **teclado**:
 
 | Tecla / Aba | Ação |
 |---|---|
-| `Setas` / `Enter` / Mouse | Navega pela árvore **Perfis (0-7, W)** e expande variantes |
+| `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis (0-7, W)** e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
 | `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
 | `F2` | Aba **DLSS**: aplica, personaliza ou remove a camada DLSS (`Preset`, `Escala`, `Modelo SR`, `Frame Generation`, `Distância`) |
@@ -452,5 +456,5 @@ O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\Astr
 
 ## Avisos
 
-- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `W- Mass PvP Max Vision`, a camada `DLSS [F2]`, a interface Textual e as opções experimentais (`Y`, `Z`, `M`) são integrações/adições deste projeto.
+- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `W- Mass PvP Max Vision`, a camada `DLSS [F2]`, a interface Textual e os extras (`DL`, `@C`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.

@@ -39,13 +39,16 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(120, 36)) as pilot:
                 await pilot.pause()
                 tree = app.query_one("#profiles")
-                labels = [str(node.label) for node in tree.root.children]
+                group_labels = [str(node.label) for node in tree.root.children]
+                self.assertEqual(["Desempenho & PvP", "Qualidade & Realismo", "Perfis Clássicos (1-5)"], group_labels)
+                all_nodes = [child for group in tree.root.children for child in group.children]
+                labels = [str(node.label) for node in all_nodes]
                 self.assertTrue(any(label.startswith("0-") for label in labels))
                 self.assertTrue(any(label.startswith("7-") for label in labels))
                 self.assertTrue(any(label.startswith("W-") for label in labels))
 
                 # Install W- Mass PvP Max Vision via confirmation modal
-                w_node = next(n for n in tree.root.children if str(n.label).startswith("W-"))
+                w_node = next(n for n in all_nodes if str(n.label).startswith("W-"))
                 tree.select_node(w_node)
                 await pilot.pause()
                 await pilot.click("#install")

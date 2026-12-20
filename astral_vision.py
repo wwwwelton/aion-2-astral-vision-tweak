@@ -1006,6 +1006,8 @@ def _box(title: str, body_lines: list[str], width: int, accent: str = BORDER) ->
 
 def enable_vt() -> None:
     kernel32 = ctypes.windll.kernel32
+    kernel32.SetConsoleOutputCP(65001)
+    kernel32.SetConsoleCP(65001)
     handle = kernel32.GetStdHandle(-11)
     mode = ctypes.c_ulong()
     if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
@@ -1813,8 +1815,9 @@ def main() -> int:
     parser.add_argument("--profiles", help="Pasta com os perfis (padrão: pasta do programa, pasta atual, embutidos)")
     args = parser.parse_args()
 
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     enable_vt()
 
     ini = Path(args.ini) if args.ini else default_ini()
