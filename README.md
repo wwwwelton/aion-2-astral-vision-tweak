@@ -85,8 +85,8 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 |---|---|
 | `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis (0-7, W)** e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
-| `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
-| `F2` | Aba **DLSS**: aplica, personaliza ou remove a camada DLSS (`Preset`, `Escala`, `Modelo SR`, `Frame Generation`, `Distância`) |
+| `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `CPU`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
+| `F2` | Aba **DLSS / FSR**: aplica, personaliza ou remove a camada de upscaler (presets **DLSS 4.5 `310.6`** com modelos `K`/`M`/`L`, **FSR 3/4** com/sem FSR Frame Gen, `Escala`, `Modelo SR`, `Frame Generation` e `Distância`) |
 | `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
 | `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
 | `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e `-auto`), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
@@ -280,6 +280,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `M` (`13`), Ray Recon (`DenoiserMode=1`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
 | `S` | [Reduce Stutters.txt](Reduce%20Stutters.txt) | PSO conservador: apenas precaching de PSO/componentes e shader cache, sem corte de partículas ou logs |
 | `@C` | [UE5.3 Cine.txt](UE5.3%20Cine.txt) | **`@Cine` da UE 5.3** fora dos perfis: aplica Lumen Cinematic, VSM 8/8, Nanite, SSS Burley, `MaterialQualityLevel=4`, `HairStrands.DeepShadow=1`, AIS 1024 px, FluidFlux, vegetação/grama e nuvens `@Cine` sobre as 4 seções principais **sem** substituir upscaler/DLSS |
+| `CPU` | [CPU Extreme Mass Vision.txt](CPU%20Extreme%20Mass%20Vision.txt) | **Redução extrema de CPU + Visão/Mass Combat no máximo** (ideal para Xeon E5-2699 v3 e CPUs com clock baixo): baseado nos INIs reais do cliente AION 2 (`ServerVisible.Length=6000`, `MeshVisible.Count=140`, `NormalNPC.Count=-1`, `ViewDistanceScale=10.0`, `EmitterSpawnRateScale=1`) enquanto corta rigs, pets, IK, física de colisão/dano/ragdoll, `g.char.LightOnPlayer=false`, sombras por personagem, orçamento de animação (`1,5–4 ms` + `URO=1` + `a.ParallelAnim*=1`), `fx.Budget=1 ms` e `MaxSubsteps=2` |
 | `H` | [Lumen Performance.txt](Lumen%20Performance.txt) | Lumen econômico (desliga Detail Traces, reduz densidade de probes e reflexos para downsample 2) |
 | `J` | [Foliage Reflections.txt](Foliage%20Reflections.txt) | Zera limite de roughness em reflexos dedicados da vegetação |
 | `K` | [Crowd Shadows.txt](Crowd%20Shadows.txt) | Retira geometria não Nanite das *coarse pages* de sombra (pode reduzir sombras na neblina) |
@@ -295,6 +296,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 
 - **Compatibilidade em combate:** a antiga opção `E` foi removida porque zerar emissores globalmente pode esconder telegraphs/ataques de chefes (ex.: relatos da comunidade no Ludra). Caso atualize de uma versão antiga, reaplique o perfil ou use `U` para regenerar o `Engine.ini` limpo — atualizar apenas o `.exe` não altera um `.ini` já gravado.
 - **`@C` ([UE5.3 Cine.txt](UE5.3%20Cine.txt)):** aplica as configurações `@Cine` da UE 5.3 diretamente no `Engine.ini` sem exigir o perfil `7` e sem editar `GameUserSettings.ini`/`Scalability.ini`. Como vem antes de `H`, `J`, `K`, `O` e `T`, você pode combiná-lo com economia de Lumen (`H`) ou distância `10x` (`O`) sem perder o ajuste fino; também funciona junto de **`DL` (`Ultra Realistic DLSS 310.6`)** ou qualquer outra escolha de upscaler.
+- **`CPU` ([CPU Extreme Mass Vision.txt](CPU%20Extreme%20Mass%20Vision.txt)):** pensado especificamente para gargalo de CPU (como Xeon E5-2699 v3 18c/36t e processadores mais antigos) em cidades e PvP massivo. Mantém visibilidade máxima de players e mobs (`ServerVisible.Length=6000`, `NormalNPC.Count=-1`, `r.ViewDistanceScale=10.0`, `r.EmitterSpawnRateScale=1`) enquanto remove desperdício de GameThread/RenderThread (`a.Budget.MaxDynamicBudgetInMs=4.0`, `a.URO.Enable=1`, paralelismo de animação/visibilidade/sombras, `g.char.LightOnPlayer=false`, `BonePhysicalHitEnable=0`, `MaxSubsteps=2`). Mantenha **`[X]`** e **`[M]`** desmarcados ao usar `[CPU]`.
 - **`S` (PSO conservador):** não corta partículas, não força pools e não suprime logs; funciona como reforço conservador caso ainda use perfis clássicos `1`–`6`.
 - **`Y` ([Experimental UE5.txt](Experimental%20UE5.txt)):** compare com e sem `Y` na mesma rota/batalha medindo 1% lows e uso de RAM; em algumas cenas `AsyncCompute` e `PSOPrecache.Resources` podem aumentar tempo de carregamento ou piorar frametime.
 - **`Z` ([Experimental Shader Compile.txt](Experimental%20Shader%20Compile.txt)):** aplicado sempre após `S`, `X` e `Y` em `[SystemSettings]`. Substitui valores dessas chaves apenas nessa seção; para testar `Z` isolado, desmarque `S`, `X` e `Y`.
@@ -331,6 +333,13 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 | **Mass Combat** | Pelo jogo | NVIDIA App / jogo | Desligado | `2x` |
 | **High Astral + Mass Combat** | Pelo jogo | NVIDIA App / jogo | Até 6x (`Frames=5`) | `10x` (aplica base High Astral + vegetação 2x + SMRT 8/4) |
 | **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) + Ray Reconstruction (`DenoiserMode=1`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
+| **DLSS 4.5 (310.6) DLAA** | DLAA (`100%`) + Ray Reconstruction | `K` (`11`) + OTA | Desligado | Sem override |
+| **DLSS 4.5 (310.6) Quality (K)** | Quality (`66,67%`) + Ray Reconstruction | `K` (`11`) + OTA | 2x (`Frames=1`) | Sem override |
+| **DLSS 4.5 (310.6) Balanced (M)** | Balanced (`58%`) | `M` (`13`) + OTA | 2x (`Frames=1`) | Sem override |
+| **DLSS 4.5 (310.6) Performance (M)** | Performance (`50%`) | `M` (`13`) + OTA | 3x (`Frames=2`) | Sem override |
+| **DLSS 4.5 (310.6) Ultra Perf (L)** | Ultra Performance (`33,33%`) | `L` (`12`) + OTA | 4x (`Frames=3`) | Sem override |
+| **FSR 3/4 Native AA / Quality** | Native AA (`100%`) ou Quality (`66,67%`) + estabilidade AMD | AMD FSR | Desligado (`FI=0`) | Sem override |
+| **FSR 3/4 Quality / Balanced / Perf / Ultra + FG** | `66,67%` / `58%` / `50%` / `33,33%` + estabilidade AMD | AMD FSR | **FSR FI 2x** (`FI=1`, síncrono) | Sem override |
 
 - **Personalização em `DLSS [F2]`:**
   - **Escala:** Pelo jogo, `DLAA / nativo (100%)`, `Quality (66,67%)`, `Balanced (58%)`, `Performance (50%)` ou `Ultra Performance (33,33%)`.

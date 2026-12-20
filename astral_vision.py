@@ -104,6 +104,7 @@ OPTION_FILES = (
     ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon, FG 3x"),
     ("S", "Reduce Stutters.txt", "PSO conservador (sem cortes de efeitos ou logs)"),
     ("@C", "UE5.3 Cine.txt", "@Cine da UE 5.3: Lumen, VSM, texturas, vegetação e pós Cinematic"),
+    ("CPU", "CPU Extreme Mass Vision.txt", "Redução Extrema de CPU + Visão/Mass Combat Máx. (Xeon / Low-IPC)"),
     ("H", "Lumen Performance.txt", "Lumen econômico (menos precisão de luz/reflexos)"),
     ("J", "Foliage Reflections.txt", "Reflexos econômicos na vegetação"),
     ("K", "Crowd Shadows.txt", "Sombras em multidões (menos sombras na neblina)"),
@@ -1125,8 +1126,8 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
                               in_level(profile, level)))
     dlss = mgr.state["dlss"]
     label = dlss_profiles.PRESETS.get(dlss.get("profile"), "configuração inválida") if isinstance(dlss, dict) else "desligado"
-    items.append(MenuItem("8", f"DLSS experimental: {label}", "DLSS (sobrepõe o perfil gráfico)", dlss is not None))
-    items.append(MenuItem("9", "Diagnóstico: DLLs DLSS e chaves de combate (somente leitura)", "DLSS (sobrepõe o perfil gráfico)"))
+    items.append(MenuItem("8", f"DLSS (310.6) / FSR: {label}", "Upscaler (sobrepõe o perfil gráfico)", dlss is not None))
+    items.append(MenuItem("9", "Diagnóstico: DLLs DLSS e chaves de combate (somente leitura)", "Upscaler (sobrepõe o perfil gráfico)"))
     for option in mgr.options:
         active = option.key in mgr.state["options"]
         items.append(MenuItem(option.key, f"[{'X' if active else ' '}] {option.label}",
@@ -1194,7 +1195,9 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
     if "DL" in mgr.state["options"]:
         lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, M, Ray Recon, FG 3x, VSync OFF).", YELLOW))
     if mgr.state["dlss"] is not None:
-        lines.append(paint("⚠ DLSS experimental: VSync OFF; O/T e memória têm prioridade. Não ativa DLSS 5.", YELLOW))
+        is_fsr = mgr.state["dlss"].get("profile") in dlss_profiles.FSR_DEFAULTS
+        label = "FSR experimental" if is_fsr else "DLSS experimental"
+        lines.append(paint(f"⚠ {label}: VSync OFF; O/T e memória têm prioridade. Não instala DLLs.", YELLOW))
     lines += [paint(f"⚠ Aviso: {problem}", YELLOW) for problem in mgr.problems]
     menu_lines = []
     cursor_line = 0
@@ -1270,7 +1273,9 @@ W (Mass PvP Max Vision): combina UE 5.3 + CVars do AION 2 para PvP massivo liso 
 - r.ViewDistanceScale=10.0, r.SkeletalMeshLODRadiusScale=2.0, wp.Runtime.LoadingRangeRatio=1.25
 - Sem limite artificial de MeshVisible.Count (todos os players visíveis conforme o menu do jogo)
 - Corta ControlRig/pets/IK/ragdoll secundários, sombras pesadas, Lumen e nuvens para manter 1% lows altos
-- Aplica também GameUserSettings.ini (ViewDistanceQuality=4, ModelQuality=3) e Scalability.ini""",
+- Aplica também GameUserSettings.ini (ViewDistanceQuality=4, ModelQuality=3) e Scalability.ini
+[CPU] em Opções [F1]: redução extrema de CPU (Xeon 2699 v3 / low-IPC) em qualquer perfil,
+cortando rigs/física/luzes por player/Niagara/substeps mantendo visão 10x, ServerVisible=6000 e NPCs=-1.""",
     "Variantes dos perfis": """\
 TAA                 Otimizações de Temporal Anti-Aliasing; efeitos temporais minimizados
 TSR                 Otimizações de Temporal Super Resolution; nitidez máxima, sem os efeitos do TAA
@@ -1690,8 +1695,8 @@ def diagnostic_menu(mgr: Manager) -> str:
 
 
 def dlss_menu(mgr: Manager) -> str:
-    labels = [*dlss_profiles.PRESETS.values(), "Personalizar perfil DLSS atual", "Desativar overrides DLSS"]
-    choice = select("DLSS experimental — requer plugin/GPU compatíveis; não instala DLSS 5", labels)
+    labels = [*dlss_profiles.PRESETS.values(), "Personalizar camada DLSS/FSR atual", "Desativar camada DLSS/FSR"]
+    choice = select("DLSS (310.6) / FSR — requer GPU/plugin compatíveis; não instala DLSS 5", labels)
     if choice is None:
         return ""
     if choice == len(dlss_profiles.PRESETS) + 1:
@@ -1713,12 +1718,16 @@ def dlss_menu(mgr: Manager) -> str:
             if selected is None:
                 return ""
             config[field] = values[selected]
+    is_fsr = config["profile"] in dlss_profiles.FSR_DEFAULTS
     details = [
         dlss_profiles.PRESETS[config["profile"]],
-        f"SR: {dlss_profiles.MODE_LABELS[config['mode']]} | modelo {dlss_profiles.MODELS[config['model']]}",
-        f"FG: {str(config['frames'] + 1) + 'x' if config['frames'] else 'desligado'} | distância: {config['distance'] or 'sem override'}",
-        "Desliga VSync e resolução dinâmica; solicita Reflex ON. Suporte no AION 2 não validado.",
-        "Seleciona DLSS SR e desliga FSR/XeSS SR e FSR FG; desative outros geradores no jogo.",
+        (f"FSR: {dlss_profiles.MODE_LABELS[config['mode']]} | estabilidade AMD + FI {'2x' if config['frames'] else 'desligado'}"
+         if is_fsr else f"SR: {dlss_profiles.MODE_LABELS[config['mode']]} | modelo {dlss_profiles.MODELS[config['model']]}"),
+        f"FG: {'2x' if (is_fsr and config['frames']) else (str(config['frames'] + 1) + 'x' if config['frames'] else 'desligado')} | distância: {config['distance'] or 'sem override'}",
+        ("Desliga VSync e resolução dinâmica; ativa FSR SR/FI e desliga DLSS/XeSS."
+         if is_fsr else "Desliga VSync e resolução dinâmica; solicita Reflex ON. Suporte no AION 2 não validado."),
+        ("Desative outros geradores no jogo (DLSS/XeSS) e reinicie após aplicar."
+         if is_fsr else "Seleciona DLSS SR e desliga FSR/XeSS SR e FSR FG; desative outros geradores no jogo."),
         "O/T e orçamentos de memória do instalador continuam tendo prioridade; N usa a memória original.",
         "Mass Combat máximo e Character Quality: configure no jogo; nenhuma chave validada.",
     ]

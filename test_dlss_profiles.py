@@ -110,6 +110,45 @@ class DlssProfiles(unittest.TestCase):
         self.assertEqual("2", system["r.Streamline.DLSSG.FramesToGenerate"])
         self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
 
+    def test_dlss310_and_fsr_menu_presets_cover_models_and_mutually_exclude_upscalers(self):
+        for name, expected_model, want_rr in (
+            ("dlss310_dlaa", "11", True),
+            ("dlss310_quality_k", "11", True),
+            ("dlss310_balanced_m", "13", False),
+            ("dlss310_perf_m", "13", False),
+            ("dlss310_ultra_l", "12", False),
+        ):
+            with self.subTest(dlss_preset=name):
+                sections = values(dlss.defaults(name))
+                sys_s = sections["SystemSettings"]
+                self.assertEqual("1", sys_s["r.NGX.DLSS.Enable"])
+                self.assertEqual("0", sys_s["r.FidelityFX.FSR.Enabled"])
+                self.assertEqual("0", sys_s["r.FidelityFX.FI.Enabled"])
+                self.assertEqual(expected_model, sys_s["r.NGX.DLSS.Preset"])
+                self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+                if want_rr:
+                    self.assertEqual("1", sys_s["r.NGX.DLSS.DenoiserMode"])
+                else:
+                    self.assertNotIn("r.NGX.DLSS.DenoiserMode", sys_s)
+
+        for name, expected_q, expected_fi in (
+            ("fsr_native", "0", "0"),
+            ("fsr_quality", "1", "0"),
+            ("fsr_quality_fg", "1", "1"),
+            ("fsr_balanced_fg", "2", "1"),
+            ("fsr_perf_fg", "3", "1"),
+            ("fsr_ultra_fg", "4", "1"),
+        ):
+            with self.subTest(fsr_preset=name):
+                sys_s = values(dlss.defaults(name))["SystemSettings"]
+                self.assertEqual("1", sys_s["r.FidelityFX.FSR.Enabled"])
+                self.assertEqual(expected_q, sys_s["r.FidelityFX.FSR.QualityMode"])
+                self.assertEqual(expected_fi, sys_s["r.FidelityFX.FI.Enabled"])
+                self.assertEqual("0", sys_s["r.FidelityFX.FI.AllowAsyncWorkloads"])
+                self.assertEqual("0", sys_s["r.NGX.DLSS.Enable"])
+                self.assertEqual("0", sys_s["r.Streamline.DLSSG.Enable"])
+                self.assertEqual("0", sys_s["r.XeSS.Enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

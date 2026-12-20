@@ -12,3 +12,6 @@ __pycache__/
 # Certificados nunca entram no repositório
 *.pfx
 *.cer
+
+# Arquivos .ini brutos extraídos do cliente AION 2 (referência local)
+extracted_aion2_inis/

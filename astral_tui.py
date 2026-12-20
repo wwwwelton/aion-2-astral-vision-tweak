@@ -260,7 +260,7 @@ class AstralApp(App[None]):
 
     BINDINGS = [
         Binding("f1", "tab('tab-options')", "Opções"),
-        Binding("f2", "tab('tab-dlss')", "DLSS"),
+        Binding("f2", "tab('tab-dlss')", "DLSS/FSR"),
         Binding("f3", "tab('tab-diag')", "Diagnóstico"),
         Binding("f4", "tab('tab-other')", "Outros INIs"),
         Binding("f5", "tab('tab-backups')", "Backups"),
@@ -322,19 +322,19 @@ class AstralApp(App[None]):
                             yield SelectionList[str](id="options")
                             with VerticalScroll(id="option-help-box"):
                                 yield Static(id="option-help")
-                    with TabPane("DLSS [F2]", id="tab-dlss"):
+                    with TabPane("DLSS / FSR [F2]", id="tab-dlss"):
                         with VerticalScroll():
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Preset base", classes="field-label")
+                                    yield Static("Preset base (DLSS 310.6 / FSR 3-4)", classes="field-label")
                                     yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
                                     yield Static("Escala", classes="field-label")
                                     yield Select(DLSS_MODE_CHOICES, value="balanced", id="dlss-mode", allow_blank=False)
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Modelo SR", classes="field-label")
-                                    yield Select(DLSS_MODEL_CHOICES, value=11, id="dlss-model", allow_blank=False)
+                                    yield Static("Modelo SR (DLSS)", classes="field-label")
+                                    yield Select(DLSS_MODEL_CHOICES, value=13, id="dlss-model", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
                                     yield Static("Frame Generation", classes="field-label")
                                     yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
@@ -342,8 +342,8 @@ class AstralApp(App[None]):
                                     yield Static("Distância", classes="field-label")
                                     yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
                             with Horizontal(classes="toolbar"):
-                                yield Button("Aplicar camada DLSS", id="dlss-apply", compact=True, variant="primary")
-                                yield Button("Desativar camada DLSS", id="dlss-clear", compact=True, variant="error")
+                                yield Button("Aplicar camada DLSS / FSR", id="dlss-apply", compact=True, variant="primary")
+                                yield Button("Desativar camada", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         with Horizontal(classes="toolbar"):
@@ -519,7 +519,7 @@ class AstralApp(App[None]):
         chip_dlss = self.query_one("#chip-dlss", Static)
         chip_dlss.set_classes(["chip", "ok" if dlss else "off"])
         dlss_label = dlss_profiles.PRESETS.get(dlss["profile"], "ativo") if isinstance(dlss, dict) else "desligado"
-        chip_dlss.update(f"DLSS: {dlss_label.split(':', 1)[0]}")
+        chip_dlss.update(f"Upscaler: {dlss_label.split(':', 1)[0]}")
 
         gpu_text = ("Memória: original (N)" if "N" in self.mgr.state["options"]
                     else f"{self.mgr.gpu.name} ({self.mgr.gpu.memory_mb / 1024:.0f} GB)"
@@ -546,7 +546,7 @@ class AstralApp(App[None]):
 
         self._sync_options(opts)
         self.query_one("#dlss-info", Static).update(
-            Text(f"Camada atual: {dlss_label}" if dlss else "Camada DLSS: desligada", style=TEAL if dlss else MUTED))
+            Text(f"Camada ativa: {dlss_label}" if dlss else "Camada DLSS / FSR: desligada", style=TEAL if dlss else MUTED))
 
         if refresh_heavy:
             self._backups_dirty = True

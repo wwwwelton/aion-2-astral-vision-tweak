@@ -827,5 +827,23 @@ class NewProfilesAndModernTui(unittest.TestCase):
         self.assertEqual("1", ms["a.parallelanimevaluation"])
         self.assertNotIn("g.optimizechar.meshvisible.count", ms)
 
+    def test_cpu_extreme_option_cuts_cpu_waste_while_keeping_max_visibility(self):
+        ini = installed("3- Normal/Lumen OFF/Astral Shadows/Astral Clouds/TSR (Recommended)", ["CPU"])
+        sys_s = ini["SystemSettings"]
+        self.assertEqual("10.0", sys_s["r.viewdistancescale"])
+        self.assertEqual("6000", sys_s["g.optimizechar.servervisible.length"])
+        self.assertEqual("140", sys_s["g.optimizechar.meshvisible.count"])
+        self.assertEqual("-1", sys_s["g.optimizechar.meshvisible.normalnpc.count"])
+        self.assertEqual("1", sys_s["r.emitterspawnratescale"])
+        self.assertEqual("1", sys_s["a.uro.enable"])
+        self.assertEqual("4.0", sys_s["a.budget.maxdynamicbudgetinms"])
+        self.assertEqual("1", sys_s["a.parallelanimevaluation"])
+        self.assertEqual("1", sys_s["r.parallelinitviews"])
+        self.assertEqual("false", sys_s["g.char.lightonplayer"])
+        self.assertEqual("0", sys_s["g.damagemotion.bonephysicalhitenable"])
+        self.assertEqual("1.0", sys_s["fx.budget.gamethread"])
+        self.assertEqual("2", ini["/Script/Engine.PhysicsSettings"]["maxsubsteps"])
+        self.assertEqual("3", ini["/Script/Engine.StreamingSettings"]["s.adaptiveaddtoworld.addtoworldtimeslicemax"])
+
 if __name__ == "__main__":
     unittest.main()

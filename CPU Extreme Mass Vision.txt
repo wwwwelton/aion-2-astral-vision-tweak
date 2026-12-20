@@ -1,0 +1,106 @@
+; CPU Extreme Reduction + Max View Distance & Mass Combat Visibility (UE 5.3 + AION 2)
+; Derived directly from AION 2 cooked DefaultScalability.ini, DefaultEngine.ini,
+; DefaultDeviceProfiles.ini and ConsoleVariablesGame.ini + UE 5.3 parallel TaskGraph.
+; Target: Eliminate GameThread/RenderThread CPU bottlenecks on low-IPC / multi-core CPUs
+; (e.g. Intel Xeon E5-2699 v3 18c/36t) while keeping players, mobs and combat effects
+; visible at maximum distance. Tip: keep [X] and [M] OFF to avoid RAM spikes and URO=0.
+
+; --- Maximum View Distance & Player/Mob Visibility (from @Cine MassiveGameQuality) ---
+r.ViewDistanceScale=10.0
+r.SkeletalMeshLODBias=0
+r.SkeletalMeshLODRadiusScale=2.0
+r.StaticMeshLODDistanceScale=0.5
+r.SkeletalMesh.UseLODs=1
+wp.Runtime.LoadingRangeRatio=1.0
+g.OptimizeChar.ServerVisible.MinLength=2500
+g.OptimizeChar.ServerVisible.Length=6000
+g.OptimizeChar.MeshVisible.Count=140
+g.OptimizeChar.MeshVisible.NormalNPC.Count=-1
+r.EmitterSpawnRateScale=1
+
+; --- Extreme Crowd CPU Waste Cuts (Cosmetic Rigs, Physics, Pets, IK, Player Lights) ---
+g.OptimizeChar.Other.ControlRigBodyEnable=false
+g.OptimizeChar.Other.ControlRigCapeEnable=false
+g.OptimizeChar.Other.ControlRigPantsEnable=false
+g.OptimizeChar.Other.ControlRigWeaponEnable=false
+g.OptimizeChar.MeshCollision.Count=0
+g.OptimizeChar.MeshCollision.Distance=0.0
+g.OptimizeChar.PetSpawn.Count=0
+g.OptimizeChar.IK.Count=0
+g.OptimizeChar.Flux.Count=0
+g.OptimizeChar.Flux.Distance=0.0
+g.OptimizeChar.LightMovement.Count=0
+g.OptimizeChar.LightMovement.Distance=0.0
+g.char.LightOnPlayer=false
+g.Ragdoll.Enable=false
+g.DamageMotion.AdditinalPhysicalHitEnable=false
+g.DamageMotion.BonePhysicalHitEnable=0
+g.Accessory.DefineDistanceCullData="30:400, 10:250"
+g.VisualWear.DefineDistanceCullData="30:1800, 10:800"
+r.InstancedDecal.SpawnFootprint=0
+
+; --- Tight Animation Budget + Multi-Core Parallelism (Xeon / Many-Core Offload) ---
+a.URO.Enable=1
+a.Budget.Enabled=1
+a.Budget.UseDynamicBudget=1
+a.Budget.MinDynamicBudgetInMs=1.5
+a.Budget.MaxDynamicBudgetInMs=4.0
+a.Budget.DynamicBudgetRate=0.350
+a.Budget.MaxTickRate=30
+a.Budget.MaxInterpolatedComponents=40
+a.RuntimeLeaderPose.Sig.TargetSignificanceLevel=9.0
+a.ParallelAnimEvaluation=1
+a.ParallelAnimUpdate=1
+a.ParallelAnimInterpolation=1
+a.ParallelAnimCompletion=1
+a.ParallelBlendPhysics=1
+
+; --- RenderThread Draw Calls, Occlusion & Character Shadow CPU Cuts ---
+r.AllowOcclusionQueries=1
+r.HZBOcclusion=1
+r.ParallelInitViews=1
+r.ParallelShadows=1
+r.ParallelTranslucency=1
+r.RHICmdBypass=0
+g.OptimizeChar.OptimizeCharSimpleShadow.Type=1
+g.OptimizeChar.OptimizeCharSimpleShadow.DynamicDistance=0
+r.Shadow.CachedShadowsCastFromMovablePrimitives=0
+r.Shadow.MaxNumPointShadowCacheUpdatesPerFrame=1
+r.Shadow.MaxNumSpotShadowCacheUpdatesPerFrame=1
+r.Shadow.PerObject=0
+r.ContactShadows=0
+r.CapsuleShadows=0
+r.AllowLocalLightsCastShadows=0
+
+; --- Niagara FX, HairStrands, Interactive Water/Foliage & UI CPU Caps ---
+g.ActContainer.FXVisiblePriority=1
+fx.Budget.Enabled=1
+fx.Budget.GameThread=1.0
+fx.Budget.GameThreadConcurrent=8
+fx.Budget.RenderThread=1.0
+fx.Niagara.QualityLevel=0
+fx.Niagara.MaxTubeSubdivisions=2
+r.AIS.Foliage.Toggle=false
+r.AIS.Water.Toggle=false
+r.AIS.SimpleWater.Toggle=false
+r.FluidFlux.UseWetCausticsDecal=0
+r.FluidFlux.WaveUpdateFramerate=5
+r.HairStrands.Enable=0
+r.HairStrands.Simulation=0
+r.HairStrands.VisibilityPPLL=0
+r.HairStrands.Components.FakeDeepShadow=0
+Slate.EnableGlobalInvalidation=1
+UMG.AsyncAnimationControlFlow=True
+
+[/Script/Engine.StreamingSettings]
+s.AsyncLoadingThreadEnabled=True
+s.EventDrivenLoaderEnabled=True
+s.UseBackgroundLevelStreaming=True
+s.LevelStreamingActorsUpdateTimeLimit=2.0
+s.LevelStreamingComponentsRegistrationGranularity=5
+s.AdaptiveAddToWorld.Enabled=1
+s.AdaptiveAddToWorld.AddToWorldTimeSliceMin=1
+s.AdaptiveAddToWorld.AddToWorldTimeSliceMax=3
+
+[/Script/Engine.PhysicsSettings]
+MaxSubsteps=2
