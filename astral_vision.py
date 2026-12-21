@@ -30,6 +30,7 @@ import sibling_ini
 import dlss_profiles
 import profile_bundle
 import config_lock
+import windows_optimizer
 
 APP = "Astral Vision"
 INI_NAME = "Engine.ini"
@@ -578,6 +579,7 @@ class Manager:
             "original_missing": False,
             "original_readonly": False,
             "sign_asked": None,  # hash do .exe já perguntado: cada versão publicada tem certificado próprio
+            "focus_boost": False,
         }
         if self.state_path.is_file():
             try:
@@ -1171,6 +1173,7 @@ def menu_items(mgr: Manager) -> list[MenuItem]:
         MenuItem("B", "Criar backup agora", group),
         MenuItem("R", "Restaurar um backup", group),
         MenuItem("I", "Editar/restaurar outros .ini nesta pasta (backup antes de gravar)", group),
+        MenuItem("WIN", "Windows / Energia (2699 v3, HVCI OFF e Boost ao focar AION 2)", group),
     ]
     if own_exe():
         items.append(MenuItem("C", "Assinatura e certificado do .exe", group))
@@ -1386,6 +1389,24 @@ Upscaler                  TSR, FSR, DLSS ou XeSS
 
 Para reduzir a sensibilidade à luz:
 Accessibility > Visual Assist > White Point Reduction""",
+    "Windows & Xeon 2699 v3": """\
+Na aba Windows [F7] (ou item WIN no menu legado), o Astral Vision integra:
+1. Boost automático ao focar AION 2 (sem precisar de Admin):
+   - Detecta quando o AION 2 entra em primeiro plano (sem abrir/injetar no processo).
+   - Troca o plano do Windows para Desempenho Máximo / Alto Desempenho e coloca
+     a GPU NVIDIA em Preferência por desempenho máximo (via NVAPI).
+   - Ao dar Alt+Tab ou fechar o jogo (ou o Astral Vision), restaura automaticamente
+     o plano de energia e o modo da GPU originais.
+   - Também pode ser rodado direto via terminal/atalho: AstralVision.exe --focus-boost
+2. Otimizações globais do Windows (com backup JSON 100% reversível, via UAC):
+   - Plano Desempenho Máximo + Core Parking OFF + clock mínimo 100% + PCIe ASPM OFF
+   - GPU NVIDIA em Preferência por desempenho máximo + preferência Alto Desempenho
+   - HAGS ON (obrigatório p/ DLSS FG 2x/3x na RTX 5070), Modo de Jogo ON, DVR OFF
+   - MMCSS Games otimizado e remoção de HPET forçado (useplatformclock)
+   - Segurança do Windows > Isolamento de Núcleo (HVCI): desligado por padrão
+     (+8% a +20% em Xeon Haswell sem MBEC; exige reiniciar e pode ser revertido).
+   - Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): desligadas por
+     padrão (+5% a +12% de IPC/syscalls em Haswell; exige reiniciar e é reversível).""",
     "Steam Launch Options": f"""\
 Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 
@@ -1782,10 +1803,81 @@ def dlss_menu(mgr: Manager) -> str:
     return mgr.set_dlss(config)
 
 
+def apply_windows_low_ipc(*, disable_hvci: bool = True, disable_mitigations: bool = True) -> str:
+    if windows_optimizer.is_admin():
+        return windows_optimizer.apply_optimizations(
+            disable_hvci=disable_hvci, disable_mitigations=disable_mitigations
+        )
+    args = ["--win-apply"]
+    if not disable_hvci:
+        args.append("--keep-hvci")
+    if not disable_mitigations:
+        args.append("--keep-mitigations")
+    return windows_optimizer.run_elevated_action(args)
+
+
+def revert_windows_low_ipc() -> str:
+    if windows_optimizer.is_admin():
+        return windows_optimizer.revert_optimizations()
+    return windows_optimizer.run_elevated_action(["--win-revert"])
+
+
+def windows_menu(mgr: Manager) -> str:
+    choice = select(
+        "Windows / Energia (Xeon 2699 v3 + GPU Máx.)",
+        [
+            "Diagnosticar Windows (somente leitura)",
+            "Aplicar otimizações do Windows (HVCI + Spectre/Meltdown OFF por padrão + backup + UAC)",
+            "Aplicar otimizações do Windows mantendo HVCI e Spectre/Meltdown ligados",
+            "Reverter backup do Windows (Admin + UAC)",
+            "Iniciar Monitor de Foco AION 2 (Energia Máx. CPU + GPU enquanto em foco)",
+            "Voltar",
+        ],
+        0,
+    )
+    if choice in (None, 5):
+        return ""
+    if choice == 0:
+        rows = [f"{item}: {val}" for item, val in windows_optimizer.inspect_windows()]
+        select("Diagnóstico Windows (Esc para voltar)", rows)
+        return ""
+    if choice in (1, 2):
+        disable_sec = (choice == 1)
+        prompt = windows_optimizer.WIN_OPTIMIZE_CONFIRM if disable_sec else (
+            windows_optimizer.WIN_OPTIMIZE_CONFIRM + "\n(HVCI e Mitigações Spectre/Meltdown serão MANTIDOS ligados.)"
+        )
+        if select(prompt, ["Aplicar com backup (UAC)", "Cancelar"], 1) != 0:
+            return ""
+        return apply_windows_low_ipc(disable_hvci=disable_sec, disable_mitigations=disable_sec)
+    if choice == 3:
+        if select("Restaurar backup do Windows (plano de energia, GPU, HAGS, MMCSS e HVCI)?",
+                  ["Restaurar (UAC)", "Cancelar"], 1) != 0:
+            return ""
+        return revert_windows_low_ipc()
+    if choice == 4:
+        booster = windows_optimizer.GameFocusBooster()
+        booster.start()
+        try:
+            draw([
+                paint("Monitor de Foco AION 2 ATIVO", BOLD, BRIGHT_GREEN),
+                "Quando o AION 2 estiver em foco: Plano de Maior Energia + GPU NVIDIA Máxima.",
+                "Ao sair do foco ou encerrar aqui, tudo é restaurado automaticamente.",
+                "",
+                paint("Pressione qualquer tecla para parar e restaurar...", DIM),
+            ])
+            read_key()
+        finally:
+            booster.stop()
+        return "Monitor de Foco AION 2 encerrado; plano de energia e GPU restaurados."
+    return ""
+
+
 def handle(mgr: Manager, key: str) -> str:
     if key == "D":
         tips_menu()
         return ""
+    if key == "WIN":
+        return windows_menu(mgr)
     if key == "C":
         exe = own_exe()
         return signature_menu(exe, read_signature(exe))
@@ -1863,15 +1955,73 @@ def fail(text: str) -> int:
     return 1
 
 
+def _write_win_result(path: str | None, ok: bool, message: str) -> None:
+    if not path:
+        return
+    Path(path).write_text(json.dumps({"ok": ok, "message": message}, ensure_ascii=False), encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=f"{APP}: perfis do Engine.ini do AION 2 Global (Steam)")
     parser.add_argument("--ini", help="Caminho do Engine.ini (padrão: %%LOCALAPPDATA%%\\AION2\\Saved_Steam\\Config\\Windows)")
     parser.add_argument("--profiles", help="Pasta com os perfis (padrão: pasta do programa, pasta atual, embutidos)")
+    parser.add_argument("--win-check", action="store_true", help="Mostra diagnóstico de energia/Windows e sai")
+    parser.add_argument("--win-apply", action="store_true", help="Aplica otimizações reversíveis do Windows (requer Admin)")
+    parser.add_argument("--keep-hvci", action="store_true", help="Com --win-apply, mantém o Isolamento de Núcleo (HVCI)")
+    parser.add_argument("--keep-mitigations", action="store_true", help="Com --win-apply, mantém mitigações Spectre/Meltdown")
+    parser.add_argument("--win-revert", action="store_true", help="Reverte o backup de otimizações do Windows (requer Admin)")
+    parser.add_argument("--win-result", help=argparse.SUPPRESS)
+    parser.add_argument("--focus-boost", action="store_true", help="Monitora o foco do AION 2 e aplica energia máxima CPU+GPU")
     args = parser.parse_args()
 
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+
+    if args.win_check:
+        for item, val in windows_optimizer.inspect_windows():
+            print(f"{item}: {val}")
+        return 0
+    if args.win_apply:
+        try:
+            msg = apply_windows_low_ipc(
+                disable_hvci=not args.keep_hvci,
+                disable_mitigations=not args.keep_mitigations,
+            )
+            _write_win_result(args.win_result, True, msg)
+            print(msg)
+            return 0
+        except Exception as error:
+            _write_win_result(args.win_result, False, str(error))
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
+    if args.win_revert:
+        try:
+            msg = revert_windows_low_ipc()
+            _write_win_result(args.win_result, True, msg)
+            print(msg)
+            return 0
+        except Exception as error:
+            _write_win_result(args.win_result, False, str(error))
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
+    if args.focus_boost:
+        def _log_change(_active: bool, status: str) -> None:
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] {status}", flush=True)
+
+        booster = windows_optimizer.GameFocusBooster(on_change=_log_change)
+        print("Monitor de Foco AION 2 iniciado (Ctrl+C para encerrar e restaurar)...", flush=True)
+        booster.start()
+        try:
+            while True:
+                time.sleep(1.0)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            booster.stop()
+            print("Encerrado: plano de energia e GPU restaurados.", flush=True)
+        return 0
+
     enable_vt()
 
     ini = Path(args.ini) if args.ini else default_ini()

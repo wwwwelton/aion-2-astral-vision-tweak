@@ -109,7 +109,7 @@ if ($Stage -ne "Sign") {
         "textual.widgets.option_list",
         "textual.widgets.selection_list"
     )
-    $IncludeArgs = @("--include-module=astral_tui", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
+    $IncludeArgs = @("--include-module=astral_tui", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
     foreach ($Mod in $WidgetModules) {
         $IncludeArgs += "--include-module=$Mod"
     }

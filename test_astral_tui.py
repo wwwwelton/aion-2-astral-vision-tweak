@@ -49,6 +49,10 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(any(label.startswith("W-") for label in labels))
 
                 self.assertIn("LI- CPU Low IPC Tunning", labels)
+                # Windows [F7] tab and HVCI + Spectre/Meltdown switches default ON
+                self.assertTrue(app.query_one("#win-hvci-switch").value)
+                self.assertTrue(app.query_one("#win-mitigations-switch").value)
+                self.assertFalse(app.query_one("#win-focus-switch").value)
 
                 # Install W- Mass PvP Max Vision via confirmation modal
                 w_node = next(n for n in all_nodes if str(n.label).startswith("W-"))

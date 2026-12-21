@@ -91,6 +91,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
 | `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e `-auto`), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
 | `F6` | Aba **Dicas**: lê os guias do app e copia **Steam Launch Options** ou textos inteiros para a área de transferência |
+| `F7` | Aba **Windows**: ativa o **Monitor de Foco AION 2** (aplica plano de maior energia do Windows + energia máxima da GPU NVIDIA somente quando o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do sistema e aplica/reverte otimizações globais do Windows com backup JSON (Core Parking OFF, HAGS ON, MMCSS Games, **Isolamento de Núcleo / HVCI OFF** e **Mitigações Spectre/Meltdown OFF** por padrão, com UAC) |
 | Aba **Assinatura** | Exibe status da assinatura do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
 | `P` | Alterna `Engine.ini` como **somente leitura** |
 | `B` | Cria um backup manual com timestamp do `Engine.ini` |
@@ -462,8 +463,12 @@ O certificado público vai embutido no `.exe`, enquanto a chave privada permanec
 
 ```text
 AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA]
+AstralVision.exe --focus-boost
+AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | --win-revert
 ```
 
+- `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar.
+- `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
 - Pastas de perfil (`0-` a `7-`, `PT-`, `W-` e `LI-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
 - Para rodar pelo código-fonte em Python (com a interface Textual listada em [requirements.txt](requirements.txt)):
   ```powershell

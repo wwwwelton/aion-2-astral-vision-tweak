@@ -32,6 +32,7 @@ from textual.widgets.selection_list import Selection
 import astral_vision as core
 import dlss_profiles
 import sibling_ini
+import windows_optimizer
 
 INK, MUTED = "#E2E8F0", "#8FA3BF"
 TEAL, PURPLE, PINK = "#5EEAD4", "#C084FC", "#F472B6"
@@ -265,6 +266,7 @@ class AstralApp(App[None]):
         Binding("f4", "tab('tab-other')", "Outros INIs"),
         Binding("f5", "tab('tab-backups')", "Backups"),
         Binding("f6", "tab('tab-tips')", "Dicas"),
+        Binding("f7", "tab('tab-windows')", "Windows"),
         Binding("i", "install_selected", "Instalar"),
         Binding("p", "toggle_readonly", "Leitura"),
         Binding("b", "create_backup", "Backup"),
@@ -289,7 +291,9 @@ class AstralApp(App[None]):
         self.selected_tip_title: str = ""
         self._backups_dirty: bool = True
         self._other_dirty: bool = True
+        self._win_dirty: bool = True
         self._sig_loaded: bool = False
+        self.focus_booster = windows_optimizer.GameFocusBooster(on_change=self._on_focus_boost_change)
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -300,7 +304,8 @@ class AstralApp(App[None]):
             yield Static(id="chip-game", classes="chip")
             yield Static(id="chip-ro", classes="chip")
             yield Static(id="chip-dlss", classes="chip")
-            yield Static(Text(_shorten_left(str(self.mgr.ini), 58)), id="ini-path")
+            yield Static(id="chip-boost", classes="chip")
+            yield Static(Text(_shorten_left(str(self.mgr.ini), 48)), id="ini-path")
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 tree: Tree[str] = Tree("Perfis", id="profiles")
@@ -381,6 +386,22 @@ class AstralApp(App[None]):
                                     yield Button("Copiar texto da dica", id="tip-copy-all", compact=True)
                                 with VerticalScroll(id="tips-body-box"):
                                     yield Static(id="tips-body")
+                    with TabPane("Windows [F7]", id="tab-windows"):
+                        with Horizontal(classes="switch-row"):
+                            yield Switch(id="win-focus-switch")
+                            yield Static("Boost ao focar AION 2 (Energia Máx. CPU + GPU NVIDIA; restaura ao sair do foco)")
+                        with Horizontal(classes="switch-row"):
+                            yield Switch(value=True, id="win-hvci-switch")
+                            yield Static("Desligar Segurança do Windows > Isolamento de Núcleo (HVCI) por padrão ao aplicar")
+                        with Horizontal(classes="switch-row"):
+                            yield Switch(value=True, id="win-mitigations-switch")
+                            yield Static("Desligar mitigações CPU Spectre/Meltdown (FeatureSettingsOverride=3) por padrão ao aplicar")
+                        yield Static(id="win-focus-status")
+                        with Horizontal(classes="toolbar"):
+                            yield Button("Atualizar diagnóstico", id="win-refresh", compact=True)
+                            yield Button("Aplicar otimizações (Admin + backup)", id="win-apply", compact=True, variant="primary")
+                            yield Button("Reverter backup", id="win-revert", compact=True, variant="error")
+                        yield DataTable(id="win-table", cursor_type="row", zebra_stripes=True)
                     if core.own_exe() is not None:
                         with TabPane("Assinatura", id="tab-signature"):
                             yield Static(id="signature-text")
@@ -396,17 +417,75 @@ class AstralApp(App[None]):
         other.add_columns("Seção", "Chave", "Valor")
         backups = self.query_one("#backups-table", DataTable)
         backups.add_columns("Arquivo", "Data / Hora", "Tipo")
+        win_table = self.query_one("#win-table", DataTable)
+        win_table.add_columns("Recurso Windows / Energia", "Estado atual")
 
         self._populate_tree()
         self._populate_options()
         self._populate_tips()
         self._sync_dlss_controls(self.mgr.state["dlss"] or dlss_profiles.defaults("balanced"))
+        if self.mgr.state.get("focus_boost"):
+            self.focus_booster.start()
+        self._update_focus_boost_ui()
         self._refresh(refresh_heavy=True)
         if self.first_message:
             self.notify(self.first_message)
         for problem in self.mgr.problems:
             self.notify(problem, severity="warning")
         self._start_signature_worker(prompt_first_run=True)
+
+    def on_unmount(self) -> None:
+        self.focus_booster.stop()
+
+    def _on_focus_boost_change(self, _active: bool, _status: str) -> None:
+        try:
+            self.call_from_thread(self._update_focus_boost_ui)
+        except Exception:
+            pass
+
+    def _update_focus_boost_ui(self) -> None:
+        if not self.is_mounted:
+            return
+        chip = self.query_one("#chip-boost", Static)
+        if self.focus_booster.boost_active:
+            chip.set_classes(["chip", "ok"])
+            chip.update("Foco AION 2: BOOST ATIVO")
+        elif self.focus_booster.running:
+            chip.set_classes(["chip", "warn"])
+            chip.update("Foco AION 2: ON")
+        else:
+            chip.set_classes(["chip", "off"])
+            chip.update("Foco AION 2: OFF")
+        sw = self.query_one("#win-focus-switch", Switch)
+        with sw.prevent(Switch.Changed):
+            sw.value = self.focus_booster.running
+        self.query_one("#win-focus-status", Static).update(
+            Text(f"Monitor de Foco: {self.focus_booster.last_status}",
+                 style=GREEN if self.focus_booster.boost_active else (TEAL if self.focus_booster.running else MUTED))
+        )
+
+    def _refresh_windows_diag(self) -> None:
+        table = self.query_one("#win-table", DataTable)
+        table.clear()
+        table.add_row("Verificando...", "Consultando planos de energia, GPU NVIDIA e Windows...")
+
+        def work() -> None:
+            try:
+                rows = windows_optimizer.inspect_windows()
+            except Exception as error:
+                rows = [("Erro", str(error))]
+            self.call_from_thread(self._apply_windows_diag, rows)
+
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _apply_windows_diag(self, rows: list[tuple[str, str]]) -> None:
+        if not self.is_mounted:
+            return
+        table = self.query_one("#win-table", DataTable)
+        table.clear()
+        for item, value in rows:
+            table.add_row(item, value)
+        self._win_dirty = False
 
     def _populate_tree(self) -> None:
         tree = self.query_one("#profiles", Tree)
@@ -641,7 +720,7 @@ class AstralApp(App[None]):
             msg = fn()
             if msg:
                 self.notify(msg)
-        except (OSError, ValueError, core.GameRunning) as error:
+        except (OSError, ValueError, RuntimeError, core.GameRunning) as error:
             self.notify(str(error), severity="error")
         finally:
             self._refresh()
@@ -668,6 +747,8 @@ class AstralApp(App[None]):
             self._refresh_backups()
         elif event.pane.id == "tab-other" and self._other_dirty:
             self._refresh_other_files()
+        elif event.pane.id == "tab-windows" and self._win_dirty:
+            self._refresh_windows_diag()
         elif event.pane.id == "tab-signature" and not self._sig_loaded:
             self._start_signature_worker(prompt_first_run=False)
 
@@ -895,6 +976,66 @@ class AstralApp(App[None]):
     def on_tip_copy_all(self) -> None:
         if self.selected_tip_title in core.TIPS:
             self._copy_text(core.TIPS[self.selected_tip_title], "Dica")
+
+    @on(Switch.Changed, "#win-focus-switch")
+    def on_win_focus_switch(self, event: Switch.Changed) -> None:
+        if event.value:
+            self.focus_booster.start()
+            self.notify("Monitor de Foco AION 2 ativado (CPU + GPU Máx. enquanto o jogo estiver em foco).")
+        else:
+            self.focus_booster.stop()
+            self.notify("Monitor de Foco AION 2 desativado; energia restaurada.")
+        self.mgr.state["focus_boost"] = bool(event.value)
+        try:
+            self.mgr.save_state()
+        except OSError:
+            pass
+        self._update_focus_boost_ui()
+
+    @on(Button.Pressed, "#win-refresh")
+    def on_win_refresh(self) -> None:
+        self._refresh_windows_diag()
+
+    @on(Button.Pressed, "#win-apply")
+    def on_win_apply(self) -> None:
+        disable_hvci = bool(self.query_one("#win-hvci-switch", Switch).value)
+        disable_mitigations = bool(self.query_one("#win-mitigations-switch", Switch).value)
+        notes = []
+        if not disable_hvci:
+            notes.append("Isolamento de Núcleo (HVCI) será MANTIDO ligado.")
+        if not disable_mitigations:
+            notes.append("Mitigações Spectre/Meltdown serão MANTIDAS ligadas.")
+        text = windows_optimizer.WIN_OPTIMIZE_CONFIRM + ("\n" + " ".join(notes) if notes else "")
+
+        def do_apply() -> str:
+            msg = core.apply_windows_low_ipc(
+                disable_hvci=disable_hvci, disable_mitigations=disable_mitigations
+            )
+            self._win_dirty = True
+            self._refresh_windows_diag()
+            return msg
+
+        self.push_screen(
+            ConfirmScreen("Aplicar otimizações do Windows?", text, "Aplicar (UAC + backup)", "Cancelar"),
+            lambda ok: ok and self._run_action(do_apply),
+        )
+
+    @on(Button.Pressed, "#win-revert")
+    def on_win_revert(self) -> None:
+        def do_revert() -> str:
+            msg = core.revert_windows_low_ipc()
+            self._win_dirty = True
+            self._refresh_windows_diag()
+            return msg
+
+        self.push_screen(
+            ConfirmScreen(
+                "Reverter otimizações do Windows?",
+                "Restaura plano de energia, modo de energia NVIDIA, HAGS, MMCSS, HPET e HVCI do backup JSON.",
+                "Reverter (UAC)", "Cancelar", danger=True,
+            ),
+            lambda ok: ok and self._run_action(do_revert),
+        )
 
     @on(Button.Pressed, "#cert-install")
     def _cert_install(self) -> None:

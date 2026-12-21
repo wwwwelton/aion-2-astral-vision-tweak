@@ -683,7 +683,10 @@ class LowIPCProfile(unittest.TestCase):
             self.assertEqual(["S"], mgr.state["options"])
             text = engine.read_text(encoding="utf-8")
             for line in ("r.ViewDistanceScale=10.0", "r.Streaming.PoolSize=-1", "r.OneFrameThreadLag=1",
-                         "r.StaticMeshLODDistanceScale=2.0", "r.SkeletalMeshLODRadiusScale=1.0"):
+                         "r.StaticMeshLODDistanceScale=2.0", "r.SkeletalMeshLODRadiusScale=1.0",
+                         "Slate.EnableGlobalInvalidation=1", "UMG.AsyncAnimationControlFlow=True",
+                         "r.HairStrands.Enable=0", "wp.Runtime.LoadingRangeRatio=1.0",
+                         "s.AdaptiveAddToWorld.Enabled=1", "a.ParallelBlendPhysics=1"):
                 self.assertIn(line, text)
             self.assertNotIn("r.ViewDistanceScale=0.4", text)
             for item in ("ServerVisible.MinLength=2500", "ServerVisible.Length=6000",
