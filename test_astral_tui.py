@@ -21,7 +21,14 @@ REPO = Path(__file__).resolve().parent
 
 class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
     async def test_tree_options_dlss_diag_and_bundle_install_uninstall(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(core, "require_game_closed"):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(core, "require_game_closed"),
+            patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
+                "installed": False, "startup_cmd": None, "running": False,
+                "pid": None, "boost_active": False, "status": "Desligado",
+            }),
+        ):
             root = Path(folder)
             engine = root / "Engine.ini"
             game = root / "GameUserSettings.ini"

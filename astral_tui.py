@@ -209,20 +209,20 @@ class AstralApp(App[None]):
     #sidebar { width: 34%; min-width: 28; max-width: 46; height: 100%; margin-right: 1; }
     #profiles {
         height: 1fr; background: $surface; padding: 0 1;
-        border: round $secondary 50%; border-title-color: $secondary;
+        border: solid $secondary 50%; border-title-color: $secondary;
     }
-    #profiles:focus { border: round $secondary; }
+    #profiles:focus { border: solid $secondary; }
     #profile-help { height: auto; min-height: 2; max-height: 4; padding: 0 1; color: $foreground-muted; background: $surface; }
 
     #main { width: 1fr; height: 100%; }
     #current {
         height: auto; padding: 0 1; margin-bottom: 1; background: $surface;
-        border: round $secondary 50%; border-title-color: $secondary;
+        border: solid $secondary 50%; border-title-color: $secondary;
     }
     #current-actions { height: auto; margin-top: 1; }
     #current-actions Button { margin-right: 1; }
 
-    #tabs { height: 1fr; background: $surface; border: round $panel; }
+    #tabs { height: 1fr; background: $surface; border: solid $panel; }
     #options-pane { height: 1fr; }
     #options { width: 58%; height: 100%; }
     #option-help-box { width: 42%; height: 100%; padding: 0 1; border-left: solid $panel; }
@@ -250,7 +250,7 @@ class AstralApp(App[None]):
     ModalScreen { align: center middle; background: $background 75%; }
     #dialog {
         width: 72; max-width: 90%; height: auto; max-height: 85%;
-        background: $surface; padding: 1 2; border: round $primary;
+        background: $surface; padding: 1 2; border: solid $primary;
     }
     #dialog-heading { margin-bottom: 1; }
     #dialog-text { margin-bottom: 1; }
@@ -293,7 +293,6 @@ class AstralApp(App[None]):
         self._other_dirty: bool = True
         self._win_dirty: bool = True
         self._sig_loaded: bool = False
-        self.focus_booster = windows_optimizer.GameFocusBooster(on_change=self._on_focus_boost_change)
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -309,6 +308,9 @@ class AstralApp(App[None]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 tree: Tree[str] = Tree("Perfis", id="profiles")
+                if not core.console_has_full_unicode():
+                    tree.ICON_NODE = "+ "
+                    tree.ICON_NODE_EXPANDED = "- "
                 tree.border_title = "Perfis (0-7, PT, W, LI)"
                 yield tree
                 yield Static(id="profile-help")
@@ -389,7 +391,7 @@ class AstralApp(App[None]):
                     with TabPane("Windows [F7]", id="tab-windows"):
                         with Horizontal(classes="switch-row"):
                             yield Switch(id="win-focus-switch")
-                            yield Static("Boost ao focar AION 2 (Energia Máx. CPU + GPU NVIDIA; restaura ao sair do foco)")
+                            yield Static("Boost ao focar AION 2 em 2º plano + Startup (Energia Máx. CPU + GPU NVIDIA)")
                         with Horizontal(classes="switch-row"):
                             yield Switch(value=True, id="win-hvci-switch")
                             yield Static("Desligar Segurança do Windows > Isolamento de Núcleo (HVCI) por padrão ao aplicar")
@@ -424,9 +426,8 @@ class AstralApp(App[None]):
         self._populate_options()
         self._populate_tips()
         self._sync_dlss_controls(self.mgr.state["dlss"] or dlss_profiles.defaults("balanced"))
-        if self.mgr.state.get("focus_boost"):
-            self.focus_booster.start()
         self._update_focus_boost_ui()
+        self.set_interval(2.0, self._update_focus_boost_ui)
         self._refresh(refresh_heavy=True)
         if self.first_message:
             self.notify(self.first_message)
@@ -434,34 +435,34 @@ class AstralApp(App[None]):
             self.notify(problem, severity="warning")
         self._start_signature_worker(prompt_first_run=True)
 
-    def on_unmount(self) -> None:
-        self.focus_booster.stop()
-
-    def _on_focus_boost_change(self, _active: bool, _status: str) -> None:
-        try:
-            self.call_from_thread(self._update_focus_boost_ui)
-        except Exception:
-            pass
-
     def _update_focus_boost_ui(self) -> None:
         if not self.is_mounted:
             return
+        st = windows_optimizer.focus_boost_service_status()
         chip = self.query_one("#chip-boost", Static)
-        if self.focus_booster.boost_active:
+        if st["boost_active"]:
             chip.set_classes(["chip", "ok"])
             chip.update("Foco AION 2: BOOST ATIVO")
-        elif self.focus_booster.running:
+        elif st["running"]:
             chip.set_classes(["chip", "warn"])
-            chip.update("Foco AION 2: ON")
+            chip.update("Foco AION 2: ON (2º plano)")
+        elif st["installed"]:
+            chip.set_classes(["chip", "warn"])
+            chip.update("Foco AION 2: Startup")
         else:
             chip.set_classes(["chip", "off"])
             chip.update("Foco AION 2: OFF")
         sw = self.query_one("#win-focus-switch", Switch)
         with sw.prevent(Switch.Changed):
-            sw.value = self.focus_booster.running
+            sw.value = bool(st["running"] or st["installed"])
+        detail = st["status"]
+        if st["running"]:
+            detail = f"{detail} | PID {st['pid']} | Startup: {'Sim' if st['installed'] else 'Não'}"
+        elif st["installed"]:
+            detail = "Registrado no Startup, mas o processo em 2º plano está parado (desligue e ligue para iniciar)."
         self.query_one("#win-focus-status", Static).update(
-            Text(f"Monitor de Foco: {self.focus_booster.last_status}",
-                 style=GREEN if self.focus_booster.boost_active else (TEAL if self.focus_booster.running else MUTED))
+            Text(f"Monitor de Foco: {detail}",
+                 style=GREEN if st["boost_active"] else (TEAL if st["running"] else MUTED))
         )
 
     def _refresh_windows_diag(self) -> None:
@@ -979,17 +980,22 @@ class AstralApp(App[None]):
 
     @on(Switch.Changed, "#win-focus-switch")
     def on_win_focus_switch(self, event: Switch.Changed) -> None:
-        if event.value:
-            self.focus_booster.start()
-            self.notify("Monitor de Foco AION 2 ativado (CPU + GPU Máx. enquanto o jogo estiver em foco).")
-        else:
-            self.focus_booster.stop()
-            self.notify("Monitor de Foco AION 2 desativado; energia restaurada.")
-        self.mgr.state["focus_boost"] = bool(event.value)
         try:
-            self.mgr.save_state()
-        except OSError:
-            pass
+            if event.value:
+                msg = windows_optimizer.install_focus_boost_service()
+            else:
+                msg = windows_optimizer.uninstall_focus_boost_service()
+            self.mgr.state["focus_boost"] = bool(event.value)
+            try:
+                self.mgr.save_state()
+            except OSError:
+                pass
+            self.notify(msg)
+            self._win_dirty = True
+            if self.query_one("#tabs", TabbedContent).active == "tab-windows":
+                self._refresh_windows_diag()
+        except (OSError, ValueError, RuntimeError) as error:
+            self.notify(str(error), severity="error")
         self._update_focus_boost_ui()
 
     @on(Button.Pressed, "#win-refresh")

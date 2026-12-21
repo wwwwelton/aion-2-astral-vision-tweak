@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,11 +65,18 @@ GAMECONFIG_KEY = r"System\GameConfigStore"
 MMCSS_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
 MMCSS_GAMES_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"
 GPU_PREF_KEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
+IFEO_AION2_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AION2.exe\PerfOptions"
+IFEO_AION2_SHIP_KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AION2-Win64-Shipping.exe\PerfOptions"
+CPU_PRIORITY_HIGH = 3
+RUN_STARTUP_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_STARTUP_NAME = "AstralVisionFocusBoost"
 
 WIN_OPTIMIZE_CONFIRM = (
     "Aplica otimizações reversíveis do Windows (salva backup JSON antes de gravar):\n"
-    "• Plano de energia: Desempenho Máximo + Core Parking OFF + clock mín. 100% + PCIe ASPM OFF\n"
-    "• Placa de vídeo: NVIDIA Preferência por desempenho máximo + preferência Alto Desempenho\n"
+    "• Plano de energia atual: MANTIDO original (somente o switch Boost ao focar AION 2 troca o plano)\n"
+    "• Plano Desempenho Máximo: preparado em 2º plano (Core Parking OFF, clock mín. 100%, PCIe ASPM OFF)\n"
+    "• Placa de vídeo: preferência Alto Desempenho para o AION2.exe (GPU Máx. global controlada pelo Boost)\n"
+    "• Prioridade CPU do AION 2: abre sempre em Alta (IFEO PerfOptions\\CpuPriorityClass=3)\n"
     "• Windows: HAGS ON (p/ DLSS FG), Modo de Jogo ON, Game DVR OFF, MMCSS Games e HPET não forçado\n"
     "• Segurança do Windows > Isolamento de Núcleo (HVCI): OFF por padrão (+FPS em Xeon Haswell)\n"
     "• Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): OFF por padrão (+IPC em Haswell)\n"
@@ -77,8 +85,28 @@ WIN_OPTIMIZE_CONFIRM = (
 
 
 def default_backup_path() -> Path:
+    return app_data_dir() / "windows_lowipc_backup.json"
+
+
+def app_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "AstralVision" / "windows_lowipc_backup.json"
+    return Path(base) / "AstralVision"
+
+
+def focus_pid_path(base_dir: Path | None = None) -> Path:
+    return (base_dir or app_data_dir()) / "focus_boost.pid"
+
+
+def focus_stop_path(base_dir: Path | None = None) -> Path:
+    return (base_dir or app_data_dir()) / "focus_boost.stop"
+
+
+def focus_status_path(base_dir: Path | None = None) -> Path:
+    return (base_dir or app_data_dir()) / "focus_boost.status.json"
+
+
+def installed_exe_path(base_dir: Path | None = None) -> Path:
+    return (base_dir or app_data_dir()) / "AstralVision.exe"
 
 
 def _no_window_flags() -> int:
@@ -524,6 +552,261 @@ class GameFocusBooster:
 
 
 # --------------------------------------------------------------------------- #
+# Daemon persistente em segundo plano + Startup do Windows (sem precisar Admin)
+# --------------------------------------------------------------------------- #
+
+def hide_console_window() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except OSError:
+        pass
+
+
+def _is_pid_running(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    try:
+        kernel32 = ctypes.WinDLL("kernel32")
+        handle = kernel32.OpenProcess(0x00100000 | 0x0400, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = _wt.DWORD(0)
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == 259  # STILL_ACTIVE
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
+    except OSError:
+        return False
+
+
+def _write_focus_status(base_dir: Path, *, running: bool, boost_active: bool, status: str, pid: int | None) -> None:
+    base_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "running": running,
+        "boost_active": boost_active,
+        "status": status,
+        "pid": pid,
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    focus_status_path(base_dir).write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _has_scheduled_focus_task() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        res = _run_cmd(["schtasks", "/query", "/tn", RUN_STARTUP_NAME])
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+def _register_scheduled_focus_task(cmd_args: list[str]) -> bool:
+    """Registra tarefa de logon com RunLevel Highest (compatível com .exe que exige UAC)."""
+    if sys.platform != "win32" or not cmd_args:
+        return False
+    exe = cmd_args[0]
+    arg_str = subprocess.list2cmdline(cmd_args[1:]) if len(cmd_args) > 1 else ""
+    ps_exe = exe.replace("'", "''")
+    ps_arg = arg_str.replace("'", "''")
+    script = (
+        f"$a = New-ScheduledTaskAction -Execute '{ps_exe}' -Argument '{ps_arg}';"
+        "$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
+        "$p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest;"
+        "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
+        "-ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew;"
+        f"Register-ScheduledTask -TaskName '{RUN_STARTUP_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null"
+    )
+    try:
+        return _run_cmd(["powershell", "-NoProfile", "-Command", script], timeout=15).returncode == 0
+    except OSError:
+        return False
+
+
+def _unregister_scheduled_focus_task() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        _run_cmd(["schtasks", "/delete", "/tn", RUN_STARTUP_NAME, "/f"])
+    except OSError:
+        pass
+
+
+def focus_boost_service_status(base_dir: Path | None = None) -> dict:
+    """Retorna estado real do serviço em segundo plano + registro de Startup (Task Scheduler ou Run)."""
+    bdir = base_dir or app_data_dir()
+    startup_ex, startup_cmd, _ = reg_read("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
+    task_installed = _has_scheduled_focus_task()
+    pid: int | None = None
+    running = False
+    pfile = focus_pid_path(bdir)
+    if pfile.is_file():
+        try:
+            parsed = int(pfile.read_text(encoding="utf-8").strip())
+            if _is_pid_running(parsed):
+                pid = parsed
+                running = True
+        except (OSError, ValueError):
+            pass
+    boost_active = False
+    status_text = "Monitorando foco do AION 2 (em 2º plano)" if running else "Desligado"
+    sfile = focus_status_path(bdir)
+    if running and sfile.is_file():
+        try:
+            data = json.loads(sfile.read_text(encoding="utf-8"))
+            boost_active = bool(data.get("boost_active"))
+            if data.get("status"):
+                status_text = str(data["status"])
+        except (OSError, ValueError):
+            pass
+    return {
+        "installed": bool(task_installed or (startup_ex and startup_cmd)),
+        "startup_mode": "Agendador (UAC)" if task_installed else ("Startup (Run)" if (startup_ex and startup_cmd) else None),
+        "startup_cmd": startup_cmd if startup_ex else None,
+        "running": running,
+        "pid": pid,
+        "boost_active": boost_active,
+        "status": status_text,
+    }
+
+
+def _build_focus_launch_args(base_dir: Path) -> list[str]:
+    if getattr(sys, "frozen", False):
+        src = Path(sys.executable).resolve()
+        dst = installed_exe_path(base_dir).resolve()
+        base_dir.mkdir(parents=True, exist_ok=True)
+        if src != dst:
+            try:
+                shutil.copy2(src, dst)
+            except OSError:
+                dst = src
+        return [str(dst), "--focus-boost", "--hidden"]
+    script = str(Path(__file__).resolve().parent / "astral_vision.py")
+    py = Path(sys.executable)
+    pythonw = py.with_name("pythonw.exe")
+    launcher = str(pythonw if pythonw.is_file() else py)
+    return [launcher, script, "--focus-boost", "--hidden"]
+
+
+def install_focus_boost_service(base_dir: Path | None = None) -> str:
+    """Instala o Monitor de Foco no Startup (Task Scheduler Highest quando Admin; Run se não-Admin) e inicia em 2º plano."""
+    if sys.platform != "win32":
+        raise OSError("Serviço de Monitor de Foco disponível apenas no Windows.")
+    bdir = base_dir or app_data_dir()
+    bdir.mkdir(parents=True, exist_ok=True)
+    focus_stop_path(bdir).unlink(missing_ok=True)
+
+    cmd_args = _build_focus_launch_args(bdir)
+    if is_admin() and _register_scheduled_focus_task(cmd_args):
+        # Remove entrada HKCU\Run obsoleta (o Windows bloqueia .exe com UAC na chave Run)
+        reg_delete("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
+        startup_label = "Agendador de Tarefas (logon)"
+    else:
+        cmdline = subprocess.list2cmdline(cmd_args)
+        reg_write("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME, cmdline, _winreg.REG_SZ)
+        startup_label = "Startup do usuário"
+
+    st = focus_boost_service_status(bdir)
+    if not st["running"]:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        proc = subprocess.Popen(
+            cmd_args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=flags,
+        )
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if focus_pid_path(bdir).is_file():
+                break
+            time.sleep(0.1)
+        pid = proc.pid
+    else:
+        pid = st["pid"]
+    return f"Monitor de Foco AION 2 instalado no {startup_label} e ativo em 2º plano (PID {pid})."
+
+
+def uninstall_focus_boost_service(base_dir: Path | None = None) -> str:
+    """Para o daemon em 2º plano (restaurando plano de energia + GPU) e remove do Startup/Agendador."""
+    if sys.platform != "win32":
+        raise OSError("Serviço de Monitor de Foco disponível apenas no Windows.")
+    bdir = base_dir or app_data_dir()
+    reg_delete("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
+    _unregister_scheduled_focus_task()
+    st = focus_boost_service_status(bdir)
+    if st["running"] and st["pid"]:
+        bdir.mkdir(parents=True, exist_ok=True)
+        focus_stop_path(bdir).write_text("stop", encoding="utf-8")
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if not _is_pid_running(int(st["pid"])):
+                break
+            time.sleep(0.15)
+    focus_pid_path(bdir).unlink(missing_ok=True)
+    focus_stop_path(bdir).unlink(missing_ok=True)
+    _write_focus_status(bdir, running=False, boost_active=False, status="Desligado", pid=None)
+    return "Monitor de Foco AION 2 parado (energia restaurada) e removido do Startup do Windows."
+
+
+def run_focus_boost_daemon(*, hidden: bool = False, poll_interval: float = 1.0,
+                           base_dir: Path | None = None, on_log=None) -> int:
+    """Loop principal do daemon --focus-boost (instância única, parada limpa e restauração garantida)."""
+    if hidden:
+        hide_console_window()
+    bdir = base_dir or app_data_dir()
+    bdir.mkdir(parents=True, exist_ok=True)
+
+    # Evita duas instâncias simultâneas
+    existing = focus_boost_service_status(bdir)
+    if existing["running"] and existing["pid"] and int(existing["pid"]) != os.getpid():
+        return 0
+
+    stop_file = focus_stop_path(bdir)
+    pid_file = focus_pid_path(bdir)
+    stop_file.unlink(missing_ok=True)
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
+
+    def _on_change(active: bool, status: str) -> None:
+        _write_focus_status(bdir, running=True, boost_active=active, status=status, pid=os.getpid())
+        if on_log:
+            on_log(active, status)
+
+    booster = GameFocusBooster(poll_interval=poll_interval, on_change=_on_change)
+    booster.running = True
+    _write_focus_status(bdir, running=True, boost_active=False,
+                        status="Monitorando foco do AION 2 (aguardando jogo em foco)", pid=os.getpid())
+    try:
+        while not stop_file.is_file():
+            try:
+                booster.poll_once()
+            except Exception:
+                pass
+            time.sleep(max(0.2, float(poll_interval)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        booster.stop()
+        pid_file.unlink(missing_ok=True)
+        stop_file.unlink(missing_ok=True)
+        _write_focus_status(bdir, running=False, boost_active=False, status="Desligado", pid=None)
+    return 0
+
+
+# --------------------------------------------------------------------------- #
 # Leitura / Gravação segura de Registro Windows
 # --------------------------------------------------------------------------- #
 
@@ -723,10 +1006,24 @@ def inspect_windows(backup_path: Path | None = None) -> list[tuple[str, str]]:
     mmcss_str = (f"Resp={sr_val if sr_ex else '?'} | GPU={gp_val if gp_ex else '?'} "
                  f"| Pri={pr_val if pr_ex else '?'} | Cat={sc_val if sc_ex else '?'}")
 
+    prio_ex, prio_val, _ = reg_read("HKLM", IFEO_AION2_KEY, "CpuPriorityClass")
+    prio_str = (
+        "ALTA (3 — sempre abre em High)"
+        if prio_ex and prio_val == CPU_PRIORITY_HIGH
+        else f"Padrão ({prio_val if prio_ex else 'Normal'})"
+    )
+
     hpet_str = "FORÇADO (useplatformclock presente — reduz FPS)" if _bcd_has_useplatformclock() else "Padrão do Windows (OK)"
     backup_str = f"Sim ({bpath.name})" if bpath.is_file() else "Nenhum backup gravado ainda"
+    fb = focus_boost_service_status()
+    fb_str = (
+        f"ATIVO em 2º plano (PID {fb['pid']}) | Startup: {'Sim' if fb['installed'] else 'Não'} | {fb['status']}"
+        if fb["running"]
+        else f"Parado | Startup: {'Sim' if fb['installed'] else 'Não'}"
+    )
 
     return [
+        ("Monitor de Foco AION 2", fb_str),
         ("CPU / Clock / HT", cpu_str),
         ("RAM / Canais", ram_str),
         ("GPU / Driver / PCIe", gpu_pcie_str),
@@ -739,6 +1036,7 @@ def inspect_windows(backup_path: Path | None = None) -> list[tuple[str, str]]:
         ("HAGS (Agendamento GPU)", hags_str),
         ("Modo de Jogo / DVR", gm_str),
         ("MMCSS Games", mmcss_str),
+        ("Prioridade CPU (AION2.exe)", prio_str),
         ("HPET (useplatformclock)", hpet_str),
         ("Backup Windows", backup_str),
         ("Privilégios Admin", "Sim (elevado)" if is_admin() else "Não (pedirá UAC ao aplicar/reverter)"),
@@ -765,6 +1063,8 @@ def apply_optimizations(*, disable_hvci: bool = True, disable_mitigations: bool 
         ("HKLM", MMCSS_GAMES_KEY, "GPU Priority", _winreg.REG_DWORD, 8),
         ("HKLM", MMCSS_GAMES_KEY, "Priority", _winreg.REG_DWORD, 6),
         ("HKLM", MMCSS_GAMES_KEY, "Scheduling Category", _winreg.REG_SZ, "High"),
+        ("HKLM", IFEO_AION2_KEY, "CpuPriorityClass", _winreg.REG_DWORD, CPU_PRIORITY_HIGH),
+        ("HKLM", IFEO_AION2_SHIP_KEY, "CpuPriorityClass", _winreg.REG_DWORD, CPU_PRIORITY_HIGH),
     ]
     if disable_hvci:
         reg_targets.extend([
@@ -812,25 +1112,44 @@ def apply_optimizations(*, disable_hvci: bool = True, disable_mitigations: bool 
             "registry": saved_regs,
         }
         bpath.write_text(json.dumps(backup, indent=2, ensure_ascii=False), encoding="utf-8")
+    else:
+        try:
+            existing = json.loads(bpath.read_text(encoding="utf-8"))
+            recorded = {(e["root"], e["subkey"].lower(), e["name"].lower()) for e in existing.get("registry", [])}
+            added = False
+            for root_name, subkey, name, rtype, _ in reg_targets:
+                sig = (root_name, subkey.lower(), name.lower())
+                if sig not in recorded:
+                    existed, old_val, old_type = reg_read(root_name, subkey, name)
+                    existing.setdefault("registry", []).append({
+                        "root": root_name,
+                        "subkey": subkey,
+                        "name": name,
+                        "existed": existed,
+                        "value": old_val,
+                        "type": old_type if old_type is not None else rtype,
+                    })
+                    added = True
+            if added:
+                bpath.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
 
     applied: list[str] = []
-    if max_guid and set_active_power_scheme(max_guid):
-        applied.append(f"Plano: {max_name}")
-        # Core Parking OFF + clock mínimo 100% + PCIe ASPM OFF no plano ativo
+    # Mantém o plano de energia ativo original do usuário; apenas prepara o plano de maior energia
+    # (Core Parking OFF + clock mín. 100% + PCIe ASPM OFF) para o switch Boost ao focar AION 2.
+    if max_guid:
         for sub, setting, val in (
             (SUB_PROCESSOR, PROCTHROTTLEMIN, "100"),
             (SUB_PROCESSOR, CPMINCORES, "100"),
             (SUB_PCIEXPRESS, PCIE_ASPM, "0"),
         ):
             _run_cmd(["powercfg", "/setacvalueindex", max_guid, sub, setting, val])
-        _run_cmd(["powercfg", "/setactive", max_guid])
-
-    if set_nvidia_pstate(NVDRS_PSTATE_PREFER_MAX):
-        applied.append("NVIDIA GPU: Desempenho Máximo")
+        applied.append(f"Plano {max_name} preparado (plano atual mantido)")
 
     for root_name, subkey, name, rtype, new_val in reg_targets:
         reg_write(root_name, subkey, name, new_val, rtype)
-    applied.append("HAGS ON, Modo de Jogo ON, DVR OFF, MMCSS Games")
+    applied.append("AION2.exe Prioridade Alta (High), HAGS ON, Modo de Jogo ON, DVR OFF, MMCSS Games")
     if disable_hvci:
         applied.append("Isolamento de Núcleo (HVCI): OFF")
     if disable_mitigations:

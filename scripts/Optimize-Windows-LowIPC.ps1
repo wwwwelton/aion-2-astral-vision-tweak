@@ -3,7 +3,9 @@
     Otimizador reversível do Windows para CPUs de baixo IPC (ex.: Xeon E5-2699 v3) + RTX 5070 no AION 2.
 .DESCRIPTION
     -Check   : Somente leitura; audita plano de energia, Core Parking, VBS/HVCI, HAGS, Game Mode, MMCSS, RAM e GPU.
-    -Apply   : Salva backup JSON e aplica Desempenho Máximo, Core Parking OFF, PCIe ASPM OFF, HAGS ON,
+    -Apply   : Salva backup JSON, prepara o plano Desempenho Máximo (Core Parking OFF, clock mín. 100%,
+               PCIe ASPM OFF) SEM alterar o plano de energia ativo do usuário, define AION2.exe para abrir
+               sempre em prioridade Alta (IFEO PerfOptions\CpuPriorityClass=3), aplica HAGS ON,
                Game Mode ON, Game DVR OFF, MMCSS Games, remove HPET forçado, desliga Isolamento de Núcleo (HVCI)
                e desliga mitigações Spectre/Meltdown (FeatureSettingsOverride=3) por padrão
                (passe -KeepHVCI e/ou -KeepMitigations para manter ativos). Requer Administrador.
@@ -33,6 +35,8 @@ $GameDvrPath  = "HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR"
 $GameCfgPath  = "HKCU:\System\GameConfigStore"
 $MmcssPath    = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
 $GamesPath    = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"
+$IfeoAion2    = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AION2.exe\PerfOptions"
+$IfeoAion2Sh  = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AION2-Win64-Shipping.exe\PerfOptions"
 
 function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -109,12 +113,14 @@ if ($Check) {
     $gp   = Get-RegSnapshot $GamesPath "GPU Priority"
     $pr   = Get-RegSnapshot $GamesPath "Priority"
     $sc   = Get-RegSnapshot $GamesPath "Scheduling Category"
+    $prio = Get-RegSnapshot $IfeoAion2 "CpuPriorityClass"
     $hpet = ((bcdedit /enum "{current}" 2>$null | Out-String) -match "useplatformclock")
     Write-Host "VBS Status (0=OFF, 2=ON): $($dg.VirtualizationBasedSecurityStatus) | HVCI Enabled: $($hvci.value)"
     Write-Host "Mitigações Spectre/Meltdown: Override=$($fso.value) | Mask=$($fsm.value) (3/3 = DESLIGADAS)"
     Write-Host "HAGS HwSchMode (2=ON): $($hags.value)"
     Write-Host "Game Mode: $($gm.value) | Game DVR AppCapture: $($dvr.value)"
     Write-Host "MMCSS Games: Resp=$($sr.value) | GPU=$($gp.value) | Pri=$($pr.value) | Cat=$($sc.value)"
+    Write-Host "Prioridade CPU (AION2.exe): $(if ($prio.value -eq 3) { 'ALTA (3)' } else { 'Padrão' })"
     Write-Host "HPET (useplatformclock): $(if ($hpet) { 'FORÇADO' } else { 'Padrão (OK)' })"
     Write-Host "Backup JSON: $(if (Test-Path $BackupPath) { $BackupPath } else { 'nenhum' })"
     return
@@ -137,6 +143,8 @@ if ($Apply) {
         @{ path = $GamesPath;   name = "GPU Priority";         val = 8;      type = "DWord" }
         @{ path = $GamesPath;   name = "Priority";             val = 6;      type = "DWord" }
         @{ path = $GamesPath;   name = "Scheduling Category";  val = "High"; type = "String" }
+        @{ path = $IfeoAion2;   name = "CpuPriorityClass";     val = 3;      type = "DWord" }
+        @{ path = $IfeoAion2Sh; name = "CpuPriorityClass";     val = 3;      type = "DWord" }
     )
     if (-not $KeepHVCI) {
         $targets += @{ path = $HvciPath; name = "Enabled";      val = 0; type = "DWord" }
@@ -177,11 +185,10 @@ if ($Apply) {
         $backup | ConvertTo-Json -Depth 5 | Set-Content -Path $BackupPath -Encoding UTF8
     }
 
-    powercfg /setactive $targetGuid | Out-Null
+    # Mantém o plano de energia ativo original do usuário; apenas ajusta o plano Desempenho Máximo para o Boost.
     powercfg /setacvalueindex $targetGuid 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c 100 | Out-Null
     powercfg /setacvalueindex $targetGuid 54533251-82be-4824-96c1-47b60b740d00 0cc5b647-c1df-4637-891a-dec35c318583 100 | Out-Null
     powercfg /setacvalueindex $targetGuid 501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5 0   | Out-Null
-    powercfg /setactive $targetGuid | Out-Null
 
     foreach ($t in $targets) { Set-RegValue $t.path $t.name $t.val $t.type }
 

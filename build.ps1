@@ -118,6 +118,7 @@ if ($Stage -ne "Sign") {
         --msvc=latest `
         --assume-yes-for-downloads `
         --windows-console-mode=force `
+        --windows-uac-admin `
         --lto=no `
         "--jobs=$Jobs" `
         @IncludeArgs `

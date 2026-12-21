@@ -1037,23 +1037,91 @@ def _box(title: str, body_lines: list[str], width: int, accent: str = BORDER) ->
     inner = max(20, width - 4)
     head = f" {title} " if title else ""
     fill = max(0, inner + 2 - len(head))
-    top = (paint("╭─ ", accent) + paint(title, BOLD, BRIGHT_CYAN) + paint(" " + ("─" * fill) + "╮", accent)
-           if title else paint("╭" + ("─" * (inner + 2)) + "╮", accent))
+    tl, tr, bl, br = ("╭", "╮", "╰", "╯") if _CONSOLE_FULL_UNICODE else ("┌", "┐", "└", "┘")
+    top = (paint(f"{tl}─ ", accent) + paint(title, BOLD, BRIGHT_CYAN) + paint(" " + ("─" * fill) + tr, accent)
+           if title else paint(tl + ("─" * (inner + 2)) + tr, accent))
     rows = [top]
     for line in body_lines:
         rows.append(paint("│ ", accent) + _pad_visible(line, inner) + paint(" │", accent))
-    rows.append(paint("╰" + ("─" * (inner + 2)) + "╯", accent))
+    rows.append(paint(bl + ("─" * (inner + 2)) + br, accent))
     return rows
 
 
+_CONSOLE_FULL_UNICODE: bool = True
+
+
+class _COORD(ctypes.Structure):
+    _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+
+
+class _CONSOLE_FONT_INFOEX(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.ULONG),
+        ("nFont", wintypes.DWORD),
+        ("dwFontSize", _COORD),
+        ("FontFamily", wintypes.UINT),
+        ("FontWeight", wintypes.UINT),
+        ("FaceName", wintypes.WCHAR * 32),
+    ]
+
+
+def console_has_full_unicode() -> bool:
+    return _CONSOLE_FULL_UNICODE
+
+
+def _configure_conhost_font(handle) -> bool:
+    """Em conhost.exe (ex.: janela UAC), força fonte TrueType Unicode (Cascadia Mono -> Consolas)."""
+    if os.environ.get("WT_SESSION"):
+        return True
+    kernel32 = ctypes.windll.kernel32
+    get_font = getattr(kernel32, "GetCurrentConsoleFontEx", None)
+    set_font = getattr(kernel32, "SetCurrentConsoleFontEx", None)
+    if not get_font or not set_font:
+        return False
+    cur = _CONSOLE_FONT_INFOEX()
+    cur.cbSize = ctypes.sizeof(_CONSOLE_FONT_INFOEX)
+    height = 16
+    if get_font(handle, False, ctypes.byref(cur)):
+        face = (cur.FaceName or "").strip()
+        if cur.dwFontSize.Y >= 12:
+            height = cur.dwFontSize.Y
+        if face.lower().startswith("cascadia"):
+            return True
+    # Tenta Cascadia Mono/Code (tem todos os glifos Unicode do Textual); fallback Consolas (TrueType)
+    for face, full_uni in (("Cascadia Mono", True), ("Cascadia Code", True), ("Consolas", False)):
+        info = _CONSOLE_FONT_INFOEX()
+        info.cbSize = ctypes.sizeof(_CONSOLE_FONT_INFOEX)
+        info.dwFontSize = _COORD(0, height)
+        info.FontFamily = 0x36  # FF_MODERN | TMPF_TRUETYPE | TMPF_FIXED_PITCH
+        info.FontWeight = 400
+        info.FaceName = face
+        if set_font(handle, False, ctypes.byref(info)):
+            check = _CONSOLE_FONT_INFOEX()
+            check.cbSize = ctypes.sizeof(_CONSOLE_FONT_INFOEX)
+            if get_font(handle, False, ctypes.byref(check)) and check.FaceName.strip().lower() == face.lower():
+                return full_uni
+    return False
+
+
 def enable_vt() -> None:
+    global _CONSOLE_FULL_UNICODE
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    os.environ.setdefault("COLORTERM", "truecolor")
     kernel32 = ctypes.windll.kernel32
     kernel32.SetConsoleOutputCP(65001)
     kernel32.SetConsoleCP(65001)
     handle = kernel32.GetStdHandle(-11)
     mode = ctypes.c_ulong()
     if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
-        kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+        kernel32.SetConsoleMode(handle, mode.value | 0x0001 | 0x0004)
+    _CONSOLE_FULL_UNICODE = _configure_conhost_font(handle)
+    for stream in (sys.__stdout__, sys.__stderr__, sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
 def draw(lines: list[str]) -> None:
@@ -1399,8 +1467,10 @@ Na aba Windows [F7] (ou item WIN no menu legado), o Astral Vision integra:
      o plano de energia e o modo da GPU originais.
    - Também pode ser rodado direto via terminal/atalho: AstralVision.exe --focus-boost
 2. Otimizações globais do Windows (com backup JSON 100% reversível, via UAC):
-   - Plano Desempenho Máximo + Core Parking OFF + clock mínimo 100% + PCIe ASPM OFF
-   - GPU NVIDIA em Preferência por desempenho máximo + preferência Alto Desempenho
+   - Plano de energia atual mantido original; prepara Desempenho Máximo (Core Parking
+     OFF, clock mín. 100%, PCIe ASPM OFF) para o switch Boost ao focar AION 2
+   - Preferência de GPU Alto Desempenho e prioridade CPU Alta (High) para o AION2.exe
+     (via registro oficial IFEO PerfOptions\\CpuPriorityClass=3, sem wrapper)
    - HAGS ON (obrigatório p/ DLSS FG 2x/3x na RTX 5070), Modo de Jogo ON, DVR OFF
    - MMCSS Games otimizado e remoção de HPET forçado (useplatformclock)
    - Segurança do Windows > Isolamento de Núcleo (HVCI): desligado por padrão
@@ -1823,6 +1893,12 @@ def revert_windows_low_ipc() -> str:
 
 
 def windows_menu(mgr: Manager) -> str:
+    fb = windows_optimizer.focus_boost_service_status()
+    fb_label = (
+        f"Desinstalar Monitor de Foco AION 2 (ativo PID {fb['pid']} / Startup)"
+        if (fb["running"] or fb["installed"])
+        else "Instalar Monitor de Foco AION 2 em 2º plano + Startup (Energia Máx. CPU + GPU)"
+    )
     choice = select(
         "Windows / Energia (Xeon 2699 v3 + GPU Máx.)",
         [
@@ -1830,7 +1906,7 @@ def windows_menu(mgr: Manager) -> str:
             "Aplicar otimizações do Windows (HVCI + Spectre/Meltdown OFF por padrão + backup + UAC)",
             "Aplicar otimizações do Windows mantendo HVCI e Spectre/Meltdown ligados",
             "Reverter backup do Windows (Admin + UAC)",
-            "Iniciar Monitor de Foco AION 2 (Energia Máx. CPU + GPU enquanto em foco)",
+            fb_label,
             "Voltar",
         ],
         0,
@@ -1855,20 +1931,14 @@ def windows_menu(mgr: Manager) -> str:
             return ""
         return revert_windows_low_ipc()
     if choice == 4:
-        booster = windows_optimizer.GameFocusBooster()
-        booster.start()
-        try:
-            draw([
-                paint("Monitor de Foco AION 2 ATIVO", BOLD, BRIGHT_GREEN),
-                "Quando o AION 2 estiver em foco: Plano de Maior Energia + GPU NVIDIA Máxima.",
-                "Ao sair do foco ou encerrar aqui, tudo é restaurado automaticamente.",
-                "",
-                paint("Pressione qualquer tecla para parar e restaurar...", DIM),
-            ])
-            read_key()
-        finally:
-            booster.stop()
-        return "Monitor de Foco AION 2 encerrado; plano de energia e GPU restaurados."
+        if fb["running"] or fb["installed"]:
+            msg = windows_optimizer.uninstall_focus_boost_service()
+            mgr.state["focus_boost"] = False
+        else:
+            msg = windows_optimizer.install_focus_boost_service()
+            mgr.state["focus_boost"] = True
+        mgr.save_state()
+        return msg
     return ""
 
 
@@ -1972,11 +2042,20 @@ def main() -> int:
     parser.add_argument("--win-revert", action="store_true", help="Reverte o backup de otimizações do Windows (requer Admin)")
     parser.add_argument("--win-result", help=argparse.SUPPRESS)
     parser.add_argument("--focus-boost", action="store_true", help="Monitora o foco do AION 2 e aplica energia máxima CPU+GPU")
+    parser.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--install-focus-boost", action="store_true", help="Instala e inicia o Monitor de Foco no Startup do Windows")
+    parser.add_argument("--uninstall-focus-boost", action="store_true", help="Para e remove o Monitor de Foco do Startup do Windows")
     args = parser.parse_args()
 
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    if not args.hidden:
+        enable_vt()
+    else:
+        for stream in (sys.__stdout__, sys.__stderr__, sys.stdout, sys.stderr):
+            if stream is not None and hasattr(stream, "reconfigure"):
+                try:
+                    stream.reconfigure(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
 
     if args.win_check:
         for item, val in windows_optimizer.inspect_windows():
@@ -2005,24 +2084,31 @@ def main() -> int:
             _write_win_result(args.win_result, False, str(error))
             print(f"Erro: {error}", file=sys.stderr)
             return 1
+    if args.install_focus_boost:
+        try:
+            print(windows_optimizer.install_focus_boost_service())
+            return 0
+        except Exception as error:
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
+    if args.uninstall_focus_boost:
+        try:
+            print(windows_optimizer.uninstall_focus_boost_service())
+            return 0
+        except Exception as error:
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
     if args.focus_boost:
         def _log_change(_active: bool, status: str) -> None:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] {status}", flush=True)
+            if not args.hidden:
+                print(f"[{datetime.now().strftime('%H:%M:%S')}] {status}", flush=True)
 
-        booster = windows_optimizer.GameFocusBooster(on_change=_log_change)
-        print("Monitor de Foco AION 2 iniciado (Ctrl+C para encerrar e restaurar)...", flush=True)
-        booster.start()
-        try:
-            while True:
-                time.sleep(1.0)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            booster.stop()
+        if not args.hidden:
+            print("Monitor de Foco AION 2 iniciado (Ctrl+C para encerrar e restaurar)...", flush=True)
+        rc = windows_optimizer.run_focus_boost_daemon(hidden=args.hidden, on_log=_log_change)
+        if not args.hidden:
             print("Encerrado: plano de energia e GPU restaurados.", flush=True)
-        return 0
-
-    enable_vt()
+        return rc
 
     ini = Path(args.ini) if args.ini else default_ini()
     if not ini.parent.is_dir():

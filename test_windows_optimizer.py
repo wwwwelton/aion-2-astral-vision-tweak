@@ -83,6 +83,73 @@ class FocusBoosterTests(unittest.TestCase):
         self.assertEqual(wo.BALANCED_GUID, state["scheme"])
         self.assertEqual(wo.NVDRS_PSTATE_OPTIMAL_POWER, state["pstate"])
 
+    def test_install_status_and_uninstall_focus_boost_service(self) -> None:
+        fake_reg: dict[tuple[str, str, str], tuple[object, int]] = {}
+        running_pids: set[int] = set()
+
+        def fake_read(root, sub, name):
+            if (root, sub, name) in fake_reg:
+                v, t = fake_reg[(root, sub, name)]
+                return True, v, t
+            return False, None, None
+
+        def fake_write(root, sub, name, val, rtype):
+            fake_reg[(root, sub, name)] = (val, rtype)
+
+        def fake_delete(root, sub, name):
+            fake_reg.pop((root, sub, name), None)
+
+        class DummyWinreg:
+            REG_SZ = 1
+
+        class DummyProc:
+            pid = 42424
+
+        def fake_popen(cmd, **kw):
+            running_pids.add(DummyProc.pid)
+            wo.focus_pid_path(bdir).write_text(str(DummyProc.pid), encoding="utf-8")
+            wo._write_focus_status(bdir, running=True, boost_active=True, status="BOOST ATIVO", pid=DummyProc.pid)
+            return DummyProc()
+
+        def fake_is_running(pid: int) -> bool:
+            if wo.focus_stop_path(bdir).is_file():
+                running_pids.discard(pid)
+            return pid in running_pids
+
+        with tempfile.TemporaryDirectory() as td:
+            bdir = Path(td)
+            task_state = {"installed": False}
+            with (
+                patch.object(wo.sys, "platform", "win32"),
+                patch.object(wo, "_winreg", DummyWinreg),
+                patch.object(wo, "is_admin", return_value=True),
+                patch.object(wo, "_register_scheduled_focus_task", side_effect=lambda _a: (task_state.__setitem__("installed", True) or True)),
+                patch.object(wo, "_unregister_scheduled_focus_task", side_effect=lambda: task_state.__setitem__("installed", False)),
+                patch.object(wo, "_has_scheduled_focus_task", side_effect=lambda: task_state["installed"]),
+                patch.object(wo, "reg_read", side_effect=fake_read),
+                patch.object(wo, "reg_write", side_effect=fake_write),
+                patch.object(wo, "reg_delete", side_effect=fake_delete),
+                patch.object(wo, "_is_pid_running", side_effect=fake_is_running),
+                patch.object(wo.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                msg = wo.install_focus_boost_service(base_dir=bdir)
+                self.assertIn("42424", msg)
+                self.assertIn("Agendador de Tarefas", msg)
+                self.assertTrue(task_state["installed"])
+                st = wo.focus_boost_service_status(base_dir=bdir)
+                self.assertTrue(st["installed"])
+                self.assertEqual("Agendador (UAC)", st["startup_mode"])
+                self.assertTrue(st["running"])
+                self.assertTrue(st["boost_active"])
+                self.assertEqual(42424, st["pid"])
+
+                un_msg = wo.uninstall_focus_boost_service(base_dir=bdir)
+                self.assertIn("removido", un_msg)
+                self.assertFalse(task_state["installed"])
+                st2 = wo.focus_boost_service_status(base_dir=bdir)
+                self.assertFalse(st2["installed"])
+                self.assertFalse(st2["running"])
+
 
 class WindowsApplyRevertTests(unittest.TestCase):
     def test_apply_and_revert_disables_hvci_by_default_and_restores_backup(self) -> None:
@@ -136,22 +203,29 @@ class WindowsApplyRevertTests(unittest.TestCase):
                 msg = wo.apply_optimizations(disable_hvci=True, disable_mitigations=True, backup_path=bpath)
                 self.assertIn("Isolamento de Núcleo (HVCI): OFF", msg)
                 self.assertIn("Mitigações Spectre/Meltdown: OFF", msg)
+                self.assertIn("plano atual mantido", msg)
                 self.assertTrue(bpath.is_file())
                 self.assertEqual((0, 4), fake_reg[("HKLM", wo.HVCI_KEY, "Enabled")])
                 self.assertEqual((3, 4), fake_reg[("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverride")])
                 self.assertEqual((3, 4), fake_reg[("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverrideMask")])
+                self.assertEqual((3, 4), fake_reg[("HKLM", wo.IFEO_AION2_KEY, "CpuPriorityClass")])
+                self.assertEqual((3, 4), fake_reg[("HKLM", wo.IFEO_AION2_SHIP_KEY, "CpuPriorityClass")])
                 self.assertEqual((2, 4), fake_reg[("HKLM", wo.HAGS_KEY, "HwSchMode")])
-                self.assertEqual(wo.ULTIMATE_PERF_GUID, fake_state["scheme"])
-                self.assertEqual(wo.NVDRS_PSTATE_PREFER_MAX, fake_state["pstate"])
+                # Plano de energia ativo e modo global NVIDIA permanecem originais (somente o Boost troca)
+                self.assertEqual(wo.BALANCED_GUID, fake_state["scheme"])
+                self.assertEqual(wo.NVDRS_PSTATE_OPTIMAL_POWER, fake_state["pstate"])
+                self.assertIn(["powercfg", "/setacvalueindex", wo.ULTIMATE_PERF_GUID, wo.SUB_PROCESSOR, wo.PROCTHROTTLEMIN, "100"], cmds)
                 self.assertIn(["bcdedit", "/deletevalue", "useplatformclock"], cmds)
 
-                # Reverter restaura exatamente tudo, incluindo HVCI=1, Spectre/Meltdown, Core Parking/ASPM e remoção de chaves criadas
+                # Reverter restaura exatamente tudo, incluindo HVCI=1, Spectre/Meltdown, IFEO High, Core Parking/ASPM e remoção de chaves criadas
                 rev_msg = wo.revert_optimizations(backup_path=bpath)
                 self.assertIn("restauradas", rev_msg)
                 self.assertFalse(bpath.is_file())
                 self.assertEqual((1, 4), fake_reg[("HKLM", wo.HVCI_KEY, "Enabled")])
                 self.assertNotIn(("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverride"), fake_reg)
                 self.assertNotIn(("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverrideMask"), fake_reg)
+                self.assertNotIn(("HKLM", wo.IFEO_AION2_KEY, "CpuPriorityClass"), fake_reg)
+                self.assertNotIn(("HKLM", wo.IFEO_AION2_SHIP_KEY, "CpuPriorityClass"), fake_reg)
                 self.assertEqual((1, 4), fake_reg[("HKLM", wo.HAGS_KEY, "HwSchMode")])
                 self.assertEqual(wo.BALANCED_GUID, fake_state["scheme"])
                 self.assertEqual(wo.NVDRS_PSTATE_OPTIMAL_POWER, fake_state["pstate"])
