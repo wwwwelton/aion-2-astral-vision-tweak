@@ -116,16 +116,29 @@ class FocusBoosterTests(unittest.TestCase):
                 running_pids.discard(pid)
             return pid in running_pids
 
+        def fake_run_cmd(args, **kw):
+            if args[:2] == ["schtasks", "/run"]:
+                fake_popen(args)
+            class _R:
+                returncode = 0
+                stdout = ""
+            return _R()
+
         with tempfile.TemporaryDirectory() as td:
             bdir = Path(td)
-            task_state = {"installed": False}
+            fake_exe = bdir / "Desktop" / "AstralVision.exe"
+            fake_exe.parent.mkdir(parents=True, exist_ok=True)
+            fake_exe.write_bytes(b"MZ-fake-exe")
+            task_state = {"installed": False, "args": None}
             with (
                 patch.object(wo.sys, "platform", "win32"),
                 patch.object(wo, "_winreg", DummyWinreg),
                 patch.object(wo, "is_admin", return_value=True),
-                patch.object(wo, "_register_scheduled_focus_task", side_effect=lambda _a: (task_state.__setitem__("installed", True) or True)),
+                patch.object(wo, "_compiled_exe_path", return_value=fake_exe),
+                patch.object(wo, "_register_scheduled_focus_task", side_effect=lambda a: (task_state.update({"installed": True, "args": a}) or True)),
                 patch.object(wo, "_unregister_scheduled_focus_task", side_effect=lambda: task_state.__setitem__("installed", False)),
                 patch.object(wo, "_has_scheduled_focus_task", side_effect=lambda: task_state["installed"]),
+                patch.object(wo, "_run_cmd", side_effect=fake_run_cmd),
                 patch.object(wo, "reg_read", side_effect=fake_read),
                 patch.object(wo, "reg_write", side_effect=fake_write),
                 patch.object(wo, "reg_delete", side_effect=fake_delete),
@@ -136,6 +149,9 @@ class FocusBoosterTests(unittest.TestCase):
                 self.assertIn("42424", msg)
                 self.assertIn("Agendador de Tarefas", msg)
                 self.assertTrue(task_state["installed"])
+                # Confirma cópia fixa em %LOCALAPPDATA%\AstralVision\AstralVision.exe (nunca Temp\onefile_)
+                self.assertEqual(str(wo.installed_exe_path(bdir).resolve()), task_state["args"][0])
+                self.assertTrue(wo.installed_exe_path(bdir).is_file())
                 st = wo.focus_boost_service_status(base_dir=bdir)
                 self.assertTrue(st["installed"])
                 self.assertEqual("Agendador (UAC)", st["startup_mode"])

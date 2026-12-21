@@ -682,9 +682,25 @@ def focus_boost_service_status(base_dir: Path | None = None) -> dict:
     }
 
 
+def _compiled_exe_path() -> Path | None:
+    """Retorna o .exe real compilado (Nuitka onefile/standalone ou PyInstaller), nunca o Temp\\onefile_."""
+    if "__compiled__" not in globals() and not getattr(sys, "frozen", False):
+        return None
+    for candidate in (os.environ.get("NUITKA_ONEFILE_BINARY"), sys.argv[0], sys.executable):
+        if not candidate:
+            continue
+        try:
+            path = Path(candidate).resolve()
+        except OSError:
+            continue
+        if path.is_file() and path.suffix.lower() == ".exe" and "onefile_" not in str(path).lower():
+            return path
+    return None
+
+
 def _build_focus_launch_args(base_dir: Path) -> list[str]:
-    if getattr(sys, "frozen", False):
-        src = Path(sys.executable).resolve()
+    src = _compiled_exe_path()
+    if src is not None:
         dst = installed_exe_path(base_dir).resolve()
         base_dir.mkdir(parents=True, exist_ok=True)
         if src != dst:
@@ -700,6 +716,10 @@ def _build_focus_launch_args(base_dir: Path) -> list[str]:
     return [launcher, script, "--focus-boost", "--hidden"]
 
 
+def _clean_child_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith("NUITKA_ONEFILE")}
+
+
 def install_focus_boost_service(base_dir: Path | None = None) -> str:
     """Instala o Monitor de Foco no Startup (Task Scheduler Highest quando Admin; Run se não-Admin) e inicia em 2º plano."""
     if sys.platform != "win32":
@@ -709,10 +729,12 @@ def install_focus_boost_service(base_dir: Path | None = None) -> str:
     focus_stop_path(bdir).unlink(missing_ok=True)
 
     cmd_args = _build_focus_launch_args(bdir)
+    used_scheduler = False
     if is_admin() and _register_scheduled_focus_task(cmd_args):
         # Remove entrada HKCU\Run obsoleta (o Windows bloqueia .exe com UAC na chave Run)
         reg_delete("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
         startup_label = "Agendador de Tarefas (logon)"
+        used_scheduler = True
     else:
         cmdline = subprocess.list2cmdline(cmd_args)
         reg_write("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME, cmdline, _winreg.REG_SZ)
@@ -720,21 +742,36 @@ def install_focus_boost_service(base_dir: Path | None = None) -> str:
 
     st = focus_boost_service_status(bdir)
     if not st["running"]:
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        proc = subprocess.Popen(
-            cmd_args,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=flags,
-        )
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            if focus_pid_path(bdir).is_file():
-                break
-            time.sleep(0.1)
-        pid = proc.pid
+        if used_scheduler:
+            _run_cmd(["schtasks", "/run", "/tn", RUN_STARTUP_NAME])
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                st = focus_boost_service_status(bdir)
+                if st["running"]:
+                    break
+                time.sleep(0.2)
+        if not st["running"]:
+            flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                     | getattr(subprocess, "DETACHED_PROCESS", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            proc = subprocess.Popen(
+                cmd_args,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                env=_clean_child_env(),
+                creationflags=flags,
+            )
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                st = focus_boost_service_status(bdir)
+                if st["running"]:
+                    break
+                time.sleep(0.2)
+            pid = st["pid"] or proc.pid
+        else:
+            pid = st["pid"]
     else:
         pid = st["pid"]
     return f"Monitor de Foco AION 2 instalado no {startup_label} e ativo em 2º plano (PID {pid})."
@@ -1214,8 +1251,9 @@ def run_elevated_action(cli_args: list[str]) -> str:
         result_file = Path(tmp.name)
     result_file.unlink(missing_ok=True)
     try:
-        if getattr(sys, "frozen", False):
-            exe = sys.executable
+        compiled = _compiled_exe_path()
+        if compiled is not None:
+            exe = str(compiled)
             params = [*cli_args, "--win-result", str(result_file)]
         else:
             exe = sys.executable
