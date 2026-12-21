@@ -63,10 +63,10 @@ if ($Stage -ne "Sign") {
         Remove-Item $Data -Recurse -Force
     }
     $null = New-Item -ItemType Directory $Data
-    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^(?:[0-9W]|PT)-') {
+    foreach ($Level in Get-ChildItem $PSScriptRoot -Directory | Where-Object Name -Match '^(?:[0-9W]|PT|LI)-') {
         Copy-Item -LiteralPath $Level.FullName -Destination $Data -Recurse
     }
-    foreach ($BundleDir in "7- Ultra Realistic", "W- Mass PvP Max Vision") {
+    foreach ($BundleDir in "7- Ultra Realistic", "W- Mass PvP Max Vision", "LI- CPU Low IPC Tunning") {
         foreach ($File in "GameUserSettings.ini", "Scalability.ini") {
             $Companion = Join-Path $Data "$BundleDir\$File"
             if (-not (Test-Path -LiteralPath $Companion -PathType Leaf)) {

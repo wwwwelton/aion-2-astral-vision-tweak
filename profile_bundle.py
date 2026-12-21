@@ -12,7 +12,7 @@ import sibling_ini
 import config_lock
 
 FILES = ("GameUserSettings.ini", "Scalability.ini")
-CLIENT_KEYS = {"sg.cloudquality", "sg.modelquality"}
+CLIENT_KEYS = {"sg.cloudquality", "sg.modelquality", "sg.massivegamequality"}
 
 
 def _digest(data):

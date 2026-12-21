@@ -663,6 +663,57 @@ class DlssIntegration(unittest.TestCase):
             self.assertEqual(original, path.read_text(encoding="utf-8"))
 
 
+class LowIPCProfile(unittest.TestCase):
+    profile = "LI- CPU Low IPC Tunning"
+
+    def test_install_and_restore(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            engine, game, scal = [Path(folder) / f for f in ("Engine.ini", "GameUserSettings.ini", "Scalability.ini")]
+            originals = {engine: b"[ConsoleVariables]\nr.ViewDistanceScale=0.4\n",
+                         game: b"[ScalabilityGroups]\nsg.MassiveGameQuality=1\n",
+                         scal: b"[MassiveGameQuality@Cine]\ng.OptimizeChar.MeshVisible.Count=60\n"}
+            for path, data in originals.items():
+                path.write_bytes(data)
+            mgr = av.Manager(engine, REPO, av.Gpu("RTX 5070", 11943))
+            mgr.apply("6- Clear Visuals", ["T", "CPU", "L", "M", "@C", "S"])
+            mgr.set_dlss(av.dlss_profiles.defaults("mass"))
+            with patch.object(av, "select", return_value=0):
+                self.assertIn("CPU Low IPC Tunning", av.handle(mgr, "LI"))
+            self.assertIsNone(mgr.state["dlss"])
+            self.assertEqual(["S"], mgr.state["options"])
+            text = engine.read_text(encoding="utf-8")
+            for line in ("r.ViewDistanceScale=10.0", "r.Streaming.PoolSize=-1", "r.OneFrameThreadLag=1",
+                         "r.StaticMeshLODDistanceScale=2.0", "r.SkeletalMeshLODRadiusScale=1.0"):
+                self.assertIn(line, text)
+            self.assertNotIn("r.ViewDistanceScale=0.4", text)
+            for item in ("ServerVisible.MinLength=2500", "ServerVisible.Length=6000",
+                         "MeshVisible.Count=140", "MeshVisible.NormalNPC.Count=-1"):
+                self.assertIn("g.OptimizeChar." + item, text)
+                self.assertIn("g.OptimizeChar." + item, scal.read_text(encoding="utf-8"))
+            self.assertIn("sg.MassiveGameQuality=4", game.read_text(encoding="utf-8"))
+            for key in av.LOW_IPC_CONFLICTS:
+                with self.assertRaises(ValueError):
+                    mgr.apply(self.profile, [key])
+            with self.assertRaises(ValueError):
+                mgr.set_dlss(av.dlss_profiles.defaults("mass"))
+            self.assertIsNone(mgr.state["dlss"])
+            mgr.uninstall()
+            for path, data in originals.items():
+                self.assertEqual(data, path.read_bytes())
+
+    def test_preserve_upscaler_and_remove_distance_override(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            engine = Path(folder) / "Engine.ini"
+            mgr = av.Manager(engine, REPO)
+            mgr.set_dlss(dict(av.dlss_profiles.defaults("pvp"), distance=2))
+            mgr.apply(self.profile, [], clean_ultra=True)
+            self.assertEqual("pvp", mgr.state["dlss"]["profile"])
+            self.assertIsNone(mgr.state["dlss"]["distance"])
+            self.assertNotIn("sg.MassiveGameQuality", (engine.parent / "GameUserSettings.ini").read_text())
+            mgr.apply("6- Clear Visuals", [])
+            self.assertFalse((engine.parent / "Scalability.ini").exists())
+
+
 class NewProfilesAndModernTui(unittest.TestCase):
     def test_perfmod_tiers_preserve_all_settings_and_dynamic_memory(self):
         levels = {d.name[0]: d for d in av.level_dirs(REPO)}

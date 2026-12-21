@@ -60,7 +60,7 @@ DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles
 
 
 PROFILE_GROUPS = (
-    ("Desempenho & PvP", ("0", "PT", "W")),
+    ("Desempenho & PvP", ("0", "PT", "W", "LI")),
     ("Qualidade & Realismo", ("6", "7")),
     ("Perfis Clássicos (1-5)", ("1", "2", "3", "4", "5")),
 )
@@ -304,7 +304,7 @@ class AstralApp(App[None]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 tree: Tree[str] = Tree("Perfis", id="profiles")
-                tree.border_title = "Perfis (0-7, PT, W)"
+                tree.border_title = "Perfis (0-7, PT, W, LI)"
                 yield tree
                 yield Static(id="profile-help")
             with Vertical(id="main"):
@@ -696,10 +696,12 @@ class AstralApp(App[None]):
         options = list(self.mgr.state["options"])
         ultra = rel.split("/", 1)[0].startswith("7-")
         mass_pvp = rel.split("/", 1)[0].startswith("W-")
-        if ultra or mass_pvp:
+        if ultra or mass_pvp or rel.startswith("LI-"):
             text = ("Altera Engine.ini, GameUserSettings.ini e Scalability.ini (TSR + FG 3x, limpa A/G/H/J/K/T e DLSS 8)."
                     if ultra else
                     "Altera Engine.ini, GameUserSettings.ini e Scalability.ini (visão 10x, players máx., limpa T).")
+            if rel.startswith("LI-"):
+                text = core.LOW_IPC_CONFIRM
             self.push_screen(
                 ConfirmScreen(f"Aplicar {core.pretty_profile(rel)}?", text, "Aplicar com backup", "Cancelar"),
                 lambda ok: ok and self._run_action(lambda: self.mgr.apply(rel, options, clean_ultra=True)),

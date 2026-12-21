@@ -48,6 +48,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(any(label.startswith("7-") for label in labels))
                 self.assertTrue(any(label.startswith("W-") for label in labels))
 
+                self.assertIn("LI- CPU Low IPC Tunning", labels)
+
                 # Install W- Mass PvP Max Vision via confirmation modal
                 w_node = next(n for n in all_nodes if str(n.label).startswith("W-"))
                 tree.select_node(w_node)

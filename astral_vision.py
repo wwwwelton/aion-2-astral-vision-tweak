@@ -62,8 +62,15 @@ UPSCALER_KEYS = {
     "r.xess.enabled", "r.xess.quality",
     "r.screenpercentage", "r.antialiasingmethod", "r.temporalaa.upsampling",
 }
-LEVEL_RE = re.compile(r"^(?:[0-9W]|PT)-")
+LEVEL_RE = re.compile(r"^(?:[0-9W]|PT|LI)-")
+LOW_IPC_CONFLICTS = {"T", "@C", "CPU", "L", "M"}
+LOW_IPC_CONFIRM = (
+    "CPU Low IPC Tunning altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
+    "Visão 10x, até 140 jogadores. Pode aumentar a latência e reduzir a fluidez das animações.\n"
+    "Remove T/@C/CPU/L/M e presets Mass. Limpa distâncias incompatíveis de outros presets."
+)
 LEVEL_INFO = {
+    "LI": "Xeon: visão 10x, até 140 jogadores, menos animações secundárias",
     "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
@@ -703,7 +710,21 @@ class Manager:
             source = find_engine_ini(folder) if folder.is_dir() else None
             if not source:
                 raise FileNotFoundError(f"Perfil não encontrado: {profile}")
-            for part in parse_ini(read_text(source)):
+            parts = parse_ini(read_text(source))
+            if profile.startswith("LI-"):
+                if LOW_IPC_CONFLICTS.intersection(option_keys):
+                    raise ValueError("LI incompatível com T/@C/CPU/L/M. Desmarque essas opções.")
+                dlss = self.state["dlss"]
+                if dlss and (dlss["profile"] in {"mass", "high_mass"} or dlss["distance"] not in (None, 10)):
+                    raise ValueError("LI requer distância 10x ou sem override e preset sem Mass.")
+                # Um override anterior em ConsoleVariables pode prevalecer sobre SystemSettings.
+                keys = {line_key(line) for part in parts if part.name == "SystemSettings"
+                        for line in part.lines if line_key(line)}
+                main_names = {name.lower() for name in MAIN_SECTIONS}
+                for part in sections:
+                    if (part.name or "").lower() in main_names:
+                        part.lines = [line for line in part.lines if line_key(line) not in keys]
+            for part in parts:
                 if part.name:
                     overlay(find_section(sections, part.name), part.lines)
         if profile and profile.split("/", 1)[0].startswith("7-") and "G" in option_keys:
@@ -734,7 +755,7 @@ class Manager:
                 baseline = next((part for part in original if part.name == section.name), None)
                 if baseline:
                     overlay(section, [line for line in baseline.lines if line_key(line) in keys])
-        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-", "PT-"))):
+        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-", "PT-", "LI-"))):
             overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
             if self.gpu:
                 lines = memory_lines(self.gpu)
@@ -762,9 +783,19 @@ class Manager:
         ultra = bool(profile and profile.split("/", 1)[0].startswith("7-"))
         mass_pvp = bool(profile and profile.split("/", 1)[0].startswith("W-"))
         bundle_folder = self._bundle_folder(profile)
+        low_ipc = bool(profile and profile.startswith("LI-"))
+        if low_ipc and bundle_folder is None:
+            raise FileNotFoundError("Faltam INIs complementares de CPU Low IPC Tunning.")
         previous_dlss = self.state["dlss"]
         previous_upscaler = None if self.state["upscaler"] is None else list(self.state["upscaler"])
-        if ultra and clean_ultra:
+        if low_ipc and clean_ultra:
+            option_keys = [key for key in option_keys if key not in LOW_IPC_CONFLICTS]
+            if previous_dlss and previous_dlss["profile"] in {"mass", "high_mass"}:
+                self.state["dlss"] = None
+                preserve_upscaler = True
+            elif previous_dlss and previous_dlss["distance"] not in (None, 10):
+                self.state["dlss"] = dict(previous_dlss, distance=None)
+        elif ultra and clean_ultra:
             self.state["dlss"] = None
             if previous_dlss is not None:
                 preserve_upscaler = True
@@ -795,7 +826,7 @@ class Manager:
         self.state.update(next_state)
         message = f"Instalado. Perfil: {pretty_profile(profile)} | Opções extras: {len(option_keys)}"
         if bundle_folder is not None:
-            label = "Ultra" if ultra else "Mass PvP"
+            label = "Ultra" if ultra else "CPU Low IPC Tunning" if low_ipc else "Mass PvP"
             message += f"\n{label}: Engine.ini, GameUserSettings.ini e Scalability.ini aplicados com backup."
         if previous and profile and previous != profile:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
@@ -1265,6 +1296,7 @@ TIPS = {
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
 PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
+LI. CPU Low IPC Tunning: visão 10x, animações secundárias reduzidas e prioridade a FPS.
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
     "PerfMod (0) e Mass PvP Max Vision (W)": """\
 0 (PerfMod): traz os 4 perfis prontos (Tier 1 MaxPerf, Tier 2 Balanced Sharp, Tier 3 Ultra 8GB VRAM e BudgetFix),
@@ -1588,6 +1620,10 @@ def level_action(mgr: Manager, level: Path) -> str:
             "Sair deste perfil restaura os INIs complementares com backups.",
             ["Aplicar com backup", "Cancelar"], 1) != 0:
         return ""
+    if rel.startswith("LI-"):
+        if select(LOW_IPC_CONFIRM, ["Aplicar com backup", "Cancelar"], 1) != 0:
+            return ""
+        return mgr.apply(rel, options, clean_ultra=True)
     if mass_pvp and select(
             "Mass PvP Max Vision: altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
             "Visão 10x e players no máximo (sem cap MeshVisible), cortando sombras/Lumen/rigs secundários.\n"
@@ -1844,7 +1880,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (0- a 7-, PT-, W-) encontrada.")
+        return fail("Nenhuma pasta de perfil (0- a 7-, PT-, W-, LI-) encontrada.")
 
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())

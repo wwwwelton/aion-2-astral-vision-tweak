@@ -32,7 +32,7 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 **[Baixar a versão mais recente (AstralVision.exe)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe)**
 
-- Arquivo único (~11,5 MB) compilado para Windows: **não precisa instalar Python** nem baixar pastas separadas — todos os perfis (`0-` a `7-` e `W-`), os arquivos de opções extras e o certificado público já vão embutidos.
+- Arquivo único (~11,5 MB) compilado para Windows: **não precisa instalar Python** nem baixar pastas separadas — todos os perfis (`0-` a `7-`, `PT-`, `W-` e `LI-`), os arquivos de opções extras e o certificado público já vão embutidos.
 - Todas as versões e notas de lançamento ficam em **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)**.
 - Para conferir a autenticidade do arquivo baixado no PowerShell antes de abrir:
   ```powershell
@@ -64,7 +64,7 @@ python astral_vision.py
    - Se desejar remover futuros avisos do SmartScreen neste usuário Windows, aceite instalar o certificado público no aviso inicial (ou depois na aba **Assinatura**). Se preferir, escolha **Mais tarde** — todas as funções funcionam normalmente sem instalar o certificado.
 5. **Escolha e instale um perfil:**
    - No painel esquerdo **Perfis (0-7, W)**, os perfis já aparecem organizados e expandidos em 3 grupos:
-     - **Desempenho & PvP:** `0- PerfMod` (4 tiers), `PT- Potato Mode` (3 variantes) e `W- Mass PvP Max Vision`
+     - **Desempenho & PvP:** `0- PerfMod` (4 tiers), `PT- Potato Mode` (3 variantes), `W- Mass PvP Max Vision` e `LI- CPU Low IPC Tunning`
      - **Qualidade & Realismo:** `6- Clear Visuals` e `7- Ultra Realistic`
      - **Perfis Clássicos (1-5):** `1- Very Low`, `2- Default`, `3- Normal`, `4- High` e `5- Very High`
    - Clique ou use as setas para expandir um perfil (`Enter` / `Espaço` abre variantes) e leia a descrição exibida logo abaixo da árvore.
@@ -221,6 +221,14 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 > **Limites do perfil 7:** o nível `Cinematic` da UE 5.3 foi projetado para Movie Render Queue e tem custo pesado de GPU/VRAM; não força hardware ray tracing, path tracing, LOD0 global nem piscina de VRAM ilimitada. No cliente, FG com TSR pode exigir que DLSS ou FSR esteja selecionado no menu interno do jogo.
 
 ---
+
+### `LI- CPU Low IPC Tunning`
+
+Em **Desempenho & PvP**, selecione LI e confirme o backup dos três INIs. Para CPUs como o Xeon E5-2699 v3, reduz rigs, pets, vegetação, sombras, iluminação e tempo de animação. Mantém os emissores em 1. O orçamento experimental de 1,5 a 4 ms pode deixar animações distantes menos fluidas. A fila de um quadro pode aumentar a latência.
+
+O alvo é o máximo do [catálogo](docs/AION2_UE53_CVARS.md) para personagens (2500/6000, 140 jogadores, NPCs em -1). Distância 10x afeta objetos elegíveis e pode aumentar o custo da cena. O servidor e o cliente determinam a visibilidade efetiva. Mantenha a distância, a qualidade de personagens e o combate massivo no máximo no jogo. O instalador só altera sg.MassiveGameQuality se a chave já existir.
+
+LI remove T, @C, CPU, L, M, presets Mass e distâncias incompatíveis após confirmação. Para comparar com W, repita três vezes o mesmo trajeto em cidade e PvP, sem geração de quadros, após aquecer o cache. Compare 1% low, tempo de quadro p99, aparecimento de personagens e avisos de ataques. Desinstale para restaurar os originais. Sem benchmark no jogo.
 
 ### `PT- Potato Mode` (Reddit `r/Aion2`, `Semi-Potato` e `Potato-Massive`)
 
@@ -456,7 +464,7 @@ O certificado público vai embutido no `.exe`, enquanto a chave privada permanec
 AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA]
 ```
 
-- Pastas de perfil (`0-` a `7-` e `W-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
+- Pastas de perfil (`0-` a `7-`, `PT-`, `W-` e `LI-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
 - Para rodar pelo código-fonte em Python (com a interface Textual listada em [requirements.txt](requirements.txt)):
   ```powershell
   pip install -r requirements.txt
