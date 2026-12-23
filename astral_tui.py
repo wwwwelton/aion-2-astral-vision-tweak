@@ -62,7 +62,7 @@ DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles
 
 PROFILE_GROUPS = (
     ("Desempenho & PvP", ("0", "PT", "W", "LI")),
-    ("Qualidade & Realismo", ("6", "7")),
+    ("Qualidade & Realismo", ("6", "7", "R5")),
     ("Perfis Clássicos (1-5)", ("1", "2", "3", "4", "5")),
 )
 
@@ -311,7 +311,7 @@ class AstralApp(App[None]):
                 if not core.console_has_full_unicode():
                     tree.ICON_NODE = "+ "
                     tree.ICON_NODE_EXPANDED = "- "
-                tree.border_title = "Perfis (0-7, PT, W, LI)"
+                tree.border_title = "Perfis (0-7, PT, W, LI, R5)"
                 yield tree
                 yield Static(id="profile-help")
             with Vertical(id="main"):
@@ -778,12 +778,14 @@ class AstralApp(App[None]):
         options = list(self.mgr.state["options"])
         ultra = rel.split("/", 1)[0].startswith("7-")
         mass_pvp = rel.split("/", 1)[0].startswith("W-")
-        if ultra or mass_pvp or rel.startswith("LI-"):
+        if ultra or mass_pvp or rel.startswith(("LI-", "R5-")):
             text = ("Altera Engine.ini, GameUserSettings.ini e Scalability.ini (TSR + FG 3x, limpa A/G/H/J/K/T e DLSS 8)."
                     if ultra else
                     "Altera Engine.ini, GameUserSettings.ini e Scalability.ini (visão 10x, players máx., limpa T).")
             if rel.startswith("LI-"):
                 text = core.LOW_IPC_CONFIRM
+            elif rel.startswith("R5-"):
+                text = core.RTX5070_CONFIRM
             self.push_screen(
                 ConfirmScreen(f"Aplicar {core.pretty_profile(rel)}?", text, "Aplicar com backup", "Cancelar"),
                 lambda ok: ok and self._run_action(lambda: self.mgr.apply(rel, options, clean_ultra=True)),

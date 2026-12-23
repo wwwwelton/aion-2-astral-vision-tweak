@@ -56,6 +56,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(any(label.startswith("W-") for label in labels))
 
                 self.assertIn("LI- CPU Low IPC Tunning", labels)
+                self.assertIn("R5- RTX 5070 Ultra Smooth", labels)
                 # Windows [F7] tab and HVCI + Spectre/Meltdown switches default ON
                 self.assertTrue(app.query_one("#win-hvci-switch").value)
                 self.assertTrue(app.query_one("#win-mitigations-switch").value)

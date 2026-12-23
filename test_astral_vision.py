@@ -724,6 +724,54 @@ class LowIPCProfile(unittest.TestCase):
             self.assertFalse((engine.parent / "Scalability.ini").exists())
 
 
+class Rtx5070Profile(unittest.TestCase):
+    profile = "R5- RTX 5070 Ultra Smooth"
+
+    def test_install_anti_stutter_dlss45_max_vision_and_restore(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
+            engine, game, scal = [Path(folder) / f for f in ("Engine.ini", "GameUserSettings.ini", "Scalability.ini")]
+            originals = {
+                engine: b"[ConsoleVariables]\nr.ViewDistanceScale=0.4\n",
+                game: b"[ScalabilityGroups]\nsg.MassiveGameQuality=1\nsg.ModelQuality=1\n",
+                scal: b"[MassiveGameQuality@Cine]\ng.OptimizeChar.MeshVisible.Count=60\n",
+            }
+            for path, data in originals.items():
+                path.write_bytes(data)
+            mgr = av.Manager(engine, REPO, av.Gpu("RTX 5070", 12288))
+            mgr.apply("6- Clear Visuals", ["G", "T", "M", "X", "S"])
+            with patch.object(av, "select", return_value=0):
+                self.assertIn("RTX 5070 Ultra Smooth", av.handle(mgr, "R5"))
+            self.assertEqual(["S"], mgr.state["options"])
+            self.assertIsNone(mgr.state["dlss"])
+            text = engine.read_text(encoding="utf-8")
+            for line in (
+                "r.NGX.DLSS.Enable=1", "r.NGX.DLSS.Preset=13", "r.NGX.DLSS.DenoiserMode=1",
+                "r.Streamline.DLSSG.Enable=1", "r.Streamline.DLSSG.FramesToGenerate=1",
+                "r.Lumen.DiffuseIndirect.Allow=1", "r.Shadow.Virtual.Enable=1",
+                "r.Streaming.AmortizeCPUToGPUCopy=1", "r.Streaming.MaxNumTexturesToStreamPerFrame=4",
+                "r.Streaming.FramesForFullUpdate=2", "r.VT.PoolSizeScale=2.0",
+                "r.MaterialQualityLevel=4", "r.Streaming.DropNonRenderedTerrainTexture=false",
+                "r.Streaming.PoolSize.AdjustBasedOnAvailableMem.MaxPoolSizeMB=8192",
+                "r.PSOPrecache.ProxyCreationWhenPSOReady=1", "gc.AllowParallelGC=True",
+                "r.ViewDistanceScale=5.0", "wp.Runtime.LoadingRangeRatio=1.0",
+                "r.SkeletalMeshLODRadiusScale=1.5",
+            ):
+                self.assertIn(line, text)
+            scal_text = scal.read_text(encoding="utf-8")
+            for item in ("ServerVisible.MinLength=2500", "ServerVisible.Length=6000",
+                         "MeshVisible.Count=140", "MeshVisible.NormalNPC.Count=-1"):
+                self.assertIn("g.OptimizeChar." + item, text)
+                self.assertIn("g.OptimizeChar." + item, scal_text)
+            self.assertIn("r.Streaming.AmortizeCPUToGPUCopy=1", scal_text)
+            self.assertIn("wp.Runtime.LoadingRangeRatio=1.0", scal_text)
+            self.assertIn("sg.MassiveGameQuality=4", game.read_text(encoding="utf-8"))
+            with self.assertRaises(ValueError):
+                mgr.apply(self.profile, ["G"])
+            mgr.uninstall()
+            for path, data in originals.items():
+                self.assertEqual(data, path.read_bytes())
+
+
 class NewProfilesAndModernTui(unittest.TestCase):
     def test_perfmod_tiers_preserve_all_settings_and_dynamic_memory(self):
         levels = {d.name[0]: d for d in av.level_dirs(REPO)}

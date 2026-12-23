@@ -32,7 +32,7 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 **[Baixar a versão mais recente (AstralVision.exe)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe)**
 
-- Arquivo único (~11,5 MB) compilado para Windows: **não precisa instalar Python** nem baixar pastas separadas — todos os perfis (`0-` a `7-`, `PT-`, `W-` e `LI-`), os arquivos de opções extras e o certificado público já vão embutidos.
+- Arquivo único (~11,6 MB) compilado para Windows: **não precisa instalar Python** nem baixar pastas separadas — todos os perfis (`0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-`), os arquivos de opções extras e o certificado público já vão embutidos.
 - Todas as versões e notas de lançamento ficam em **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)**.
 - Para conferir a autenticidade do arquivo baixado no PowerShell antes de abrir:
   ```powershell
@@ -65,7 +65,7 @@ python astral_vision.py
 5. **Escolha e instale um perfil:**
    - No painel esquerdo **Perfis (0-7, W)**, os perfis já aparecem organizados e expandidos em 3 grupos:
      - **Desempenho & PvP:** `0- PerfMod` (4 tiers), `PT- Potato Mode` (3 variantes), `W- Mass PvP Max Vision` e `LI- CPU Low IPC Tunning`
-     - **Qualidade & Realismo:** `6- Clear Visuals` e `7- Ultra Realistic`
+     - **Qualidade & Realismo:** `6- Clear Visuals`, `7- Ultra Realistic` e `R5- RTX 5070 Ultra Smooth`
      - **Perfis Clássicos (1-5):** `1- Very Low`, `2- Default`, `3- Normal`, `4- High` e `5- Very High`
    - Clique ou use as setas para expandir um perfil (`Enter` / `Espaço` abre variantes) e leia a descrição exibida logo abaixo da árvore.
    - Clique em **Instalar [I]** ou pressione a tecla **`I`**. Só um perfil fica ativo por vez: instalar outro substitui o anterior limpo a partir do backup original.
@@ -115,6 +115,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | **PvP massivo / cercos com visão máxima (`10x`)** | `W- Mass PvP Max Vision` | Visão `10x` e máximo de jogadores visíveis (sem limite `MeshVisible`), animações paralelas (`a.ParallelAnim*=1`), sem sombras/Lumen/nuvens e preservando efeitos de combate |
 | **Modularidade clássica** (escolher Lumen, sombras e nuvens à mão) | `3- Normal`, `4- High` ou `5- Very High` | Permite combinar `Lumen ON/OFF`, `Astral/Default Shadows`, `Astral/Volumetric Clouds` e `TSR/TAA` |
 | **Só limpar efeitos borrados do visual padrão** | `6- Clear Visuals` | Mantém iluminação e sombras originais do jogo; desliga apenas DoF, Motion Blur, granulação e aberração cromática |
+| **RTX 5070 12 GB — máxima qualidade + fluido sem stutter + visão máx.** | `R5- RTX 5070 Ultra Smooth` | Lumen GI/Reflections + VSM otimizados p/ 12 GB VRAM, **DLSS 4.5 (310.6, Modelo M) + Ray Reconstruction + FG 2x + Reflex ON**, anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima de mobs/NPCs/players (`6000/140/-1`) |
 | **Qualidade fotográfica / capturas / PC topo de linha** | `7- Ultra Realistic` (+ `Ultra Realistic DLSS (310.6)` em `F2` ou `[DL]` em `F1`, modelo `M`) | Aplica configurações `@Cine` da UE 5.3 + cliente AION 2 (`MaterialQualityLevel=4`, `AIS`, `FluidFlux`, `HairStrands.DeepShadow=1`, Lumen Cinematic); alto custo de GPU |
 
 ---
@@ -220,6 +221,16 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 - **INIs complementares, limpeza e segurança:** mescla `[ScalabilityGroups]` em nível `4` (`Cine`) no `GameUserSettings.ini` sem tocar em resolução, áudio, HDR, VSync ou controles (`sg.CloudQuality` e `sg.ModelQuality` só recebem override se já existirem no cliente). Ao confirmar `7`, o instalador limpa a camada DLSS anterior e desmarca `A`, `G`, `H`, `J`, `K` e `T`, salvando backups atômicos `*.astral-ultra-backup-*` para restauração completa ao trocar de perfil, restaurar (`R`) ou desinstalar (`U`).
 
 > **Limites do perfil 7:** o nível `Cinematic` da UE 5.3 foi projetado para Movie Render Queue e tem custo pesado de GPU/VRAM; não força hardware ray tracing, path tracing, LOD0 global nem piscina de VRAM ilimitada. No cliente, FG com TSR pode exigir que DLSS ou FSR esteja selecionado no menu interno do jogo.
+
+---
+
+### `R5- RTX 5070 Ultra Smooth` (12 GB VRAM — Qualidade Máxima + Sem Stuttering + Visão Máxima)
+
+Projetado especificamente para a **NVIDIA GeForce RTX 5070 (12 GB GDDR7 Blackwell)** combinando [Engine.ini](R5-%20RTX%205070%20Ultra%20Smooth/Engine.ini), [GameUserSettings.ini](R5-%20RTX%205070%20Ultra%20Smooth/GameUserSettings.ini) e [Scalability.ini](R5-%20RTX%205070%20Ultra%20Smooth/Scalability.ini):
+- **Qualidade Ultra com texturas `@Cine`:** `sg.TextureQuality=4`, `MaterialQualityLevel=4`, `SceneColorFormat=4`, texturas `MipBias=0` / `16x` AF, `r.VT.PoolSizeScale=2.0`, `DropNonRenderedTerrainTexture=false`, Lumen GI & Reflections (`DownsampleFactor=16`, Surface Cache `2048`), Virtual Shadow Maps (`MaxPhysicalPages=2048`, SMRT `4×2`, `ExcludeWPO=1` contra stutter de vento), vegetação densa, nuvens volumétricas (`128` amostras), AIS/FluidFlux (`512 px / 30 Hz`) e HairStrands sem DeepShadow pesado.
+- **DLSS 4.5 (`310.6`) nativo pronto:** `Quality (66,67%)`, **Modelo M (`Preset=13`)**, **Ray Reconstruction (`DenoiserMode=1`)**, **FG 2x** (`FramesToGenerate=1`), **Reflex ON** e `bAllowOTAUpdate=True` (você pode ajustar FG 3x/4x ou desligar depois na aba `DLSS / FSR [F2]`).
+- **Anti-stuttering completo:** streaming CPU→GPU amortizado (`AmortizeCPUToGPUCopy=1`, `MaxNumTexturesToStreamPerFrame=4`, `FramesForFullUpdate=2` travados em `[TextureQuality@Cine]`/`@3`), pool dedicado de até **8 GB** para texturas dentro dos 12 GB (`MaxPoolSizeMB=8192`, `Percentage=0.75`, `r.PoolSizeVRAMPercentage=70`, `LoadingRangeRatio=1.0`), PSO assíncrono (`BatchTime=1.5`, `ProxyCreationWhenPSOReady=1`), GC paralelo (`120s`), ObjectPools (`120s`) e `a.ParallelAnim*=1`.
+- **Máxima visão de mobs, NPCs e players:** `ServerVisible=2500/6000`, `MeshVisible=140`, `NormalNPC=-1`, `SkeletalMeshLODRadiusScale=1.5`, `SkeletalMeshLODBias=0`, `r.ViewDistanceScale=5.0` e `r.EmitterSpawnRateScale=1` travados também no `Scalability.ini`.
 
 ---
 
@@ -470,7 +481,7 @@ AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | 
 
 - `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar.
 - `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
-- Pastas de perfil (`0-` a `7-`, `PT-`, `W-` e `LI-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
+- Pastas de perfil (`0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
 - Para rodar pelo código-fonte em Python (com a interface Textual listada em [requirements.txt](requirements.txt)):
   ```powershell
   pip install -r requirements.txt

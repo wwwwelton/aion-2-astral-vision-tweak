@@ -63,15 +63,23 @@ UPSCALER_KEYS = {
     "r.xess.enabled", "r.xess.quality",
     "r.screenpercentage", "r.antialiasingmethod", "r.temporalaa.upsampling",
 }
-LEVEL_RE = re.compile(r"^(?:[0-9W]|PT|LI)-")
+LEVEL_RE = re.compile(r"^(?:[0-9W]|PT|LI|R5)-")
 LOW_IPC_CONFLICTS = {"T", "@C", "CPU", "L", "M"}
 LOW_IPC_CONFIRM = (
     "CPU Low IPC Tunning (Xeon/X99 Anti-Stutter) altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
     "Players/mobs no máximo (6000/140, NPCs=-1), cenário 2x, streaming amortizado, PSO async e GC paralelo.\n"
     "Remove T/@C/CPU/L/M e presets Mass. Limpa distâncias incompatíveis de outros presets."
 )
+RTX5070_CONFLICTS = {"G", "T", "M", "X"}
+RTX5070_CONFIRM = (
+    "RTX 5070 Ultra Smooth (12 GB VRAM) altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
+    "Qualidade Ultra (Lumen + VSM otimizados p/ 12 GB), DLSS 4.5 (M) + Ray Recon + FG 2x + Reflex ON,\n"
+    "anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima (6000/140, NPCs=-1).\n"
+    "Desmarca G/T/M/X e camada DLSS anterior (você pode ajustar FG 3x/4x depois na aba DLSS/FSR [F2])."
+)
 LEVEL_INFO = {
     "LI": "Xeon/X99 anti-stutter: players máx. (140), GC/streaming/PSO otimizados",
+    "R5": "RTX 5070 12GB: Ultra + DLSS 4.5 (M) + Ray Recon + FG 2x, sem stutter, visão máx.",
     "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
@@ -713,12 +721,15 @@ class Manager:
             if not source:
                 raise FileNotFoundError(f"Perfil não encontrado: {profile}")
             parts = parse_ini(read_text(source))
-            if profile.startswith("LI-"):
-                if LOW_IPC_CONFLICTS.intersection(option_keys):
-                    raise ValueError("LI incompatível com T/@C/CPU/L/M. Desmarque essas opções.")
-                dlss = self.state["dlss"]
-                if dlss and (dlss["profile"] in {"mass", "high_mass"} or dlss["distance"] not in (None, 2, 10)):
-                    raise ValueError("LI requer distância sem override (ou 2x/10x) e preset sem Mass.")
+            if profile.startswith(("LI-", "R5-")):
+                if profile.startswith("LI-"):
+                    if LOW_IPC_CONFLICTS.intersection(option_keys):
+                        raise ValueError("LI incompatível com T/@C/CPU/L/M. Desmarque essas opções.")
+                    dlss = self.state["dlss"]
+                    if dlss and (dlss["profile"] in {"mass", "high_mass"} or dlss["distance"] not in (None, 2, 10)):
+                        raise ValueError("LI requer distância sem override (ou 2x/10x) e preset sem Mass.")
+                elif "G" in option_keys:
+                    raise ValueError("Desative FSR Frame Generation (G) antes de usar RTX 5070 Ultra Smooth (já usa DLSS FG 2x).")
                 # Um override anterior em ConsoleVariables pode prevalecer sobre SystemSettings.
                 keys = {line_key(line) for part in parts if part.name == "SystemSettings"
                         for line in part.lines if line_key(line)}
@@ -757,7 +768,7 @@ class Manager:
                 baseline = next((part for part in original if part.name == section.name), None)
                 if baseline:
                     overlay(section, [line for line in baseline.lines if line_key(line) in keys])
-        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-", "PT-", "LI-"))):
+        elif not (profile and profile.split("/", 1)[0].startswith(("0-", "W-", "PT-", "LI-", "R5-"))):
             overlay(find_section(sections, TEXTURE_STREAMING_SECTION), TEXTURE_STREAMING_LINES)
             if self.gpu:
                 lines = memory_lines(self.gpu)
@@ -786,8 +797,11 @@ class Manager:
         mass_pvp = bool(profile and profile.split("/", 1)[0].startswith("W-"))
         bundle_folder = self._bundle_folder(profile)
         low_ipc = bool(profile and profile.startswith("LI-"))
+        rtx5070 = bool(profile and profile.startswith("R5-"))
         if low_ipc and bundle_folder is None:
             raise FileNotFoundError("Faltam INIs complementares de CPU Low IPC Tunning.")
+        if rtx5070 and bundle_folder is None:
+            raise FileNotFoundError("Faltam INIs complementares de RTX 5070 Ultra Smooth.")
         previous_dlss = self.state["dlss"]
         previous_upscaler = None if self.state["upscaler"] is None else list(self.state["upscaler"])
         if low_ipc and clean_ultra:
@@ -797,6 +811,11 @@ class Manager:
                 preserve_upscaler = True
             elif previous_dlss and previous_dlss["distance"] not in (None, 2, 10):
                 self.state["dlss"] = dict(previous_dlss, distance=None)
+        elif rtx5070 and clean_ultra:
+            self.state["dlss"] = None
+            if previous_dlss is not None:
+                preserve_upscaler = True
+            option_keys = [key for key in option_keys if key not in RTX5070_CONFLICTS]
         elif ultra and clean_ultra:
             self.state["dlss"] = None
             if previous_dlss is not None:
@@ -828,7 +847,8 @@ class Manager:
         self.state.update(next_state)
         message = f"Instalado. Perfil: {pretty_profile(profile)} | Opções extras: {len(option_keys)}"
         if bundle_folder is not None:
-            label = "Ultra" if ultra else "CPU Low IPC Tunning" if low_ipc else "Mass PvP"
+            label = ("Ultra" if ultra else "CPU Low IPC Tunning" if low_ipc
+                     else "RTX 5070 Ultra Smooth" if rtx5070 else "Mass PvP")
             message += f"\n{label}: Engine.ini, GameUserSettings.ini e Scalability.ini aplicados com backup."
         if previous and profile and previous != profile:
             message += f"\nSubstituiu: {pretty_profile(previous)}"
@@ -1366,6 +1386,7 @@ TIPS = {
 5. Very High        Lumen e Nanite ativados, com todas as otimizações de nitidez
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
+R5. RTX 5070 Ultra  12 GB VRAM: Ultra + DLSS 4.5 (M) + Ray Recon + FG 2x, anti-stutter e visão máxima
 PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
 LI. CPU Low IPC Tunning: Xeon/X99 anti-stutter, players máx. (6000/140), GC paralelo e streaming amortizado.
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
@@ -1713,6 +1734,10 @@ def level_action(mgr: Manager, level: Path) -> str:
         return ""
     if rel.startswith("LI-"):
         if select(LOW_IPC_CONFIRM, ["Aplicar com backup", "Cancelar"], 1) != 0:
+            return ""
+        return mgr.apply(rel, options, clean_ultra=True)
+    if rel.startswith("R5-"):
+        if select(RTX5070_CONFIRM, ["Aplicar com backup", "Cancelar"], 1) != 0:
             return ""
         return mgr.apply(rel, options, clean_ultra=True)
     if mass_pvp and select(
@@ -2116,7 +2141,7 @@ def main() -> int:
                     "Abra o AION 2 pela Steam uma vez, ou informe o caminho com --ini.")
     root = find_profiles_root(args.profiles)
     if root is None:
-        return fail("Nenhuma pasta de perfil (0- a 7-, PT-, W-, LI-) encontrada.")
+        return fail("Nenhuma pasta de perfil (0- a 7-, PT-, W-, LI-, R5-) encontrada.")
 
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())
