@@ -682,17 +682,24 @@ class LowIPCProfile(unittest.TestCase):
             self.assertIsNone(mgr.state["dlss"])
             self.assertEqual(["S"], mgr.state["options"])
             text = engine.read_text(encoding="utf-8")
-            for line in ("r.ViewDistanceScale=10.0", "r.Streaming.PoolSize=-1", "r.OneFrameThreadLag=1",
-                         "r.StaticMeshLODDistanceScale=2.0", "r.SkeletalMeshLODRadiusScale=1.0",
+            for line in ("r.ViewDistanceScale=2.0", "r.Streaming.PoolSize=-1", "r.OneFrameThreadLag=1",
+                         "r.Streaming.AmortizeCPUToGPUCopy=1", "r.Streaming.MaxNumTexturesToStreamPerFrame=2",
+                         "r.PSOPrecache.ProxyCreationWhenPSOReady=1", "gc.AllowParallelGC=True",
+                         "r.StaticMeshLODDistanceScale=3.0", "r.SkeletalMeshLODRadiusScale=1.0",
                          "Slate.EnableGlobalInvalidation=1", "UMG.AsyncAnimationControlFlow=True",
-                         "r.HairStrands.Enable=0", "wp.Runtime.LoadingRangeRatio=1.0",
-                         "s.AdaptiveAddToWorld.Enabled=1", "a.ParallelBlendPhysics=1"):
+                         "r.HairStrands.Enable=0", "wp.Runtime.LoadingRangeRatio=0.85",
+                         "s.AdaptiveAddToWorld.Enabled=1", "a.ParallelBlendPhysics=1",
+                         "fx.Budget.GameThreadConcurrent=16", "r.GTSyncType=0"):
                 self.assertIn(line, text)
             self.assertNotIn("r.ViewDistanceScale=0.4", text)
+            scal_text = scal.read_text(encoding="utf-8")
             for item in ("ServerVisible.MinLength=2500", "ServerVisible.Length=6000",
-                         "MeshVisible.Count=140", "MeshVisible.NormalNPC.Count=-1"):
+                         "MeshVisible.Count=140", "MeshVisible.NormalNPC.Count=-1",
+                         "PetSpawn.Count=0", "IK.Count=0", "MeshCollision.Count=0"):
                 self.assertIn("g.OptimizeChar." + item, text)
-                self.assertIn("g.OptimizeChar." + item, scal.read_text(encoding="utf-8"))
+                self.assertIn("g.OptimizeChar." + item, scal_text)
+            self.assertIn("r.Streaming.AmortizeCPUToGPUCopy=1", scal_text)
+            self.assertIn("wp.Runtime.LoadingRangeRatio=0.85", scal_text)
             self.assertIn("sg.MassiveGameQuality=4", game.read_text(encoding="utf-8"))
             for key in av.LOW_IPC_CONFLICTS:
                 with self.assertRaises(ValueError):
@@ -708,7 +715,7 @@ class LowIPCProfile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(av, "require_game_closed"):
             engine = Path(folder) / "Engine.ini"
             mgr = av.Manager(engine, REPO)
-            mgr.set_dlss(dict(av.dlss_profiles.defaults("pvp"), distance=2))
+            mgr.set_dlss(dict(av.dlss_profiles.defaults("pvp"), distance=5))
             mgr.apply(self.profile, [], clean_ultra=True)
             self.assertEqual("pvp", mgr.state["dlss"]["profile"])
             self.assertIsNone(mgr.state["dlss"]["distance"])

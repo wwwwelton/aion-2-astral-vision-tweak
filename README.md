@@ -225,11 +225,12 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 
 ### `LI- CPU Low IPC Tunning`
 
-Em **Desempenho & PvP**, selecione LI e confirme o backup dos três INIs. Para CPUs como o Xeon E5-2699 v3, reduz rigs, pets, vegetação, sombras, iluminação e tempo de animação. Mantém os emissores em 1. O orçamento experimental de 1,5 a 4 ms pode deixar animações distantes menos fluidas. A fila de um quadro pode aumentar a latência.
+Em **Desempenho & PvP**, selecione LI e confirme o backup dos três INIs. Voltado para **Xeon E5-2699 v3 + X99** (PCIe 3.0 / DDR4-2133 / baixo IPC), combina cortes agressivos de CPU com correções específicas contra stuttering:
+- **Anti-stuttering (X99 / UE 5.3):** amortização de cópia CPU→GPU (`AmortizeCPUToGPUCopy=1`, `MaxNumTexturesToStreamPerFrame=2` em `Engine.ini` e `[TextureQuality@3]`), PSO assíncrono (`BatchTime=1.5`, `ProxyCreationWhenPSOReady=1`), Garbage Collection paralelo nos 18 núcleos (`gc.AllowParallelGC`, `MultithreadedDestructionEnabled`, `IncrementalBeginDestroyEnabled`, purga a cada `120s`), ObjectPools de personagens/malhas com limpeza espaçada (`120s`), `s.LevelStreamingActorsUpdateTimeLimit=1.5` e `r.GTSyncType=0` sem conflito com Reflex.
+- **Trava real do `Scalability.ini`:** sobrescreve todas as chaves de `[MassiveGameQuality@Cine]`, `[ViewDistanceQuality@Cine]`, `[TextureQuality@3]` e `[EffectsQuality@0/1]` para impedir que `DefaultScalability.ini` reative pets (`25`), IK (`30`), colisões (`30`), ragdoll e `LoadingRangeRatio=1.5` em tempo de execução.
+- **Visibilidade de combate preservada:** mantém o máximo do [catálogo](docs/AION2_UE53_CVARS.md) para personagens (`ServerVisible=2500/6000`, `MeshVisible=140`, `NormalNPC=-1`, `SkeletalMeshLODBias=0`, `r.EmitterSpawnRateScale=1`), enquanto reduz custo de cenário estático (`r.ViewDistanceScale=2.0`, `LoadingRangeRatio=0.85`, `StaticMeshLODDistanceScale=3.0`, `HLOD=0.5`, `DetailMode=0`, `Nanite.MaxPixelsPerEdge=6`) e libera `fx.Budget.GameThreadConcurrent=16`.
 
-O alvo é o máximo do [catálogo](docs/AION2_UE53_CVARS.md) para personagens (2500/6000, 140 jogadores, NPCs em -1). Distância 10x afeta objetos elegíveis e pode aumentar o custo da cena. O servidor e o cliente determinam a visibilidade efetiva. Mantenha a distância, a qualidade de personagens e o combate massivo no máximo no jogo. O instalador só altera sg.MassiveGameQuality se a chave já existir.
-
-LI remove T, @C, CPU, L, M, presets Mass e distâncias incompatíveis após confirmação. Para comparar com W, repita três vezes o mesmo trajeto em cidade e PvP, sem geração de quadros, após aquecer o cache. Compare 1% low, tempo de quadro p99, aparecimento de personagens e avisos de ataques. Desinstale para restaurar os originais. Sem benchmark no jogo.
+LI remove T, @C, CPU, L, M, presets Mass e distâncias incompatíveis após confirmação. Para comparar com W, repita três vezes o mesmo trajeto em cidade e PvP, sem geração de quadros, após aquecer o cache. Desinstale para restaurar os originais.
 
 ### `PT- Potato Mode` (Reddit `r/Aion2`, `Semi-Potato` e `Potato-Massive`)
 

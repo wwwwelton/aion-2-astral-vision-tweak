@@ -66,12 +66,12 @@ UPSCALER_KEYS = {
 LEVEL_RE = re.compile(r"^(?:[0-9W]|PT|LI)-")
 LOW_IPC_CONFLICTS = {"T", "@C", "CPU", "L", "M"}
 LOW_IPC_CONFIRM = (
-    "CPU Low IPC Tunning altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
-    "Visão 10x, até 140 jogadores. Pode aumentar a latência e reduzir a fluidez das animações.\n"
+    "CPU Low IPC Tunning (Xeon/X99 Anti-Stutter) altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
+    "Players/mobs no máximo (6000/140, NPCs=-1), cenário 2x, streaming amortizado, PSO async e GC paralelo.\n"
     "Remove T/@C/CPU/L/M e presets Mass. Limpa distâncias incompatíveis de outros presets."
 )
 LEVEL_INFO = {
-    "LI": "Xeon: visão 10x, até 140 jogadores, menos animações secundárias",
+    "LI": "Xeon/X99 anti-stutter: players máx. (140), GC/streaming/PSO otimizados",
     "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
@@ -717,8 +717,8 @@ class Manager:
                 if LOW_IPC_CONFLICTS.intersection(option_keys):
                     raise ValueError("LI incompatível com T/@C/CPU/L/M. Desmarque essas opções.")
                 dlss = self.state["dlss"]
-                if dlss and (dlss["profile"] in {"mass", "high_mass"} or dlss["distance"] not in (None, 10)):
-                    raise ValueError("LI requer distância 10x ou sem override e preset sem Mass.")
+                if dlss and (dlss["profile"] in {"mass", "high_mass"} or dlss["distance"] not in (None, 2, 10)):
+                    raise ValueError("LI requer distância sem override (ou 2x/10x) e preset sem Mass.")
                 # Um override anterior em ConsoleVariables pode prevalecer sobre SystemSettings.
                 keys = {line_key(line) for part in parts if part.name == "SystemSettings"
                         for line in part.lines if line_key(line)}
@@ -795,7 +795,7 @@ class Manager:
             if previous_dlss and previous_dlss["profile"] in {"mass", "high_mass"}:
                 self.state["dlss"] = None
                 preserve_upscaler = True
-            elif previous_dlss and previous_dlss["distance"] not in (None, 10):
+            elif previous_dlss and previous_dlss["distance"] not in (None, 2, 10):
                 self.state["dlss"] = dict(previous_dlss, distance=None)
         elif ultra and clean_ultra:
             self.state["dlss"] = None
@@ -1367,7 +1367,7 @@ TIPS = {
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
 PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
-LI. CPU Low IPC Tunning: visão 10x, animações secundárias reduzidas e prioridade a FPS.
+LI. CPU Low IPC Tunning: Xeon/X99 anti-stutter, players máx. (6000/140), GC paralelo e streaming amortizado.
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
     "PerfMod (0) e Mass PvP Max Vision (W)": """\
 0 (PerfMod): traz os 4 perfis prontos (Tier 1 MaxPerf, Tier 2 Balanced Sharp, Tier 3 Ultra 8GB VRAM e BudgetFix),
