@@ -12,21 +12,32 @@ PRESETS = {
     "dlss310_balanced_m": "DLSS 4.5 (310.6) Balanced (M): 58%, modelo M, FG 2x",
     "dlss310_perf_m": "DLSS 4.5 (310.6) Performance (M): 50%, modelo M, FG 3x",
     "dlss310_ultra_l": "DLSS 4.5 (310.6) Ultra Perf (L): 33,33%, modelo L, FG 4x",
-    "fsr_native": "FSR 3/4 Native AA: nativo 100%, estabilidade AMD, FG off",
-    "fsr_quality": "FSR 3/4 Quality: 66,67%, estabilidade AMD, FG off",
-    "fsr_quality_fg": "FSR 3/4 Quality + FG: 66,67%, estabilidade AMD + FSR FI 2x",
-    "fsr_balanced_fg": "FSR 3/4 Balanced + FG: 58%, estabilidade AMD + FSR FI 2x",
-    "fsr_perf_fg": "FSR 3/4 Performance + FG: 50%, estabilidade AMD + FSR FI 2x",
-    "fsr_ultra_fg": "FSR 3/4 Ultra Performance + FG: 33,33%, estabilidade AMD + FSR FI 2x",
+    "fsr_native": "FSR 3.1/4 Native AA (Qualidade Máx.): 100%, RCAS + Reactive Mask, FG off",
+    "fsr_quality": "FSR 3.1/4 Quality (Qualidade Máx.): 66,67%, RCAS + Reactive Mask, FG off",
+    "fsr_quality_fg": "FSR 3.1/4 Quality + FG: 66,67%, RCAS + Reactive Mask + FI 2x",
+    "fsr_balanced_fg": "FSR 3.1/4 Balanced + FG: 58%, RCAS + Reactive Mask + FI 2x",
+    "fsr_perf_fg": "FSR 3.1/4 Performance + FG: 50%, RCAS + Reactive Mask + FI 2x",
+    "fsr_ultra_fg": "FSR 3.1/4 Ultra Performance + FG: 33,33%, RCAS + Reactive Mask + FI 2x",
+    "fsr4_native": "FSR 4 (4.0.3 do cliente) Native AA: 100%, History FP, RCAS, FG off",
+    "fsr4_quality": "FSR 4 (4.0.3 do cliente) Quality: 66,67%, History FP, RCAS, FG off",
+    "fsr4_quality_fg": "FSR 4 (4.0.3 do cliente) Quality + FG: 66,67%, History FP, RCAS + FI 2x",
 }
 FSR_QUALITY_MODES = {"dlaa": "0", "quality": "1", "balanced": "2", "performance": "3", "ultra": "4"}
+FSR_SHARPNESS_BY_MODE = {"game": "0.25", "dlaa": "0.20", "quality": "0.25", "balanced": "0.30",
+                         "performance": "0.35", "ultra": "0.40"}
 FSR_STABILITY_SETTINGS = [
     "r.FidelityFX.FSR.ForceVertexDeformationOutputsVelocity=1",
     "r.FidelityFX.FSR.AdjustMipBias=1",
     "r.FidelityFX.FSR.HistoryFormat=0",
     "r.FidelityFX.FSR.AutoExposure=0",
     "r.FidelityFX.FSR.CreateReactiveMask=1",
+    "r.FidelityFX.FSR.ReactiveMaskTranslucencyBias=1.0",
+    "r.FidelityFX.FSR.ReactiveHistoryTranslucencyBias=0.5",
+    "r.FidelityFX.FSR.ReactiveMaskPreDOFTranslucencyScale=1.0",
+    "r.FidelityFX.FSR.ReactiveMaskRoughnessScale=0.15",
     "r.FidelityFX.FSR.DeDither=2",
+    "r.FidelityFX.CAS=0",
+    "r.Tonemapper.Sharpen=0",
 ]
 DLSS310_DEFAULTS = {
     "ultra_dlss": ("quality", 13, 2),
@@ -44,7 +55,11 @@ FSR_DEFAULTS = {
     "fsr_balanced_fg": ("balanced", 1),
     "fsr_perf_fg": ("performance", 1),
     "fsr_ultra_fg": ("ultra", 1),
+    "fsr4_native": ("dlaa", 0),
+    "fsr4_quality": ("quality", 0),
+    "fsr4_quality_fg": ("quality", 1),
 }
+FSR4_PRESETS = {"fsr4_native", "fsr4_quality", "fsr4_quality_fg"}
 MODE_LABELS = {
     "game": "Qualidade escolhida no jogo",
     "dlaa": "DLAA / nativo (100%)",
@@ -57,6 +72,11 @@ MODE_SCALES = {"dlaa": "100", "quality": "66.6667", "balanced": "58",
                "performance": "50", "ultra": "33.3333"}
 MODELS = {-1: "Jogo / NVIDIA App", 0: "Automático", 10: "J", 11: "K", 12: "L", 13: "M"}
 DISTANCES = (None, 2, 3, 5, 10)
+FG_PROVIDERS = {
+    "none": "Desligado",
+    "dlss": "DLSS FG (NVIDIA)",
+    "fsr": "FSR Frame Generation (AMD FI 2x)",
+}
 HIGH_MASS_PROFILE = "4- High/Astral Shadows/Lumen OFF/Astral Clouds/TSR (Recommended)"
 HIGH_MASS_SETTINGS = """r.Nanite=1
 r.Shadow.Virtual.Enable=1
@@ -126,18 +146,37 @@ t.AllowFrameRateSmoothing=0
 t.MaxFPS=0""".splitlines()
 
 
+def resolve_fg(config: dict) -> str:
+    """Resolve o provedor de Frame Generation (compatível com estados antigos sem 'fg')."""
+    explicit = None
+    if "fg" in config:
+        explicit = config["fg"]
+        if not isinstance(explicit, str) or explicit not in FG_PROVIDERS:
+            raise ValueError("Provedor de Frame Generation inválido: escolha Desligado, DLSS FG ou FSR FG.")
+    frames = config.get("frames", 0)
+    if not frames:
+        return "none"
+    if explicit and explicit != "none":
+        return explicit
+    return "fsr" if config.get("profile") in FSR_DEFAULTS else "dlss"
+
+
 def defaults(profile: str) -> dict:
     if profile not in PRESETS:
         raise ValueError("Perfil DLSS desconhecido.")
     if profile in DLSS310_DEFAULTS:
         mode, model, frames = DLSS310_DEFAULTS[profile]
-        return {"profile": profile, "mode": mode, "model": model, "frames": frames, "distance": None}
+        return {"profile": profile, "mode": mode, "model": model, "frames": frames,
+                "fg": "dlss" if frames else "none", "distance": None}
     if profile in FSR_DEFAULTS:
         mode, frames = FSR_DEFAULTS[profile]
-        return {"profile": profile, "mode": mode, "model": -1, "frames": frames, "distance": None}
+        return {"profile": profile, "mode": mode, "model": -1, "frames": frames,
+                "fg": "fsr" if frames else "none", "distance": None}
+    frames = {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile]
     return {"profile": profile,
             "mode": "game", "model": -1,
-            "frames": {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile],
+            "frames": frames,
+            "fg": "dlss" if frames else "none",
             "distance": {"mass": 2, "high_mass": 10}.get(profile)}
 
 
@@ -153,18 +192,34 @@ def lines(config: dict) -> dict[str, list[str]]:
             or "distance" not in config
             or (distance is not None and (type(distance) is not int or distance not in DISTANCES))):
         raise ValueError("Configuração DLSS inválida: escolha um dos valores do menu 8.")
+    fg = resolve_fg(config)
+    dlss_fg_on = (fg == "dlss")
+    fsr_fg_on = (fg == "fsr")
+    dlss_frames = frames if frames else 1
     if profile in FSR_DEFAULTS:
+        sharp = FSR_SHARPNESS_BY_MODE.get(mode, "0.25")
         system = [
             "r.FidelityFX.FSR.Enabled=1",
-            f"r.FidelityFX.FI.Enabled={int(frames > 0)}",
+            f"r.FidelityFX.FSR.Sharpness={sharp}",
+            f"r.FidelityFX.FI.Enabled={int(fsr_fg_on)}",
+            "r.FidelityFX.FI.UIMode=1",
             "r.FidelityFX.FI.AllowAsyncWorkloads=0",
             "r.NGX.DLSS.Enable=0",
-            "r.Streamline.DLSSG.Enable=0",
+            f"r.Streamline.DLSSG.Enable={int(dlss_fg_on)}",
             "r.XeSS.Enabled=0",
             "r.VSync=0",
             "r.DynamicRes.OperationMode=0",
             *FSR_STABILITY_SETTINGS,
         ]
+        if dlss_fg_on:
+            system.append(f"r.Streamline.DLSSG.FramesToGenerate={dlss_frames}")
+        if profile in FSR4_PRESETS:
+            system += [
+                "r.FidelityFX.FSR4.Enabled=1",
+                "r.FidelityFX.FSR4.AutoExposure=0",
+                "r.FidelityFX.FSR4.HistoryFormat=0",
+                f"r.FidelityFX.FSR4.Sharpness={sharp}",
+            ]
         if mode != "game":
             system.append(f"r.FidelityFX.FSR.QualityMode={FSR_QUALITY_MODES[mode]}")
             system.append(f"r.ScreenPercentage={MODE_SCALES[mode]}")
@@ -175,17 +230,20 @@ def lines(config: dict) -> dict[str, list[str]]:
     if profile == "high_mass":
         system.extend(HIGH_MASS_SETTINGS)
     system += ["r.NGX.Enable=1", "r.NGX.DLSS.Enable=1",
-               f"r.Streamline.DLSSG.Enable={int(frames > 0)}",
-               "r.FidelityFX.FI.Enabled=0", "r.FidelityFX.FSR.Enabled=0", "r.XeSS.Enabled=0",
+               f"r.Streamline.DLSSG.Enable={int(dlss_fg_on)}",
+               f"r.FidelityFX.FI.Enabled={int(fsr_fg_on)}",
+               "r.FidelityFX.FSR.Enabled=0", "r.XeSS.Enabled=0",
                "t.Streamline.Reflex.Mode=1", "r.VSync=0", "r.DynamicRes.OperationMode=0"]
+    if fsr_fg_on:
+        system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
     if profile in DLSS310_RAY_RECON:
         system.append("r.NGX.DLSS.DenoiserMode=1")
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
     if mode != "game":
         system.append(f"r.ScreenPercentage={MODE_SCALES[mode]}")
-    if frames:
-        system.append(f"r.Streamline.DLSSG.FramesToGenerate={frames}")
+    if dlss_fg_on:
+        system.append(f"r.Streamline.DLSSG.FramesToGenerate={dlss_frames}")
     if distance is not None:
         system.append(f"r.ViewDistanceScale={distance}")
     result = {"SystemSettings": system}

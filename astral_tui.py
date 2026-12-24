@@ -56,6 +56,7 @@ ASTRAL_THEME = Theme(
 DLSS_PRESET_CHOICES = [(label, key) for key, label in dlss_profiles.PRESETS.items()]
 DLSS_MODE_CHOICES = [(label, key) for key, label in dlss_profiles.MODE_LABELS.items()]
 DLSS_MODEL_CHOICES = [(f"{label} ({code})" if code else label, code) for code, label in dlss_profiles.MODELS.items()]
+DLSS_FG_CHOICES = [(label, key) for key, label in dlss_profiles.FG_PROVIDERS.items()]
 DLSS_FRAME_CHOICES = [("Desligado", 0), *((f"{n + 1}x ({n} extra)", n) for n in range(1, 6))]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
@@ -230,9 +231,11 @@ class AstralApp(App[None]):
     TabPane { padding: 0 1; }
     .toolbar { height: auto; padding: 1 0; }
     .toolbar Button { margin-right: 1; }
-    .dlss-row { height: auto; margin-bottom: 1; }
+    .dlss-row { height: auto; margin-bottom: 0; }
     .dlss-col { width: 1fr; height: auto; margin-right: 1; }
     .dlss-col Label, .field-label { color: $foreground-muted; margin-bottom: 0; }
+    #tab-dlss .toolbar { padding: 0; }
+    #tab-dlss #dlss-info { margin-top: 1; }
     #other-select { width: 1fr; margin-right: 1; }
     .switch-row { height: auto; padding: 1 0; align: left middle; }
     .switch-row Switch { margin-right: 1; }
@@ -333,7 +336,7 @@ class AstralApp(App[None]):
                         with VerticalScroll():
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Preset base (DLSS 310.6 / FSR 3-4)", classes="field-label")
+                                    yield Static("Upscaler (DLSS 310.6 / FSR 3.1 / FSR 4)", classes="field-label")
                                     yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
                                     yield Static("Escala", classes="field-label")
@@ -343,13 +346,17 @@ class AstralApp(App[None]):
                                     yield Static("Modelo SR (DLSS)", classes="field-label")
                                     yield Select(DLSS_MODEL_CHOICES, value=13, id="dlss-model", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Frame Generation", classes="field-label")
-                                    yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
                                     yield Static("Distância", classes="field-label")
                                     yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Frame Generation (separado do Upscaler)", classes="field-label")
+                                    yield Select(DLSS_FG_CHOICES, value="dlss", id="dlss-fg-provider", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Multiplicador (DLSS FG)", classes="field-label")
+                                    yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
                             with Horizontal(classes="toolbar"):
-                                yield Button("Aplicar camada DLSS / FSR", id="dlss-apply", compact=True, variant="primary")
+                                yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
                                 yield Button("Desativar camada", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
@@ -555,10 +562,12 @@ class AstralApp(App[None]):
                 opt_list.select(key)
 
     def _sync_dlss_controls(self, config: dict) -> None:
+        fg = dlss_profiles.resolve_fg(config)
         pairs = (
             ("#dlss-preset", config["profile"]),
             ("#dlss-mode", config["mode"]),
             ("#dlss-model", config["model"]),
+            ("#dlss-fg-provider", fg),
             ("#dlss-frames", config["frames"]),
             ("#dlss-distance", -1 if config["distance"] is None else config["distance"]),
         )
@@ -566,6 +575,8 @@ class AstralApp(App[None]):
             sel = self.query_one(selector, Select)
             with sel.prevent(Select.Changed):
                 sel.value = value
+        self.query_one("#dlss-frames", Select).disabled = (fg != "dlss")
+        self.query_one("#dlss-model", Select).disabled = (config["profile"] in dlss_profiles.FSR_DEFAULTS)
 
     def _refresh_backups(self) -> None:
         table = self.query_one("#backups-table", DataTable)
@@ -625,8 +636,15 @@ class AstralApp(App[None]):
         self.query_one("#current-text", Static).update(summary)
 
         self._sync_options(opts)
-        self.query_one("#dlss-info", Static).update(
-            Text(f"Camada ativa: {dlss_label}" if dlss else "Camada DLSS / FSR: desligada", style=TEAL if dlss else MUTED))
+        if isinstance(dlss, dict):
+            fg_key = dlss_profiles.resolve_fg(dlss)
+            fg_txt = ("desligado" if fg_key == "none"
+                      else "FSR FI 2x" if fg_key == "fsr"
+                      else f"DLSS FG {dlss.get('frames', 1) + 1}x")
+            info_text = Text(f"Upscaler ativo: {dlss_label}  |  Frame Generation: {fg_txt}", style=TEAL)
+        else:
+            info_text = Text("Camada DLSS / FSR + FG: desligada", style=MUTED)
+        self.query_one("#dlss-info", Static).update(info_text)
 
         if refresh_heavy:
             self._backups_dirty = True
@@ -814,14 +832,33 @@ class AstralApp(App[None]):
         if isinstance(event.value, str):
             self._sync_dlss_controls(dlss_profiles.defaults(event.value))
 
+    @on(Select.Changed, "#dlss-fg-provider")
+    def on_dlss_fg_provider_changed(self, event: Select.Changed) -> None:
+        fg = event.value
+        frames_sel = self.query_one("#dlss-frames", Select)
+        frames_sel.disabled = (fg != "dlss")
+        if fg == "none":
+            with frames_sel.prevent(Select.Changed):
+                frames_sel.value = 0
+        elif fg == "fsr":
+            with frames_sel.prevent(Select.Changed):
+                frames_sel.value = 1
+        elif fg == "dlss" and frames_sel.value == 0:
+            with frames_sel.prevent(Select.Changed):
+                frames_sel.value = 1
+
     @on(Button.Pressed, "#dlss-apply")
     def on_dlss_apply(self) -> None:
         dist = self.query_one("#dlss-distance", Select).value
+        fg = self.query_one("#dlss-fg-provider", Select).value
+        raw_frames = self.query_one("#dlss-frames", Select).value
+        frames = 0 if fg == "none" else (1 if fg == "fsr" else int(raw_frames or 1))
         config = {
             "profile": self.query_one("#dlss-preset", Select).value,
             "mode": self.query_one("#dlss-mode", Select).value,
             "model": self.query_one("#dlss-model", Select).value,
-            "frames": self.query_one("#dlss-frames", Select).value,
+            "fg": fg,
+            "frames": frames,
             "distance": None if dist == -1 else dist,
         }
         self._run_action(lambda: self.mgr.set_dlss(config))

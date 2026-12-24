@@ -76,12 +76,23 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("sg.ViewDistanceQuality=4", game.read_text(encoding="utf-8"))
                 self.assertIn("[ViewDistanceQuality@Cine]", scal.read_text(encoding="utf-8"))
 
-                # Apply and clear DLSS layer
+                # Apply and clear DLSS/FSR + separate Frame Generation layer
                 await pilot.press("f2")
                 await pilot.pause()
+                self.assertIn(app.query_one("#dlss-fg-provider").value, ("none", "dlss", "fsr"))
+                app.query_one("#dlss-preset").value = "fsr4_quality"
+                await pilot.pause()
+                self.assertTrue(app.query_one("#dlss-model").disabled)
+                self.assertEqual("none", app.query_one("#dlss-fg-provider").value)
+                self.assertTrue(app.query_one("#dlss-frames").disabled)
+                app.query_one("#dlss-fg-provider").value = "fsr"
+                await pilot.pause()
+                self.assertTrue(app.query_one("#dlss-frames").disabled)
                 await pilot.click("#dlss-apply")
                 await pilot.pause()
                 self.assertIsNotNone(mgr.state["dlss"])
+                self.assertEqual("fsr4_quality", mgr.state["dlss"]["profile"])
+                self.assertEqual("fsr", mgr.state["dlss"]["fg"])
                 await pilot.click("#dlss-clear")
                 await pilot.pause()
                 self.assertIsNone(mgr.state["dlss"])

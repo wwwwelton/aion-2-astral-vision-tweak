@@ -44,6 +44,10 @@ STEAM_LAUNCH_PRESETS = (
     ("weak", "CPU fraca (2-4 cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -NoVSync"),
     ("xeon", "Xeon 2699 v3 (18c/36t)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -foregroundworkers=8"),
     ("xeon_all", "Xeon 2699 v3 (all cores)", "-dx12 -nosplash -nothreadtimeout -AsyncLoadingThread -USEALLAVAILABLECORES"),
+    ("fsr", "FSR 3.1/4 Quality (sem FG)", '-dx12 -nosplash -nothreadtimeout -dpcvars="r.FidelityFX.FSR.Enabled=1,r.FidelityFX.FSR.QualityMode=1,r.FidelityFX.FI.Enabled=0,r.FidelityFX.CAS=0,r.NGX.DLSS.Enable=0"'),
+    ("fsr_fg", "FSR 3.1/4 Quality + FSR FI 2x", '-dx12 -nosplash -nothreadtimeout -dpcvars="r.FidelityFX.FSR.Enabled=1,r.FidelityFX.FSR.QualityMode=1,r.FidelityFX.FI.Enabled=1,r.FidelityFX.FI.UIMode=1,r.FidelityFX.CAS=0,r.NGX.DLSS.Enable=0,r.Streamline.DLSSG.Enable=0"'),
+    ("dlss", "DLSS 4.5 Quality (M, sem FG)", '-dx12 -nosplash -nothreadtimeout -dpcvars="r.NGX.Enable=1,r.NGX.DLSS.Enable=1,r.NGX.DLSS.Preset=13,r.Streamline.DLSSG.Enable=0,r.FidelityFX.FSR.Enabled=0,r.FidelityFX.FI.Enabled=0,r.ScreenPercentage=66.6667"'),
+    ("dlss_fg", "DLSS 4.5 Quality (M + FG 2x)", '-dx12 -nosplash -nothreadtimeout -dpcvars="r.NGX.Enable=1,r.NGX.DLSS.Enable=1,r.NGX.DLSS.Preset=13,r.Streamline.DLSSG.Enable=1,r.Streamline.DLSSG.FramesToGenerate=1,r.FidelityFX.FSR.Enabled=0,r.FidelityFX.FI.Enabled=0,r.ScreenPercentage=66.6667"'),
     ("mod", "Mod original (Additions.txt)", STEAM_LAUNCH),
 )
 _LAUNCH_MAP = {key: cmd for key, _, cmd in STEAM_LAUNCH_PRESETS}
@@ -750,7 +754,7 @@ class Manager:
             for name, values in dlss_profiles.lines(self.state["dlss"]).items():
                 if name == "SystemSettings":
                     keys = {line_key(line) for line in values}
-                    if not self.state["dlss"].get("frames"):
+                    if dlss_profiles.resolve_fg(self.state["dlss"]) != "dlss":
                         keys.add("r.streamline.dlssg.framestogenerate")
                     for part in sections:
                         if part.name in MAIN_SECTIONS:
@@ -1523,6 +1527,20 @@ Recomendadas pelo mod (Additions.txt):
     Gerenciador de Tarefas > Detalhes > AION2.exe, testar prioridade Alta
     ou afinidade só nos núcleos físicos pares (sem HT) se houver stutter.
 
+4. FSR 3.1 / 4 Quality (use o botão Copiar para a linha completa):
+  -dx12 -nosplash -nothreadtimeout -dpcvars="r.FidelityFX.FSR.Enabled=1,
+   r.FidelityFX.FSR.QualityMode=1,r.FidelityFX.CAS=0,r.NGX.DLSS.Enable=0"
+  * + FSR FI 2x: adicione r.FidelityFX.FI.Enabled=1,r.FidelityFX.FI.UIMode=1
+  * + FSR 4 (4.0.3 do cliente): adicione r.FidelityFX.FSR4.Enabled=1
+
+5. DLSS 4.5 Quality, Modelo M (use o botão Copiar para a linha completa):
+  -dx12 -nosplash -nothreadtimeout -dpcvars="r.NGX.Enable=1,
+   r.NGX.DLSS.Enable=1,r.NGX.DLSS.Preset=13,r.ScreenPercentage=66.6667"
+  * + DLSS FG 2x: adicione r.Streamline.DLSSG.Enable=1,
+    r.Streamline.DLSSG.FramesToGenerate=1
+  * Não existem flags "-fsr" ou "-dlss" na UE 5.3; usamos -dpcvars.
+  * Em Shipping o jogo pode ignorar -dpcvars: use também DLSS / FSR [F2].
+
 --- O que cada opção relevante da UE 5.3 faz ---
 -dx12 / -d3d12      Força DirectX 12 (exclusivo no AION 2: PCD3D_SM6 apenas)
 -nothreadtimeout    Evita crash por timeout da render thread em travadas
@@ -1857,29 +1875,46 @@ def dlss_menu(mgr: Manager) -> str:
         config = dlss_profiles.defaults(list(dlss_profiles.PRESETS)[choice])
     else:
         config = dict(mgr.state["dlss"] or dlss_profiles.defaults("pvp"))
+        config["fg"] = dlss_profiles.resolve_fg(config)
         for field, title, values, descriptions in (
                 ("mode", "Resolução interna pretendida (o jogo pode ignorar)", list(dlss_profiles.MODE_LABELS),
                  list(dlss_profiles.MODE_LABELS.values())),
-                ("model", "Modelo Super Resolution (não é modelo de FG)", list(dlss_profiles.MODELS),
+                ("model", "Modelo Super Resolution DLSS (não afeta FSR nem FG)", list(dlss_profiles.MODELS),
                  list(dlss_profiles.MODELS.values())),
-                ("frames", "Frame Generation: 5x/6x exigem integração compatível", list(range(6)),
-                 ["Desligado", "2x", "3x", "4x", "5x", "6x"]),
+                ("fg", "Provedor de Frame Generation (separado do Upscaler)", list(dlss_profiles.FG_PROVIDERS),
+                 list(dlss_profiles.FG_PROVIDERS.values())),
                 ("distance", "Distância solicitada (não aumenta limites do servidor)", list(dlss_profiles.DISTANCES),
                  ["Sem override", "2x", "3x", "5x", "10x — extremo"])):
             selected = select(title, descriptions, values.index(config[field]))
             if selected is None:
                 return ""
             config[field] = values[selected]
+        if config["fg"] == "dlss":
+            selected = select(
+                "Multiplicador DLSS Frame Generation (5x/6x exigem integração compatível)",
+                ["2x", "3x", "4x", "5x", "6x"],
+                max(0, min(4, config["frames"] - 1)),
+            )
+            if selected is None:
+                return ""
+            config["frames"] = selected + 1
+        elif config["fg"] == "fsr":
+            config["frames"] = 1
+        else:
+            config["frames"] = 0
     is_fsr = config["profile"] in dlss_profiles.FSR_DEFAULTS
+    fg = dlss_profiles.resolve_fg(config)
+    fg_desc = ("desligado" if fg == "none"
+               else "FSR Frame Generation (AMD FI 2x)" if fg == "fsr"
+               else f"DLSS Frame Generation {max(1, config['frames']) + 1}x")
     details = [
         dlss_profiles.PRESETS[config["profile"]],
-        (f"FSR: {dlss_profiles.MODE_LABELS[config['mode']]} | estabilidade AMD + FI {'2x' if config['frames'] else 'desligado'}"
-         if is_fsr else f"SR: {dlss_profiles.MODE_LABELS[config['mode']]} | modelo {dlss_profiles.MODELS[config['model']]}"),
-        f"FG: {'2x' if (is_fsr and config['frames']) else (str(config['frames'] + 1) + 'x' if config['frames'] else 'desligado')} | distância: {config['distance'] or 'sem override'}",
-        ("Desliga VSync e resolução dinâmica; ativa FSR SR/FI e desliga DLSS/XeSS."
+        (f"Upscaler FSR: {dlss_profiles.MODE_LABELS[config['mode']]} (RCAS + Reactive Mask + CAS OFF)"
+         if is_fsr else f"Upscaler DLSS: {dlss_profiles.MODE_LABELS[config['mode']]} | modelo {dlss_profiles.MODELS[config['model']]}"),
+        f"Frame Generation: {fg_desc} | distância: {config['distance'] or 'sem override'}",
+        ("Desliga VSync e resolução dinâmica; ativa FSR SR e desliga DLSS/XeSS SR."
          if is_fsr else "Desliga VSync e resolução dinâmica; solicita Reflex ON. Suporte no AION 2 não validado."),
-        ("Desative outros geradores no jogo (DLSS/XeSS) e reinicie após aplicar."
-         if is_fsr else "Seleciona DLSS SR e desliga FSR/XeSS SR e FSR FG; desative outros geradores no jogo."),
+        "Mantém apenas UM gerador de quadros ativo (desative outros geradores no menu do jogo e reinicie).",
         "O/T e orçamentos de memória do instalador continuam tendo prioridade; N usa a memória original.",
         "Mass Combat máximo e Character Quality: configure no jogo; nenhuma chave validada.",
     ]

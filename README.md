@@ -86,7 +86,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis (0-7, W)** e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
 | `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `CPU`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
-| `F2` | Aba **DLSS / FSR**: aplica, personaliza ou remove a camada de upscaler (presets **DLSS 4.5 `310.6`** com modelos `K`/`M`/`L`, **FSR 3/4** com/sem FSR Frame Gen, `Escala`, `Modelo SR`, `Frame Generation` e `Distância`) |
+| `F2` | Aba **DLSS / FSR**: seleciona **Upscaler** (presets **DLSS 4.5 `310.6`**, **FSR 3.1/4** ou **FSR 4 `4.0.3`**, `Escala`, `Modelo SR` e `Distância`) e **Frame Generation** **separadamente** (`Desligado`, `DLSS FG` `2x–6x` ou `FSR Frame Generation 2x`), garantindo apenas um gerador ativo por vez |
 | `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
 | `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
 | `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e `-auto`), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
@@ -359,8 +359,11 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 | **DLSS 4.5 (310.6) Balanced (M)** | Balanced (`58%`) | `M` (`13`) + OTA | 2x (`Frames=1`) | Sem override |
 | **DLSS 4.5 (310.6) Performance (M)** | Performance (`50%`) | `M` (`13`) + OTA | 3x (`Frames=2`) | Sem override |
 | **DLSS 4.5 (310.6) Ultra Perf (L)** | Ultra Performance (`33,33%`) | `L` (`12`) + OTA | 4x (`Frames=3`) | Sem override |
-| **FSR 3/4 Native AA / Quality** | Native AA (`100%`) ou Quality (`66,67%`) + estabilidade AMD | AMD FSR | Desligado (`FI=0`) | Sem override |
-| **FSR 3/4 Quality / Balanced / Perf / Ultra + FG** | `66,67%` / `58%` / `50%` / `33,33%` + estabilidade AMD | AMD FSR | **FSR FI 2x** (`FI=1`, síncrono) | Sem override |
+| **FSR 3.1/4 Native AA / Quality** | Native AA (`100%`) ou Quality (`66,67%`) + RCAS (`CAS=0`, `Tonemapper.Sharpen=0`) + Reactive Mask completo | AMD FSR | Desligado (`FI=0`) | Sem override |
+| **FSR 3.1/4 Quality / Balanced / Perf / Ultra + FG** | `66,67%` / `58%` / `50%` / `33,33%` + RCAS + Reactive Mask completo | AMD FSR | **FSR FI 2x** (`FI=1`, `UIMode=1`, síncrono) | Sem override |
+| **FSR 4 (4.0.3 do cliente) Native AA / Quality / Quality + FG** | `100%` ou `66,67%` + `r.FidelityFX.FSR4.Enabled=1`, `HistoryFormat=0`, `AutoExposure=0`, `Sharpness` | AMD FSR 4 (fallback 3.1 se GPU não suportada) | OFF ou **FI 2x** (`UIMode=1`) | Sem override |
+
+> **Nota sobre FSR 4.1.2:** o cliente Steam atual embarca **`amd_fidelityfx_upscaler_dx12.dll` `4.0.3.604`** e **`amd_fidelityfx_framegeneration_dx12.dll` `4.0.0.604`** (não há FSR `4.1.2` na build nem chave `.ini` que atualize a DLL). Não trocamos DLLs por risco com o anti-cheat (NCGuard). Em GPUs NVIDIA (como a RTX 5070), o caminho ML do FSR 4 normalmente cai para o fallback analítico FSR 3.1 — prefira **DLSS 4.5 (`310.6`)** para máxima qualidade.
 
 - **Personalização em `DLSS [F2]`:**
   - **Escala:** Pelo jogo, `DLAA / nativo (100%)`, `Quality (66,67%)`, `Balanced (58%)`, `Performance (50%)` ou `Ultra Performance (33,33%)`.

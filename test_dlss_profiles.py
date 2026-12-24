@@ -131,23 +131,69 @@ class DlssProfiles(unittest.TestCase):
                 else:
                     self.assertNotIn("r.NGX.DLSS.DenoiserMode", sys_s)
 
-        for name, expected_q, expected_fi in (
-            ("fsr_native", "0", "0"),
-            ("fsr_quality", "1", "0"),
-            ("fsr_quality_fg", "1", "1"),
-            ("fsr_balanced_fg", "2", "1"),
-            ("fsr_perf_fg", "3", "1"),
-            ("fsr_ultra_fg", "4", "1"),
+        for name, expected_q, expected_fi, want_fsr4 in (
+            ("fsr_native", "0", "0", False),
+            ("fsr_quality", "1", "0", False),
+            ("fsr_quality_fg", "1", "1", False),
+            ("fsr_balanced_fg", "2", "1", False),
+            ("fsr_perf_fg", "3", "1", False),
+            ("fsr_ultra_fg", "4", "1", False),
+            ("fsr4_native", "0", "0", True),
+            ("fsr4_quality", "1", "0", True),
+            ("fsr4_quality_fg", "1", "1", True),
         ):
             with self.subTest(fsr_preset=name):
                 sys_s = values(dlss.defaults(name))["SystemSettings"]
                 self.assertEqual("1", sys_s["r.FidelityFX.FSR.Enabled"])
                 self.assertEqual(expected_q, sys_s["r.FidelityFX.FSR.QualityMode"])
                 self.assertEqual(expected_fi, sys_s["r.FidelityFX.FI.Enabled"])
+                self.assertEqual("1", sys_s["r.FidelityFX.FI.UIMode"])
                 self.assertEqual("0", sys_s["r.FidelityFX.FI.AllowAsyncWorkloads"])
+                self.assertEqual("0", sys_s["r.FidelityFX.CAS"])
+                self.assertEqual("0", sys_s["r.Tonemapper.Sharpen"])
+                self.assertEqual("1.0", sys_s["r.FidelityFX.FSR.ReactiveMaskTranslucencyBias"])
+                self.assertEqual("0.5", sys_s["r.FidelityFX.FSR.ReactiveHistoryTranslucencyBias"])
+                self.assertEqual("0.15", sys_s["r.FidelityFX.FSR.ReactiveMaskRoughnessScale"])
+                self.assertIn("r.FidelityFX.FSR.Sharpness", sys_s)
                 self.assertEqual("0", sys_s["r.NGX.DLSS.Enable"])
                 self.assertEqual("0", sys_s["r.Streamline.DLSSG.Enable"])
                 self.assertEqual("0", sys_s["r.XeSS.Enabled"])
+                if want_fsr4:
+                    self.assertEqual("1", sys_s["r.FidelityFX.FSR4.Enabled"])
+                    self.assertEqual("0", sys_s["r.FidelityFX.FSR4.AutoExposure"])
+                    self.assertEqual("0", sys_s["r.FidelityFX.FSR4.HistoryFormat"])
+                    self.assertIn("r.FidelityFX.FSR4.Sharpness", sys_s)
+                else:
+                    self.assertNotIn("r.FidelityFX.FSR4.Enabled", sys_s)
+
+    def test_separate_upscaler_and_frame_generation_provider(self):
+        # FSR 4 Quality + DLSS FG 3x (sem FSR FI concorrente)
+        cfg = dict(dlss.defaults("fsr4_quality"), fg="dlss", frames=2)
+        sys_s = values(cfg)["SystemSettings"]
+        self.assertEqual("1", sys_s["r.FidelityFX.FSR.Enabled"])
+        self.assertEqual("1", sys_s["r.FidelityFX.FSR4.Enabled"])
+        self.assertEqual("0", sys_s["r.FidelityFX.FI.Enabled"])
+        self.assertEqual("1", sys_s["r.Streamline.DLSSG.Enable"])
+        self.assertEqual("2", sys_s["r.Streamline.DLSSG.FramesToGenerate"])
+
+        # DLSS 4.5 Quality + FSR FI 2x (sem DLSS FG concorrente)
+        cfg2 = dict(dlss.defaults("dlss310_quality_k"), fg="fsr", frames=1)
+        sys_s2 = values(cfg2)["SystemSettings"]
+        self.assertEqual("1", sys_s2["r.NGX.DLSS.Enable"])
+        self.assertEqual("0", sys_s2["r.Streamline.DLSSG.Enable"])
+        self.assertNotIn("r.Streamline.DLSSG.FramesToGenerate", sys_s2)
+        self.assertEqual("1", sys_s2["r.FidelityFX.FI.Enabled"])
+        self.assertEqual("1", sys_s2["r.FidelityFX.FI.UIMode"])
+        self.assertEqual("0", sys_s2["r.FidelityFX.FI.AllowAsyncWorkloads"])
+
+        # Qualquer upscaler + FG desligado
+        cfg3 = dict(dlss.defaults("fsr4_quality_fg"), fg="none", frames=0)
+        sys_s3 = values(cfg3)["SystemSettings"]
+        self.assertEqual("0", sys_s3["r.FidelityFX.FI.Enabled"])
+        self.assertEqual("0", sys_s3["r.Streamline.DLSSG.Enable"])
+
+        with self.assertRaises(ValueError):
+            dlss.lines(dict(dlss.defaults("pvp"), fg="invalid"))
 
 
 if __name__ == "__main__":
