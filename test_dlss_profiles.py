@@ -195,6 +195,28 @@ class DlssProfiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             dlss.lines(dict(dlss.defaults("pvp"), fg="invalid"))
 
+    def test_fsr_with_dlss_framegen_2x_to_6x_presets(self):
+        for mult in range(2, 7):
+            name = f"fsr_dlssfg_{mult}x"
+            with self.subTest(preset=name):
+                cfg = dlss.defaults(name)
+                self.assertEqual("dlss", cfg["fg"])
+                self.assertEqual(mult - 1, cfg["frames"])
+                sections = values(cfg)
+                sys_s = sections["SystemSettings"]
+                self.assertEqual("1", sys_s["r.FidelityFX.FSR.Enabled"])
+                self.assertEqual("1", sys_s["r.FidelityFX.FSR.QualityMode"])
+                self.assertEqual("0", sys_s["r.FidelityFX.FI.Enabled"])
+                self.assertEqual("0", sys_s["r.FidelityFX.CAS"])
+                self.assertEqual("0", sys_s["r.Tonemapper.Sharpen"])
+                self.assertEqual("1", sys_s["r.NGX.Enable"])
+                self.assertEqual("0", sys_s["r.NGX.DLSS.Enable"])
+                self.assertEqual("1", sys_s["r.Streamline.DLSSG.Enable"])
+                self.assertEqual(str(mult - 1), sys_s["r.Streamline.DLSSG.FramesToGenerate"])
+                self.assertEqual("1", sys_s["t.Streamline.Reflex.Mode"])
+                self.assertEqual("0", sys_s["r.XeSS.Enabled"])
+                self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,11 @@ PRESETS = {
     "fsr4_native": "FSR 4 (4.0.3 do cliente) Native AA: 100%, History FP, RCAS, FG off",
     "fsr4_quality": "FSR 4 (4.0.3 do cliente) Quality: 66,67%, History FP, RCAS, FG off",
     "fsr4_quality_fg": "FSR 4 (4.0.3 do cliente) Quality + FG: 66,67%, History FP, RCAS + FI 2x",
+    "fsr_dlssfg_2x": "FSR 3.1/4 Quality + DLSS FG 2x: FSR SR (66,67%) + DLSS FG 2x",
+    "fsr_dlssfg_3x": "FSR 3.1/4 Quality + DLSS FG 3x: FSR SR (66,67%) + DLSS FG 3x",
+    "fsr_dlssfg_4x": "FSR 3.1/4 Quality + DLSS FG 4x: FSR SR (66,67%) + DLSS FG 4x",
+    "fsr_dlssfg_5x": "FSR 3.1/4 Quality + DLSS FG 5x: FSR SR (66,67%) + DLSS FG 5x",
+    "fsr_dlssfg_6x": "FSR 3.1/4 Quality + DLSS FG 6x: FSR SR (66,67%) + DLSS FG 6x",
 }
 FSR_QUALITY_MODES = {"dlaa": "0", "quality": "1", "balanced": "2", "performance": "3", "ultra": "4"}
 FSR_SHARPNESS_BY_MODE = {"game": "0.25", "dlaa": "0.20", "quality": "0.25", "balanced": "0.30",
@@ -58,7 +63,13 @@ FSR_DEFAULTS = {
     "fsr4_native": ("dlaa", 0),
     "fsr4_quality": ("quality", 0),
     "fsr4_quality_fg": ("quality", 1),
+    "fsr_dlssfg_2x": ("quality", 1),
+    "fsr_dlssfg_3x": ("quality", 2),
+    "fsr_dlssfg_4x": ("quality", 3),
+    "fsr_dlssfg_5x": ("quality", 4),
+    "fsr_dlssfg_6x": ("quality", 5),
 }
+FSR_DLSSFG_PRESETS = {f"fsr_dlssfg_{n}x" for n in range(2, 7)}
 FSR4_PRESETS = {"fsr4_native", "fsr4_quality", "fsr4_quality_fg"}
 MODE_LABELS = {
     "game": "Qualidade escolhida no jogo",
@@ -170,8 +181,9 @@ def defaults(profile: str) -> dict:
                 "fg": "dlss" if frames else "none", "distance": None}
     if profile in FSR_DEFAULTS:
         mode, frames = FSR_DEFAULTS[profile]
+        fg = "dlss" if profile in FSR_DLSSFG_PRESETS else ("fsr" if frames else "none")
         return {"profile": profile, "mode": mode, "model": -1, "frames": frames,
-                "fg": "fsr" if frames else "none", "distance": None}
+                "fg": fg, "distance": None}
     frames = {"pvp": 0, "balanced": 1, "pve": 3, "mass": 0, "high_mass": 5}[profile]
     return {"profile": profile,
             "mode": "game", "model": -1,
@@ -212,7 +224,11 @@ def lines(config: dict) -> dict[str, list[str]]:
             *FSR_STABILITY_SETTINGS,
         ]
         if dlss_fg_on:
-            system.append(f"r.Streamline.DLSSG.FramesToGenerate={dlss_frames}")
+            system += [
+                "r.NGX.Enable=1",
+                f"r.Streamline.DLSSG.FramesToGenerate={dlss_frames}",
+                "t.Streamline.Reflex.Mode=1",
+            ]
         if profile in FSR4_PRESETS:
             system += [
                 "r.FidelityFX.FSR4.Enabled=1",
@@ -225,7 +241,10 @@ def lines(config: dict) -> dict[str, list[str]]:
             system.append(f"r.ScreenPercentage={MODE_SCALES[mode]}")
         if distance is not None:
             system.append(f"r.ViewDistanceScale={distance}")
-        return {"SystemSettings": system}
+        result = {"SystemSettings": system}
+        if dlss_fg_on:
+            result["/Script/StreamlineRHI.StreamlineSettings"] = ["bAllowOTAUpdate=True"]
+        return result
     system = list(MASS_SETTINGS) if profile == "mass" else []
     if profile == "high_mass":
         system.extend(HIGH_MASS_SETTINGS)

@@ -343,6 +343,7 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 
 A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/), e na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/) o diretor confirmou que a integração ainda estava em desenvolvimento. Os arquivos do cliente Steam atual embarcam **UE `5.3.0`** com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1`): `nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction) e `nvngx_dlssg.dll` v`310.6.0.0` (DLSS 4.5 + Multi Frame Generation).
 
+- **Sem necessidade de Steam Launch Options:** ao aplicar qualquer preset em **`DLSS / FSR [F2]`** (ou menu **`8`**), o Astral Vision grava as CVars diretamente em `[SystemSettings]` **e** `[ConsoleVariables]` do `Engine.ini`, além de `DefaultGraphicsRHI=DefaultGraphicsRHI_DX12` e `s.AsyncLoadingThreadEnabled=True` / `s.EventDrivenLoaderEnabled=True` / `s.UseBackgroundLevelStreaming=True` em `[/Script/Engine.StreamingSettings]` — sem precisar colar `-dpcvars` na Steam.
 - **Sem DLSS 5 por INI e sem troca de DLLs:** o instalador nunca substitui DLLs nem injeta arquivos na pasta do jogo (risco com NCGuard/`bb64.dll`).
 - **Camada independente (`DLSS [F2]`) ou extra (`[DL]` em `Opções [F1]`):** você pode aplicar `Ultra Realistic DLSS (310.6)` diretamente na aba **Opções [F1]** (`DL`) — inclusive **sem escolher um perfil gráfico** ou combinando com `@C` / `0`–`7` / `W` — ou escolher qualquer preset/customização na aba **DLSS [F2]** (ou menu `8` no fallback). Ao ativar, desmarca `G`, desliga FSR FI / FSR SR / XeSS SR e solicita Reflex ON (`1`) + VSync OFF.
 
@@ -362,6 +363,7 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 | **FSR 3.1/4 Native AA / Quality** | Native AA (`100%`) ou Quality (`66,67%`) + RCAS (`CAS=0`, `Tonemapper.Sharpen=0`) + Reactive Mask completo | AMD FSR | Desligado (`FI=0`) | Sem override |
 | **FSR 3.1/4 Quality / Balanced / Perf / Ultra + FG** | `66,67%` / `58%` / `50%` / `33,33%` + RCAS + Reactive Mask completo | AMD FSR | **FSR FI 2x** (`FI=1`, `UIMode=1`, síncrono) | Sem override |
 | **FSR 4 (4.0.3 do cliente) Native AA / Quality / Quality + FG** | `100%` ou `66,67%` + `r.FidelityFX.FSR4.Enabled=1`, `HistoryFormat=0`, `AutoExposure=0`, `Sharpness` | AMD FSR 4 (fallback 3.1 se GPU não suportada) | OFF ou **FI 2x** (`UIMode=1`) | Sem override |
+| **FSR 3.1/4 Quality + DLSS FG 2x–6x** | `66,67%` + RCAS + Reactive Mask completo (`DLSS SR=0`) | AMD FSR (upscaler) | **DLSS FG `2x–6x`** (`Frames=1..5`, `Reflex=1`, `OTA=True`, `FI=0`) | Sem override |
 
 > **Nota sobre FSR 4.1.2:** o cliente Steam atual embarca **`amd_fidelityfx_upscaler_dx12.dll` `4.0.3.604`** e **`amd_fidelityfx_framegeneration_dx12.dll` `4.0.0.604`** (não há FSR `4.1.2` na build nem chave `.ini` que atualize a DLL). Não trocamos DLLs por risco com o anti-cheat (NCGuard). Em GPUs NVIDIA (como a RTX 5070), o caminho ML do FSR 4 normalmente cai para o fallback analítico FSR 3.1 — prefira **DLSS 4.5 (`310.6`)** para máxima qualidade.
 

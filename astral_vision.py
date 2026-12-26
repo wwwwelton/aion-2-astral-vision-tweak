@@ -751,15 +751,27 @@ class Manager:
         if self.state["dlss"] is not None:
             if "G" in option_keys:
                 raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
+            main_names = {sec_name.lower() for sec_name in MAIN_SECTIONS}
             for name, values in dlss_profiles.lines(self.state["dlss"]).items():
                 if name == "SystemSettings":
                     keys = {line_key(line) for line in values}
                     if dlss_profiles.resolve_fg(self.state["dlss"]) != "dlss":
                         keys.add("r.streamline.dlssg.framestogenerate")
                     for part in sections:
-                        if part.name in MAIN_SECTIONS:
+                        if (part.name or "").lower() in main_names:
                             part.lines = [line for line in part.lines if line_key(line) not in keys]
-                overlay(find_section(sections, name), values)
+                    # Aplica diretamente em SystemSettings e ConsoleVariables (sem exigir -dpcvars na Steam).
+                    for target_sec in ("SystemSettings", "ConsoleVariables"):
+                        overlay(find_section(sections, target_sec), values)
+                    overlay(find_section(sections, "/Script/WindowsTargetPlatform.WindowsTargetSettings"),
+                            ["DefaultGraphicsRHI=DefaultGraphicsRHI_DX12"])
+                    overlay(find_section(sections, "/Script/Engine.StreamingSettings"), [
+                        "s.AsyncLoadingThreadEnabled=True",
+                        "s.EventDrivenLoaderEnabled=True",
+                        "s.UseBackgroundLevelStreaming=True",
+                    ])
+                else:
+                    overlay(find_section(sections, name), values)
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
@@ -1527,19 +1539,12 @@ Recomendadas pelo mod (Additions.txt):
     Gerenciador de Tarefas > Detalhes > AION2.exe, testar prioridade Alta
     ou afinidade só nos núcleos físicos pares (sem HT) se houver stutter.
 
-4. FSR 3.1 / 4 Quality (use o botão Copiar para a linha completa):
-  -dx12 -nosplash -nothreadtimeout -dpcvars="r.FidelityFX.FSR.Enabled=1,
-   r.FidelityFX.FSR.QualityMode=1,r.FidelityFX.CAS=0,r.NGX.DLSS.Enable=0"
-  * + FSR FI 2x: adicione r.FidelityFX.FI.Enabled=1,r.FidelityFX.FI.UIMode=1
-  * + FSR 4 (4.0.3 do cliente): adicione r.FidelityFX.FSR4.Enabled=1
-
-5. DLSS 4.5 Quality, Modelo M (use o botão Copiar para a linha completa):
-  -dx12 -nosplash -nothreadtimeout -dpcvars="r.NGX.Enable=1,
-   r.NGX.DLSS.Enable=1,r.NGX.DLSS.Preset=13,r.ScreenPercentage=66.6667"
-  * + DLSS FG 2x: adicione r.Streamline.DLSSG.Enable=1,
-    r.Streamline.DLSSG.FramesToGenerate=1
-  * Não existem flags "-fsr" ou "-dlss" na UE 5.3; usamos -dpcvars.
-  * Em Shipping o jogo pode ignorar -dpcvars: use também DLSS / FSR [F2].
+4. FSR 3.1/4, DLSS 4.5, FG 2x-6x, DX12, VSync OFF e AsyncLoadingThread:
+  * NÃO precisa de Steam Launch Options!
+  * A aba DLSS / FSR [F2] grava tudo direto no Engine.ini (em
+    [SystemSettings], [ConsoleVariables], [StreamingSettings] e DX12).
+  * Os presets FSR/DLSS do botão Copiar ficam apenas como fallback opcional
+    de -dpcvars caso você queira testar sem alterar o Engine.ini.
 
 --- O que cada opção relevante da UE 5.3 faz ---
 -dx12 / -d3d12      Força DirectX 12 (exclusivo no AION 2: PCD3D_SM6 apenas)
