@@ -25,6 +25,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "require_game_closed"),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 49), None)),
             patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
                 "installed": False, "startup_cmd": None, "running": False,
                 "pid": None, "boost_active": False, "status": "Desligado",
@@ -179,6 +180,25 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 await pilot.press("escape")
                 await pilot.pause()
+
+                # OTA Update button is present and triggers check cleanly
+                self.assertEqual("Atualizar", str(app.query_one("#btn-update").label))
+                fake_info = tui.updater.ReleaseInfo(
+                    tag="v1.0.50", version=(1, 0, 50),
+                    html_url="https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/tag/v1.0.50",
+                    download_url="https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/download/v1.0.50/AstralVision.exe",
+                    asset_size=12345678, sha256="a" * 64, notes="Correções",
+                )
+                with (
+                    patch.object(tui.updater, "check_for_update", return_value=(True, (1, 0, 49), fake_info)),
+                    patch.object(tui.updater, "real_exe_path", return_value=Path("C:/AstralVision.exe")),
+                ):
+                    await pilot.click("#btn-update")
+                    await pilot.pause()
+                    self.assertEqual("Atualizar v1.0.50", str(app.query_one("#btn-update").label))
+                    self.assertIsInstance(app.screen, tui.ConfirmScreen)
+                    await pilot.click("#no")
+                    await pilot.pause()
 
 
 if __name__ == "__main__":

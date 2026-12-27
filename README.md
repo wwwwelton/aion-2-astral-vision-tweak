@@ -93,6 +93,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `F6` | Aba **Dicas**: lê os guias do app e copia **Steam Launch Options** ou textos inteiros para a área de transferência |
 | `F7` | Aba **Windows**: ativa o **Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do sistema e aplica/reverte otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` para abrir sempre em prioridade **Alta/High** via IFEO, ativa HAGS, MMCSS Games, **Isolamento de Núcleo / HVCI OFF** e **Mitigações Spectre/Meltdown OFF** por padrão, com UAC) |
 | Aba **Assinatura** | Exibe status da assinatura do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
+| **Atualizar (OTA)** | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): verifica automaticamente a última release no GitHub ao abrir, baixa `AstralVision.exe`, valida **SHA-256** e thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`), substitui o executável real (`NUITKA_ONEFILE_BINARY`) via script desacoplado e reinicia. Também disponível via `--check-update` e `--update`. |
 | `P` | Alterna `Engine.ini` como **somente leitura** |
 | `B` | Cria um backup manual com timestamp do `Engine.ini` |
 | `R` | Restaura o backup selecionado na aba **Backups [F5]** |

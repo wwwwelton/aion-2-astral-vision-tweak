@@ -31,6 +31,7 @@ import dlss_profiles
 import dlss_swapper
 import profile_bundle
 import config_lock
+import updater
 import windows_optimizer
 
 APP = "Astral Vision"
@@ -2127,6 +2128,8 @@ def main() -> int:
     parser.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-focus-boost", action="store_true", help="Instala e inicia o Monitor de Foco no Startup do Windows")
     parser.add_argument("--uninstall-focus-boost", action="store_true", help="Para e remove o Monitor de Foco do Startup do Windows")
+    parser.add_argument("--check-update", action="store_true", help="Verifica se há release mais recente no GitHub")
+    parser.add_argument("--update", action="store_true", help="Baixa, verifica e aplica a última release OTA no Windows")
     args = parser.parse_args()
 
     if not args.hidden:
@@ -2176,6 +2179,31 @@ def main() -> int:
     if args.uninstall_focus_boost:
         try:
             print(windows_optimizer.uninstall_focus_boost_service())
+            return 0
+        except Exception as error:
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
+    if args.check_update:
+        try:
+            has_update, cur, info = updater.check_for_update()
+            cur_txt = ".".join(str(n) for n in cur)
+            if has_update:
+                print(f"Atualização disponível: v{cur_txt} -> {info.tag} ({info.html_url})")
+            else:
+                print(f"Você já está na última versão (v{cur_txt}).")
+            return 0
+        except Exception as error:
+            print(f"Erro: {error}", file=sys.stderr)
+            return 1
+    if args.update:
+        try:
+            has_update, cur, info = updater.check_for_update()
+            if not has_update:
+                print(f"Você já está na última versão (v{'.'.join(str(n) for n in cur)}).")
+                return 0
+            downloaded = updater.download_release_exe(info, progress=lambda m: print(m, flush=True))
+            updater.schedule_ota_replace(downloaded, relaunch=False)
+            print(f"Atualização {info.tag} verificada e agendada para substituição.")
             return 0
         except Exception as error:
             print(f"Erro: {error}", file=sys.stderr)

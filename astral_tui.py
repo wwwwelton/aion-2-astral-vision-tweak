@@ -33,6 +33,7 @@ import astral_vision as core
 import dlss_profiles
 import dlss_swapper
 import sibling_ini
+import updater
 import windows_optimizer
 
 INK, MUTED = "#E2E8F0", "#8FA3BF"
@@ -306,6 +307,8 @@ class AstralApp(App[None]):
         self._swap_manifest = None
         self._swap_scanned: bool = False
         self._swap_busy: bool = False
+        self._available_update: updater.ReleaseInfo | None = None
+        self._update_busy: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -335,6 +338,7 @@ class AstralApp(App[None]):
                         yield Button("Instalar [I]", id="install", compact=True, variant="primary", disabled=True)
                         yield Button("Somente leitura [P]", id="btn-ro", compact=True)
                         yield Button("Backup [B]", id="btn-backup", compact=True)
+                        yield Button("Atualizar", id="btn-update", compact=True)
                         yield Button("Desinstalar [U]", id="uninstall", compact=True, variant="error")
                 with TabbedContent(initial="tab-options", id="tabs"):
                     with TabPane("Opções [F1]", id="tab-options"):
@@ -464,6 +468,7 @@ class AstralApp(App[None]):
         for problem in self.mgr.problems:
             self.notify(problem, severity="warning")
         self._start_signature_worker(prompt_first_run=True)
+        self._start_update_check(silent=True)
 
     def _update_focus_boost_ui(self) -> None:
         if not self.is_mounted:
@@ -778,6 +783,7 @@ class AstralApp(App[None]):
     # -- eventos e ações
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
         yield SystemCommand("Theme", "Alterar tema da interface", self.action_change_theme)
+        yield SystemCommand("Atualizar (OTA)", "Verificar e baixar a última release do GitHub", self.action_check_update)
         yield SystemCommand("Quit", "Sair do Astral Vision", self.action_quit)
         if screen.maximized is not None:
             yield SystemCommand("Minimize", "Restaurar tamanho do painel", screen.action_minimize)
@@ -1162,6 +1168,102 @@ class AstralApp(App[None]):
             )
 
         self.push_screen(ChoiceScreen(f"Backups de {path.name}", [b.name for b in backups]), on_pick)
+
+    @on(Button.Pressed, "#btn-update")
+    def _btn_update(self) -> None:
+        self.action_check_update()
+
+    def action_check_update(self) -> None:
+        if self._update_busy:
+            self.notify("Aguarde a verificação/atualização em andamento.", severity="warning")
+            return
+        if self._available_update is not None:
+            self._confirm_ota_update(self._available_update)
+            return
+        self._start_update_check(silent=False)
+
+    def _start_update_check(self, *, silent: bool) -> None:
+        self._update_busy = True
+        btn = self.query_one("#btn-update", Button)
+        if not silent:
+            btn.disabled = True
+            self.notify("Verificando atualizações no GitHub...")
+
+        def work() -> None:
+            try:
+                has_update, cur, info = updater.check_for_update(timeout=8 if silent else updater.HTTP_TIMEOUT)
+                self.call_from_thread(self._finish_update_check, has_update, cur, info, None, silent)
+            except (OSError, ValueError) as error:
+                self.call_from_thread(self._finish_update_check, False, (), None, str(error), silent)
+
+        self.run_worker(work, thread=True)
+
+    def _finish_update_check(self, has_update: bool, cur: tuple[int, ...],
+                             info: updater.ReleaseInfo | None, err: str | None, silent: bool) -> None:
+        self._update_busy = False
+        btn = self.query_one("#btn-update", Button)
+        btn.disabled = False
+        if err is not None:
+            if not silent:
+                self.notify(f"Falha ao verificar atualização: {err}", severity="error")
+            return
+        if has_update and info is not None:
+            self._available_update = info
+            btn.label = f"Atualizar {info.tag}"
+            btn.variant = "success"
+            if silent:
+                self.notify(f"Nova versão disponível: {info.tag} (clique em Atualizar).", timeout=8)
+            else:
+                self._confirm_ota_update(info)
+        elif not silent:
+            cur_txt = ".".join(str(n) for n in cur)
+            self.notify(f"Você já está na última versão (v{cur_txt}).")
+
+    def _confirm_ota_update(self, info: updater.ReleaseInfo) -> None:
+        if updater.real_exe_path() is None:
+            self.notify(
+                f"Nova release {info.tag} disponível em {info.html_url} (OTA requer executável compilado).",
+                severity="warning",
+            )
+            return
+        size_mb = f"{info.asset_size / 1048576:.1f} MB" if info.asset_size else "?"
+        sha_line = f"\nSHA-256: {info.sha256[:16]}..." if info.sha256 else ""
+        notes_preview = ("\n\n" + info.notes[:280]) if info.notes else ""
+        body = (
+            f"Baixar e aplicar {info.tag} ({size_mb})?\n"
+            "Valida SHA-256 e assinatura oficial da release antes de substituir e reiniciar."
+            f"{sha_line}{notes_preview}"
+        )
+        self.push_screen(
+            ConfirmScreen(f"Atualização OTA — {info.tag}", body, "Atualizar agora", "Depois"),
+            lambda ok: ok and self._start_ota_download(info),
+        )
+
+    def _start_ota_download(self, info: updater.ReleaseInfo) -> None:
+        self._update_busy = True
+        btn = self.query_one("#btn-update", Button)
+        btn.disabled = True
+        self.notify(f"Iniciando download de {info.tag}...")
+
+        def work() -> None:
+            try:
+                downloaded = updater.download_release_exe(info)
+                updater.schedule_ota_replace(downloaded, relaunch=True)
+                self.call_from_thread(self._finish_ota_ready, info.tag, None)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.call_from_thread(self._finish_ota_ready, info.tag, str(error))
+
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _finish_ota_ready(self, tag: str, err: str | None) -> None:
+        self._update_busy = False
+        btn = self.query_one("#btn-update", Button)
+        btn.disabled = False
+        if err is not None:
+            self.notify(f"Erro na atualização OTA: {err}", severity="error")
+            return
+        self.notify(f"Atualização {tag} verificada! Reiniciando...", severity="information")
+        self.exit()
 
     def action_toggle_readonly(self) -> None:
         self._run_action(self.mgr.toggle_readonly)
