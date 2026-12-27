@@ -86,7 +86,7 @@ class DlssProfiles(unittest.TestCase):
 
     def test_invalid_saved_choices_fail_explicitly(self):
         for field, invalid in (("profile", "unknown"), ("mode", []), ("model", True),
-                               ("model", 14), ("frames", 6), ("frames", -1), ("distance", 0)):
+                               ("model", 15), ("frames", 6), ("frames", -1), ("distance", 0)):
             config = dlss.defaults("pvp")
             config[field] = invalid
             with self.subTest(field=field, invalid=invalid), self.assertRaises(ValueError):
@@ -98,12 +98,12 @@ class DlssProfiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             dlss.lines(config)
 
-    def test_ultra_dlss_enables_ray_reconstruction_and_ota(self):
+    def test_ultra_dlss_enables_preset_m_fg_and_ota_without_ray_reconstruction(self):
         cfg = dlss.defaults("ultra_dlss")
         sections = values(cfg)
         system = sections["SystemSettings"]
         self.assertEqual("1", system["r.NGX.DLSS.Enable"])
-        self.assertEqual("1", system["r.NGX.DLSS.DenoiserMode"])
+        self.assertNotIn("r.NGX.DLSS.DenoiserMode", system)
         self.assertEqual("13", system["r.NGX.DLSS.Preset"])
         self.assertEqual("66.6667", system["r.ScreenPercentage"])
         self.assertEqual("1", system["r.Streamline.DLSSG.Enable"])
@@ -111,12 +111,12 @@ class DlssProfiles(unittest.TestCase):
         self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
 
     def test_dlss310_and_fsr_menu_presets_cover_models_and_mutually_exclude_upscalers(self):
-        for name, expected_model, want_rr in (
-            ("dlss310_dlaa", "11", True),
-            ("dlss310_quality_k", "11", True),
-            ("dlss310_balanced_m", "13", False),
-            ("dlss310_perf_m", "13", False),
-            ("dlss310_ultra_l", "12", False),
+        for name, expected_model in (
+            ("dlss310_dlaa", "11"),
+            ("dlss310_quality_k", "11"),
+            ("dlss310_balanced_m", "13"),
+            ("dlss310_perf_m", "13"),
+            ("dlss310_ultra_l", "12"),
         ):
             with self.subTest(dlss_preset=name):
                 sections = values(dlss.defaults(name))
@@ -126,10 +126,7 @@ class DlssProfiles(unittest.TestCase):
                 self.assertEqual("0", sys_s["r.FidelityFX.FI.Enabled"])
                 self.assertEqual(expected_model, sys_s["r.NGX.DLSS.Preset"])
                 self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
-                if want_rr:
-                    self.assertEqual("1", sys_s["r.NGX.DLSS.DenoiserMode"])
-                else:
-                    self.assertNotIn("r.NGX.DLSS.DenoiserMode", sys_s)
+                self.assertNotIn("r.NGX.DLSS.DenoiserMode", sys_s)
 
         for name, expected_q, expected_fi, want_fsr4 in (
             ("fsr_native", "0", "0", False),
@@ -216,6 +213,13 @@ class DlssProfiles(unittest.TestCase):
                 self.assertEqual("1", sys_s["t.Streamline.Reflex.Mode"])
                 self.assertEqual("0", sys_s["r.XeSS.Enabled"])
                 self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+
+    def test_models_include_full_a_to_n_range(self):
+        self.assertEqual(set(range(-1, 15)), set(dlss.MODELS))
+        for code, letter in zip(range(1, 15), "ABCDEFGHIJKLMN"):
+            self.assertTrue(dlss.MODELS[code].startswith(letter), (code, dlss.MODELS[code]))
+            sys_s = values(dict(dlss.defaults("pvp"), model=code))["SystemSettings"]
+            self.assertEqual(str(code), sys_s["r.NGX.DLSS.Preset"])
 
 
 if __name__ == "__main__":

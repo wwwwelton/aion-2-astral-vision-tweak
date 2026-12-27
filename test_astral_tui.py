@@ -24,6 +24,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "require_game_closed"),
+            patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
                 "installed": False, "startup_cmd": None, "running": False,
                 "pid": None, "boost_active": False, "status": "Desligado",
@@ -93,6 +94,24 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(mgr.state["dlss"])
                 self.assertEqual("fsr4_quality", mgr.state["dlss"]["profile"])
                 self.assertEqual("fsr", mgr.state["dlss"]["fg"])
+                await pilot.click("#dlss-clear")
+                await pilot.pause()
+                self.assertIsNone(mgr.state["dlss"])
+
+                # DLSS Swapper controls: separate SR and FG version dropdowns default to 'keep'
+                self.assertEqual("keep", app.query_one("#dlss-dll-version").value)
+                self.assertEqual("keep", app.query_one("#dlss-fg-dll-version").value)
+                app.query_one("#dlss-fg-dll-version").value = "latest"
+                await pilot.pause()
+                with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlssg.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
+                    await pilot.click("#dlss-apply")
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, tui.ConfirmScreen)
+                    await pilot.click("#no")
+                    await pilot.pause()
+                    swap_mock.assert_not_called()
+                app.query_one("#dlss-fg-dll-version").value = "keep"
+                await pilot.pause()
                 await pilot.click("#dlss-clear")
                 await pilot.pause()
                 self.assertIsNone(mgr.state["dlss"])

@@ -31,6 +31,7 @@ from textual.widgets.selection_list import Selection
 
 import astral_vision as core
 import dlss_profiles
+import dlss_swapper
 import sibling_ini
 import windows_optimizer
 
@@ -58,6 +59,10 @@ DLSS_MODE_CHOICES = [(label, key) for key, label in dlss_profiles.MODE_LABELS.it
 DLSS_MODEL_CHOICES = [(f"{label} ({code})" if code else label, code) for code, label in dlss_profiles.MODELS.items()]
 DLSS_FG_CHOICES = [(label, key) for key, label in dlss_profiles.FG_PROVIDERS.items()]
 DLSS_FRAME_CHOICES = [("Desligado", 0), *((f"{n + 1}x ({n} extra)", n) for n in range(1, 6))]
+DLSS_SWAP_BASE_CHOICES = [
+    ("Manter atual (não trocar DLL)", "keep"),
+    ("Mais recente (manifesto oficial)", "latest"),
+]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 
@@ -236,6 +241,8 @@ class AstralApp(App[None]):
     .dlss-col Label, .field-label { color: $foreground-muted; margin-bottom: 0; }
     #tab-dlss .toolbar { padding: 0; }
     #tab-dlss #dlss-info { margin-top: 1; }
+    #dlss-swap-heading { margin-top: 1; color: $warning; }
+    #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
     #other-select { width: 1fr; margin-right: 1; }
     .switch-row { height: auto; padding: 1 0; align: left middle; }
     .switch-row Switch { margin-right: 1; }
@@ -296,6 +303,9 @@ class AstralApp(App[None]):
         self._other_dirty: bool = True
         self._win_dirty: bool = True
         self._sig_loaded: bool = False
+        self._swap_manifest = None
+        self._swap_scanned: bool = False
+        self._swap_busy: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -359,6 +369,19 @@ class AstralApp(App[None]):
                                 yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
                                 yield Button("Desativar camada", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
+                            yield Static("DLSS Swapper (opcional — backup .dlsss | risco com anti-cheat NCGuard)", id="dlss-swap-heading")
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Versão Upscaler (nvngx_dlss / dlssd)", classes="field-label")
+                                    yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Versão Frame Gen (nvngx_dlssg)", classes="field-label")
+                                    yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Carregar versões", id="dlss-swap-load", compact=True)
+                                yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
+                                yield Button("Restaurar (.dlsss)", id="dlss-swap-restore", compact=True)
+                            yield Static(Text("DLLs no jogo: clique em Carregar versões (ou abra esta aba).", style=MUTED), id="dlss-swap-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         with Horizontal(classes="toolbar"):
                             yield Button("Buscar DLLs DLSS (Steam)", id="diag-dlls", compact=True, variant="primary")
@@ -641,9 +664,17 @@ class AstralApp(App[None]):
             fg_txt = ("desligado" if fg_key == "none"
                       else "FSR FI 2x" if fg_key == "fsr"
                       else f"DLSS FG {dlss.get('frames', 1) + 1}x")
-            info_text = Text(f"Upscaler ativo: {dlss_label}  |  Frame Generation: {fg_txt}", style=TEAL)
+            info_text = Text(
+                f"Upscaler ativo: {dlss_label}  |  FG: {fg_txt}\n"
+                "Reconstrução de raios: Não compatível no AION 2  |  Modelo FG (A/B/C): NVIDIA App",
+                style=TEAL,
+            )
         else:
-            info_text = Text("Camada DLSS / FSR + FG: desligada", style=MUTED)
+            info_text = Text(
+                "Camada DLSS / FSR + FG: desligada\n"
+                "Reconstrução de raios: Não compatível no AION 2  |  Modelo FG (A/B/C): NVIDIA App",
+                style=MUTED,
+            )
         self.query_one("#dlss-info", Static).update(info_text)
 
         if refresh_heavy:
@@ -762,7 +793,9 @@ class AstralApp(App[None]):
 
     @on(TabbedContent.TabActivated, "#tabs")
     def on_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        if event.pane.id == "tab-backups" and self._backups_dirty:
+        if event.pane.id == "tab-dlss" and not self._swap_scanned:
+            self._start_swap_scan()
+        elif event.pane.id == "tab-backups" and self._backups_dirty:
             self._refresh_backups()
         elif event.pane.id == "tab-other" and self._other_dirty:
             self._refresh_other_files()
@@ -847,6 +880,173 @@ class AstralApp(App[None]):
             with frames_sel.prevent(Select.Changed):
                 frames_sel.value = 1
 
+    def _set_swap_status(self, message: str, style: str = MUTED) -> None:
+        self.query_one("#dlss-swap-status", Static).update(Text(message, style=style))
+
+    def _set_swap_busy(self, busy: bool) -> None:
+        self._swap_busy = busy
+        for btn_id in ("#dlss-swap-load", "#dlss-swap-apply", "#dlss-swap-restore"):
+            self.query_one(btn_id, Button).disabled = busy
+
+    def _start_swap_scan(self) -> None:
+        self._swap_scanned = True
+
+        def work() -> None:
+            installed = dlss_swapper.scan_installed_dlls()
+            summary = dlss_swapper.summarize_installed(installed)
+            self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
+
+        self.run_worker(work, thread=True)
+
+    def _selected_swap_versions(self) -> dict[str, str]:
+        sr = self.query_one("#dlss-dll-version", Select).value
+        fg = self.query_one("#dlss-fg-dll-version", Select).value
+        targets: dict[str, str] = {}
+        if isinstance(sr, str) and sr != "keep":
+            targets["dlss"] = sr
+            targets["dlss_d"] = sr
+        if isinstance(fg, str) and fg != "keep":
+            targets["dlss_g"] = fg
+        return targets
+
+    def _confirm_and_swap_dlls(self, targets: dict[str, str]) -> None:
+        if self._swap_busy:
+            self.notify("Aguarde a operação do DLSS Swapper terminar.", severity="warning")
+            return
+        lines: list[str] = []
+        if "dlss" in targets:
+            v = targets["dlss"]
+            lines.append(f"- Upscaler (dlss/dlssd): {'mais recente' if v == 'latest' else f'v{v}'}")
+        if "dlss_g" in targets:
+            v = targets["dlss_g"]
+            lines.append(f"- Frame Gen (dlssg): {'mais recente' if v == 'latest' else f'v{v}'}")
+        warning = (
+            "Baixar e substituir:\n" + "\n".join(lines) + "\n"
+            "Cria backup .dlsss (não sobrescreve backup existente) e valida MD5 + assinatura NVIDIA.\n"
+            "ATENÇÃO: trocar DLLs na pasta do AION 2 pode ser bloqueado/sinalizado pelo anti-cheat NCGuard."
+        )
+        self.push_screen(
+            ConfirmScreen("DLSS Swapper — confirmar troca de DLLs", warning, "Baixar e trocar", "Cancelar"),
+            lambda ok: ok and self._start_dlss_swap(targets),
+        )
+
+    def _start_dlss_swap(self, targets: dict[str, str]) -> None:
+        try:
+            core.require_game_closed()
+        except (OSError, core.GameRunning) as error:
+            self.notify(str(error), severity="error")
+            return
+        self._set_swap_busy(True)
+        self._set_swap_status("Preparando download e troca das DLLs...", YELLOW)
+
+        def work() -> None:
+            try:
+                manifest = self._swap_manifest or dlss_swapper.fetch_manifest()
+                self._swap_manifest = manifest
+                notes = dlss_swapper.swap_game_dlss(
+                    versions=targets,
+                    manifest=manifest,
+                    progress=lambda msg: self.call_from_thread(self._set_swap_status, msg, YELLOW),
+                )
+                installed = dlss_swapper.scan_installed_dlls()
+                summary = dlss_swapper.summarize_installed(installed)
+                detail = "\n".join(notes) or "Nenhuma alteração necessária."
+                self.call_from_thread(self._finish_swap, summary, detail, False)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.call_from_thread(self._finish_swap, f"Erro: {error}", str(error), True)
+
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _finish_swap(self, status_line: str, detail: str, is_error: bool) -> None:
+        self._set_swap_busy(False)
+        self._set_swap_status(status_line, RED if is_error else GREEN)
+        self.notify(detail, severity="error" if is_error else "information")
+
+    @on(Button.Pressed, "#dlss-swap-load")
+    def on_dlss_swap_load(self) -> None:
+        if self._swap_busy:
+            return
+        self._set_swap_busy(True)
+        self._set_swap_status("Consultando pasta Steam e manifesto oficial beeradmoore/dlss-swapper...", YELLOW)
+
+        def work() -> None:
+            try:
+                installed = dlss_swapper.scan_installed_dlls()
+                manifest = dlss_swapper.fetch_manifest(force_refresh=True)
+                self._swap_manifest = manifest
+                sr_versions = (dlss_swapper.common_versions(manifest, kind="dlss", prefix="310.")
+                               or dlss_swapper.common_versions(manifest, kind="dlss", prefix="")[:20])
+                fg_versions = (dlss_swapper.common_versions(manifest, kind="dlss_g", prefix="310.")
+                               or dlss_swapper.common_versions(manifest, kind="dlss_g", prefix="")[:20])
+                summary = dlss_swapper.summarize_installed(installed)
+                self.call_from_thread(self._apply_swap_manifest, sr_versions, fg_versions, summary, None)
+            except (OSError, ValueError) as error:
+                self.call_from_thread(self._apply_swap_manifest, [], [], f"Erro ao carregar manifesto: {error}", str(error))
+
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _apply_swap_manifest(self, sr_versions: list[str], fg_versions: list[str],
+                             status_line: str, err: str | None) -> None:
+        self._set_swap_busy(False)
+        self._swap_scanned = True
+        if err is not None:
+            self._set_swap_status(status_line, RED)
+            self.notify(err, severity="error")
+            return
+        for selector, versions in (("#dlss-dll-version", sr_versions), ("#dlss-fg-dll-version", fg_versions)):
+            sel = self.query_one(selector, Select)
+            current = sel.value
+            choices = [*DLSS_SWAP_BASE_CHOICES, *((f"v{v}", v) for v in versions)]
+            with sel.prevent(Select.Changed):
+                sel.set_options(choices)
+                valid_vals = {val for _, val in choices}
+                sel.value = current if current in valid_vals else "keep"
+        self._set_swap_status(f"{status_line} | SR: {len(sr_versions)} | FG: {len(fg_versions)} versões 310.x.", GREEN)
+        self.notify(f"Manifesto carregado (Upscaler: {len(sr_versions)}, Frame Gen: {len(fg_versions)}).")
+
+    @on(Button.Pressed, "#dlss-swap-apply")
+    def on_dlss_swap_apply(self) -> None:
+        targets = self._selected_swap_versions()
+        if not targets:
+            self.notify("Escolha uma versão de Upscaler e/ou Frame Gen antes de trocar.", severity="warning")
+            return
+        self._confirm_and_swap_dlls(targets)
+
+    @on(Button.Pressed, "#dlss-swap-restore")
+    def on_dlss_swap_restore(self) -> None:
+        if self._swap_busy:
+            return
+
+        def do_restore(ok: bool | None) -> None:
+            if not ok:
+                return
+            try:
+                core.require_game_closed()
+            except (OSError, core.GameRunning) as error:
+                self.notify(str(error), severity="error")
+                return
+            self._set_swap_busy(True)
+            self._set_swap_status("Restaurando backups .dlsss...", YELLOW)
+
+            def work() -> None:
+                try:
+                    notes = dlss_swapper.restore_all_backups()
+                    installed = dlss_swapper.scan_installed_dlls()
+                    summary = dlss_swapper.summarize_installed(installed)
+                    detail = "\n".join(notes) if notes else "Nenhum backup .dlsss encontrado para restaurar."
+                    self.call_from_thread(self._finish_swap, summary, detail, False)
+                except (OSError, ValueError) as error:
+                    self.call_from_thread(self._finish_swap, f"Erro: {error}", str(error), True)
+
+            self.run_worker(work, thread=True, exclusive=True)
+
+        self.push_screen(
+            ConfirmScreen("Restaurar DLLs originais",
+                          "Restaurar nvngx_dlss/dlssd/dlssg.dll a partir dos backups .dlsss?",
+                          "Restaurar", "Cancelar"),
+            do_restore,
+        )
+
     @on(Button.Pressed, "#dlss-apply")
     def on_dlss_apply(self) -> None:
         dist = self.query_one("#dlss-distance", Select).value
@@ -861,7 +1061,18 @@ class AstralApp(App[None]):
             "frames": frames,
             "distance": None if dist == -1 else dist,
         }
-        self._run_action(lambda: self.mgr.set_dlss(config))
+        applied = False
+
+        def _do_apply() -> str:
+            nonlocal applied
+            res = self.mgr.set_dlss(config)
+            applied = True
+            return res
+
+        self._run_action(_do_apply)
+        targets = self._selected_swap_versions()
+        if applied and targets:
+            self._confirm_and_swap_dlls(targets)
 
     @on(Button.Pressed, "#dlss-clear")
     def on_dlss_clear(self) -> None:

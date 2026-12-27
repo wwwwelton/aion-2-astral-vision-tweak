@@ -624,7 +624,7 @@ class DlssIntegration(unittest.TestCase):
             path.write_text(original, encoding="utf-8")
             manager = av.Manager(path, REPO, av.Gpu("RTX 5070", 11943))
             manager.apply("6- Clear Visuals", ["T", "G", "N"])
-            with patch.object(av, "select", side_effect=[4, 0]):
+            with patch.object(av, "select", side_effect=[4, 0, 0]):
                 av.handle(manager, "8")
             self.assertEqual(av.dlss_profiles.HIGH_MASS_PROFILE, manager.state["profile"])
             self.assertEqual(["N"], manager.state["options"])
@@ -657,7 +657,7 @@ class DlssIntegration(unittest.TestCase):
             manager = av.Manager(path, REPO)
             self.assertEqual("high_mass", manager.state["dlss"]["profile"])
             custom_idx = len(av.dlss_profiles.PRESETS)
-            with patch.object(av, "select", side_effect=[custom_idx, 4, 5, 0, 4, 0]):
+            with patch.object(av, "select", side_effect=[custom_idx, 4, 5, 0, 4, 0, 0]):
                 av.handle(manager, "8")
             self.assertEqual("performance", manager.state["dlss"]["mode"])
             self.assertEqual(0, manager.state["dlss"]["frames"])
@@ -751,7 +751,7 @@ class Rtx5070Profile(unittest.TestCase):
             self.assertIsNone(mgr.state["dlss"])
             text = engine.read_text(encoding="utf-8")
             for line in (
-                "r.NGX.DLSS.Enable=1", "r.NGX.DLSS.Preset=13", "r.NGX.DLSS.DenoiserMode=1",
+                "r.NGX.DLSS.Enable=1", "r.NGX.DLSS.Preset=13",
                 "r.Streamline.DLSSG.Enable=1", "r.Streamline.DLSSG.FramesToGenerate=1",
                 "r.Lumen.DiffuseIndirect.Allow=1", "r.Shadow.Virtual.Enable=1",
                 "r.Streaming.AmortizeCPUToGPUCopy=1", "r.Streaming.MaxNumTexturesToStreamPerFrame=4",
@@ -885,7 +885,7 @@ class NewProfilesAndModernTui(unittest.TestCase):
         self.assertEqual("1024", sys_cine["r.ais.foliage.rtsize"])
         self.assertEqual("10", sys_cine["r.viewdistancescale"])
         self.assertEqual("1", sys_cine["r.ngx.dlss.enable"])
-        self.assertEqual("1", sys_cine["r.ngx.dlss.denoiserMode".lower()])
+        self.assertNotIn("r.ngx.dlss.denoisermode", sys_cine)
         self.assertEqual("13", sys_cine["r.ngx.dlss.preset"])
         self.assertEqual("2", sys_cine["r.streamline.dlssg.framestogenerate"])
 

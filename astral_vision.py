@@ -28,6 +28,7 @@ from pathlib import Path
 
 import sibling_ini
 import dlss_profiles
+import dlss_swapper
 import profile_bundle
 import config_lock
 import windows_optimizer
@@ -77,13 +78,13 @@ LOW_IPC_CONFIRM = (
 RTX5070_CONFLICTS = {"G", "T", "M", "X"}
 RTX5070_CONFIRM = (
     "RTX 5070 Ultra Smooth (12 GB VRAM) altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
-    "Qualidade Ultra (Lumen + VSM otimizados p/ 12 GB), DLSS 4.5 (M) + Ray Recon + FG 2x + Reflex ON,\n"
+    "Qualidade Ultra (Lumen + VSM otimizados p/ 12 GB), DLSS 4.5 (M) + FG 2x + Reflex ON,\n"
     "anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima (6000/140, NPCs=-1).\n"
     "Desmarca G/T/M/X e camada DLSS anterior (você pode ajustar FG 3x/4x depois na aba DLSS/FSR [F2])."
 )
 LEVEL_INFO = {
     "LI": "Xeon/X99 anti-stutter: players máx. (140), GC/streaming/PSO otimizados",
-    "R5": "RTX 5070 12GB: Ultra + DLSS 4.5 (M) + Ray Recon + FG 2x, sem stutter, visão máx.",
+    "R5": "RTX 5070 12GB: Ultra + DLSS 4.5 (M) + FG 2x, sem stutter, visão máx.",
     "0": "PerfMod (4 tiers): MaxPerf, Balanced Sharp, Ultra 8GB / BudgetFix",
     "1": "Denoisers e SSR desativados",
     "2": "Sombras e reflexos estáveis",
@@ -121,7 +122,7 @@ ADDITIONS = (
 OPTION_FILES = (
     ("G", "FSR Frame Generation.txt", "FSR Frame Generation (um gerador por vez)"),
     ("F", "FSR, DLSS, XESS.txt", "FSR: estabilidade | DLSS/XeSS: padrões do jogo"),
-    ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon, FG 3x"),
+    ("DL", "Ultra Realistic DLSS 310.6.txt", "Ultra Realistic DLSS (310.6): Quality, modelo M, FG 3x"),
     ("S", "Reduce Stutters.txt", "PSO conservador (sem cortes de efeitos ou logs)"),
     ("@C", "UE5.3 Cine.txt", "@Cine da UE 5.3: Lumen, VSM, texturas, vegetação e pós Cinematic"),
     ("CPU", "CPU Extreme Mass Vision.txt", "Redução Extrema de CPU + Visão/Mass Combat Máx. (Xeon / Low-IPC)"),
@@ -1331,7 +1332,7 @@ def draw_main(mgr: Manager, items: list[MenuItem], cursor: int, message: str) ->
     if "G" in mgr.state["options"]:
         lines.append(paint("⚠ G: desative Frame Generation DLSS/XeSS no jogo; use só um gerador e reinicie.", YELLOW))
     if "DL" in mgr.state["options"]:
-        lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, M, Ray Recon, FG 3x, VSync OFF).", YELLOW))
+        lines.append(paint("⚠ DL: Ultra Realistic DLSS (310.6) ativo (Quality, M, FG 3x, VSync OFF).", YELLOW))
     if mgr.state["dlss"] is not None:
         is_fsr = mgr.state["dlss"].get("profile") in dlss_profiles.FSR_DEFAULTS
         label = "FSR experimental" if is_fsr else "DLSS experimental"
@@ -1402,7 +1403,7 @@ TIPS = {
 5. Very High        Lumen e Nanite ativados, com todas as otimizações de nitidez
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
-R5. RTX 5070 Ultra  12 GB VRAM: Ultra + DLSS 4.5 (M) + Ray Recon + FG 2x, anti-stutter e visão máxima
+R5. RTX 5070 Ultra  12 GB VRAM: Ultra + DLSS 4.5 (M) + FG 2x, anti-stutter e visão máxima
 PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
 LI. CPU Low IPC Tunning: Xeon/X99 anti-stutter, players máx. (6000/140), GC paralelo e streaming amortizado.
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
@@ -1430,8 +1431,9 @@ Perfil 7: ajusta UE 5.3 e AION 2 para qualidade máxima @Cine real dos pacotes d
 - Vegetação/grama máximas (densidade 1, LOD 4x, alcance 3x, sombras) e nuvens/neblina @Cine.
 - Aplica também GameUserSettings.ini (grupos Cinematic) e Scalability.ini completo @Cine.
 Selecionar 7 desmarca A/G/H/J/K/T e a camada DLSS do menu 8; solicita TSR + FG 3x (Reflex ON).
-Para combinar 7 com DLSS 4.5 (310.6) + Ray Reconstruction (nvngx_dlssd), aplique o preset
+Para combinar 7 com DLSS 4.5 (310.6), aplique o preset
 'Ultra Realistic DLSS (310.6)' no menu 8 / aba DLSS [F2] ou marque [DL] em Opções [F1].
+Nota: o NVIDIA App confirma Reconstrução de raios = Não compatível no AION 2.
 Para aplicar só o pacote @Cine da UE 5.3 sobre outro perfil, marque [@C] em Opções [F1].
 Compare escala nativa ou Quality no jogo; FG 3x não garante 3x de fluidez real nem baixa latência.
 Sair do 7/U/R retira overrides complementares e preserva alterações externas não controladas.
@@ -1456,7 +1458,8 @@ NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integ
 O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
 nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
 Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
-na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset M, Ray Recon e OTAUpdate=True.
+na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset M e OTAUpdate=True.
+Nota: Ray Reconstruction = Não compatível no AION 2; modelo FG (A/B/C) = NVIDIA App.
 Não trocamos DLLs nem injetamos plugins na pasta do jogo (há risco com NCGuard/bb64.dll).
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
@@ -1464,7 +1467,7 @@ wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
 PvP e Mass Combat: FG desligado. Equilíbrio: FG 2x. PvE: FG 4x.
 Mass Combat: distância 2x e orçamento de texturas original do jogo.
 High Astral + Mass Combat: distância 10x, vegetação 2x, sombras SMRT 8/4 e FG até 6x.
-Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon (nvngx_dlssd), FG 3x e OTA=True.
+Ultra Realistic DLSS (310.6): Quality, modelo M, FG 3x e OTA=True (RR não compatível no AION 2).
 Escolha a qualidade DLSS no jogo e o modelo no NVIDIA App.
 Não troca DLLs. Mantém emissores de combate, LODs automáticos e oclusão; não força LOD0.
 Todos solicitam Reflex ON, VSync OFF e resolução dinâmica OFF. São testes, não suporte validado.
@@ -1935,7 +1938,21 @@ def dlss_menu(mgr: Manager) -> str:
                     "Mass Combat Quality, View Distance e Character Quality: máximo no menu do jogo."]
     if select("\n".join(details), ["Aplicar (desmarca G/T)" if high_mass else "Aplicar (desmarca G)", "Cancelar"], 1) != 0:
         return ""
-    return mgr.set_dlss(config)
+    msg = mgr.set_dlss(config)
+    swap_choice = select(
+        "DLSS Swapper (opcional — risco com anti-cheat NCGuard; cria backup .dlsss)",
+        ["Manter DLLs atuais do jogo", "Baixar e aplicar versão mais recente do manifesto", "Restaurar backups .dlsss originais"],
+        0,
+    )
+    if swap_choice == 1:
+        require_game_closed()
+        notes = dlss_swapper.swap_game_dlss("latest")
+        msg = msg + "\n" + "\n".join(notes)
+    elif swap_choice == 2:
+        require_game_closed()
+        notes = dlss_swapper.restore_all_backups()
+        msg = msg + "\n" + ("\n".join(notes) if notes else "Nenhum backup .dlsss encontrado.")
+    return msg
 
 
 def apply_windows_low_ipc(*, disable_hvci: bool = True, disable_mitigations: bool = True) -> str:

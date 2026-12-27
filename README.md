@@ -344,7 +344,7 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/), e na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/) o diretor confirmou que a integração ainda estava em desenvolvimento. Os arquivos do cliente Steam atual embarcam **UE `5.3.0`** com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1`): `nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction) e `nvngx_dlssg.dll` v`310.6.0.0` (DLSS 4.5 + Multi Frame Generation).
 
 - **Sem necessidade de Steam Launch Options:** ao aplicar qualquer preset em **`DLSS / FSR [F2]`** (ou menu **`8`**), o Astral Vision grava as CVars diretamente em `[SystemSettings]` **e** `[ConsoleVariables]` do `Engine.ini`, além de `DefaultGraphicsRHI=DefaultGraphicsRHI_DX12` e `s.AsyncLoadingThreadEnabled=True` / `s.EventDrivenLoaderEnabled=True` / `s.UseBackgroundLevelStreaming=True` em `[/Script/Engine.StreamingSettings]` — sem precisar colar `-dpcvars` na Steam.
-- **Sem DLSS 5 por INI e sem troca de DLLs:** o instalador nunca substitui DLLs nem injeta arquivos na pasta do jogo (risco com NCGuard/`bb64.dll`).
+- **Sem DLSS 5 por INI; troca de DLLs apenas opcional (DLSS Swapper):** por padrão, o instalador não altera nenhum binário do jogo. Na aba **`DLSS / FSR [F2]`**, você pode opcionalmente carregar o manifesto oficial do **`beeradmoore/dlss-swapper`** (`Carregar versões`), escolher **separadamente** a versão do **Upscaler** (`nvngx_dlss.dll` / `nvngx_dlssd.dll`) e do **Frame Generation** (`nvngx_dlssg.dll`) — ex.: `Mais recente` ou qualquer `310.x` — e baixar/substituir com verificação de **MD5** (ZIP e DLL), **assinatura Authenticode da NVIDIA** e backup **`.dlsss`** (compatível com o app DLSS Swapper, sem sobrescrever backup existente), além de botão **Restaurar (`.dlsss`)**. **Aviso:** trocar DLLs na pasta do AION 2 pode ser bloqueado ou sinalizado pelo anti-cheat (NCGuard/`bb64.dll`); use por sua conta e risco.
 - **Camada independente (`DLSS [F2]`) ou extra (`[DL]` em `Opções [F1]`):** você pode aplicar `Ultra Realistic DLSS (310.6)` diretamente na aba **Opções [F1]** (`DL`) — inclusive **sem escolher um perfil gráfico** ou combinando com `@C` / `0`–`7` / `W` — ou escolher qualquer preset/customização na aba **DLSS [F2]** (ou menu `8` no fallback). Ao ativar, desmarca `G`, desliga FSR FI / FSR SR / XeSS SR e solicita Reflex ON (`1`) + VSync OFF.
 
 | Preset DLSS | Super Resolution | Modelo SR | Frame Generation | Distância |
@@ -354,9 +354,9 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 | **PvE** | Pelo jogo | NVIDIA App / jogo | 4x (`Frames=3`) | Sem override |
 | **Mass Combat** | Pelo jogo | NVIDIA App / jogo | Desligado | `2x` |
 | **High Astral + Mass Combat** | Pelo jogo | NVIDIA App / jogo | Até 6x (`Frames=5`) | `10x` (aplica base High Astral + vegetação 2x + SMRT 8/4) |
-| **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) + Ray Reconstruction (`DenoiserMode=1`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
-| **DLSS 4.5 (310.6) DLAA** | DLAA (`100%`) + Ray Reconstruction | `K` (`11`) + OTA | Desligado | Sem override |
-| **DLSS 4.5 (310.6) Quality (K)** | Quality (`66,67%`) + Ray Reconstruction | `K` (`11`) + OTA | 2x (`Frames=1`) | Sem override |
+| **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
+| **DLSS 4.5 (310.6) DLAA** | DLAA (`100%`) | `K` (`11`) + OTA | Desligado | Sem override |
+| **DLSS 4.5 (310.6) Quality (K)** | Quality (`66,67%`) | `K` (`11`) + OTA | 2x (`Frames=1`) | Sem override |
 | **DLSS 4.5 (310.6) Balanced (M)** | Balanced (`58%`) | `M` (`13`) + OTA | 2x (`Frames=1`) | Sem override |
 | **DLSS 4.5 (310.6) Performance (M)** | Performance (`50%`) | `M` (`13`) + OTA | 3x (`Frames=2`) | Sem override |
 | **DLSS 4.5 (310.6) Ultra Perf (L)** | Ultra Performance (`33,33%`) | `L` (`12`) + OTA | 4x (`Frames=3`) | Sem override |
@@ -369,10 +369,11 @@ A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nv
 
 - **Personalização em `DLSS [F2]`:**
   - **Escala:** Pelo jogo, `DLAA / nativo (100%)`, `Quality (66,67%)`, `Balanced (58%)`, `Performance (50%)` ou `Ultra Performance (33,33%)`.
-  - **Modelo SR:** `Jogo / NVIDIA App (-1)`, `Automático (0)`, `J (10)`, `K (11)`, `L (12)` ou `M (13)` (a NVIDIA recomenda `K` para DLAA/Quality/Balanced, `M` para Performance e `L` para Ultra Performance).
+  - **Modelo SR:** `Jogo / NVIDIA App (-1)`, `Automático (0)`, `A`–`N` (`1`–`14`) — sendo **`J` (`10`)**, **`K` (`11`)**, **`L` (`12`)** e **`M` (`13`)** os modelos Transformer atuais (a NVIDIA recomenda `K` para DLAA/Quality/Balanced, `M` para Performance e `L` para Ultra Performance). `A`–`G` são legados/descontinuados e `H`/`I`/`N` são reservados (podem cair para o padrão na DLL).
   - **Frame Generation:** `Desligado` ou `2x` a `6x` (`FramesToGenerate=1..5`; `5x`/`6x` dependem de suporte da GPU/build).
   - **Distância:** `Sem override`, `2x`, `3x`, `5x` ou `10x`.
-- **Mass Combat no menu do jogo & NVIDIA App:** ajuste `Mass Combat Quality`, `View Distance` e `Character Quality` no máximo dentro do AION 2; o **Diagnóstico [F3]** apenas lista versões das DLLs `nvngx*`/`sl.*` do processo Steam em execução e pesquisa nomes de chaves de combate nos `.ini`. Os modelos FG A/B/C e Dynamic ficam no NVIDIA App, quando disponíveis.
+  - **Reconstrução de raios (`nvngx_dlssd.dll`) e Modelo FG (`A`/`B`/`C`):** o NVIDIA App reporta **Reconstrução de raios = Não compatível** no AION 2 (por isso `r.NGX.DLSS.DenoiserMode=1` foi removido dos presets), e o **modelo de Frame Generation** (ex.: `Predefinição B`) é controlado apenas pelo **NVIDIA App** — que também tem prioridade sobre `r.NGX.DLSS.Preset` caso você use o modo `Personalizado`.
+- **Mass Combat no menu do jogo:** ajuste `Mass Combat Quality`, `View Distance` e `Character Quality` no máximo dentro do AION 2; o **Diagnóstico [F3]** apenas lista versões das DLLs `nvngx*`/`sl.*` do processo Steam em execução e pesquisa nomes de chaves de combate nos `.ini`.
 
 Fontes técnicas: [NVIDIA DLSS SDK Presets](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx_defs.h) · [Streamline DLSS](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md) · [Streamline DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md) · [NVIDIA App Release Highlights](https://www.nvidia.com/pt-br/software/nvidia-app/release-highlights/).
 

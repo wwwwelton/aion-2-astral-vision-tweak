@@ -6,9 +6,9 @@ PRESETS = {
     "pve": "PvE: qualidade pelo jogo, FG 4x",
     "mass": "Mass Combat: distância 2x, FG desligado",
     "high_mass": "High Astral + Mass Combat: distância 10x, vegetação muito alta, FG até 6x",
-    "ultra_dlss": "Ultra Realistic DLSS (310.6): Quality, modelo M, Ray Recon, FG 3x",
-    "dlss310_dlaa": "DLSS 4.5 (310.6) DLAA: nativo 100%, modelo K, Ray Recon, FG off",
-    "dlss310_quality_k": "DLSS 4.5 (310.6) Quality (K): 66,67%, modelo K, Ray Recon, FG 2x",
+    "ultra_dlss": "Ultra Realistic DLSS (310.6): Quality, modelo M, FG 3x",
+    "dlss310_dlaa": "DLSS 4.5 (310.6) DLAA: nativo 100%, modelo K, FG off",
+    "dlss310_quality_k": "DLSS 4.5 (310.6) Quality (K): 66,67%, modelo K, FG 2x",
     "dlss310_balanced_m": "DLSS 4.5 (310.6) Balanced (M): 58%, modelo M, FG 2x",
     "dlss310_perf_m": "DLSS 4.5 (310.6) Performance (M): 50%, modelo M, FG 3x",
     "dlss310_ultra_l": "DLSS 4.5 (310.6) Ultra Perf (L): 33,33%, modelo L, FG 4x",
@@ -52,7 +52,6 @@ DLSS310_DEFAULTS = {
     "dlss310_perf_m": ("performance", 13, 2),
     "dlss310_ultra_l": ("ultra", 12, 3),
 }
-DLSS310_RAY_RECON = {"ultra_dlss", "dlss310_dlaa", "dlss310_quality_k"}
 FSR_DEFAULTS = {
     "fsr_native": ("dlaa", 0),
     "fsr_quality": ("quality", 0),
@@ -81,7 +80,24 @@ MODE_LABELS = {
 }
 MODE_SCALES = {"dlaa": "100", "quality": "66.6667", "balanced": "58",
                "performance": "50", "ultra": "33.3333"}
-MODELS = {-1: "Jogo / NVIDIA App", 0: "Automático", 10: "J", 11: "K", 12: "L", 13: "M"}
+MODELS = {
+    -1: "Jogo / NVIDIA App",
+    0: "Automático",
+    1: "A (legado)",
+    2: "B (legado)",
+    3: "C (legado)",
+    4: "D (legado)",
+    5: "E (legado)",
+    6: "F (legado)",
+    7: "G (legado)",
+    8: "H (reservado)",
+    9: "I (reservado)",
+    10: "J",
+    11: "K",
+    12: "L",
+    13: "M",
+    14: "N (reservado)",
+}
 DISTANCES = (None, 2, 3, 5, 10)
 FG_PROVIDERS = {
     "none": "Desligado",
@@ -255,8 +271,6 @@ def lines(config: dict) -> dict[str, list[str]]:
                "t.Streamline.Reflex.Mode=1", "r.VSync=0", "r.DynamicRes.OperationMode=0"]
     if fsr_fg_on:
         system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
-    if profile in DLSS310_RAY_RECON:
-        system.append("r.NGX.DLSS.DenoiserMode=1")
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
     if mode != "game":
