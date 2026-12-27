@@ -83,14 +83,17 @@ if ($Stage -ne "Sign") {
     # --- Worker nativo Live Flow (WGC/D3D11 click-through overlay, zero injeção no jogo)
     $LfSrc = Join-Path $PSScriptRoot "native\live_flow\astral_live_flow.cpp"
     $LfCmd = Join-Path $PSScriptRoot "native\live_flow\build_live_flow.cmd"
+    $LfExtraArgs = @()
     if ((Test-Path -LiteralPath $LfSrc) -and (Test-Path -LiteralPath $LfCmd)) {
         $LfTmp = Join-Path $env:TEMP "astral_lf_src"
         New-Item -ItemType Directory -Force $LfTmp | Out-Null
         Copy-Item -LiteralPath $LfSrc -Destination (Join-Path $LfTmp "astral_live_flow.cpp") -Force
         Copy-Item -LiteralPath $LfCmd -Destination (Join-Path $LfTmp "build_live_flow.cmd") -Force
-        $LfOut = Join-Path $Data "AstralLiveFlow.exe"
+        $LfOut = Join-Path $LfTmp "AstralLiveFlow.exe"
         cmd /c "`"$LfTmp\build_live_flow.cmd`" `"$LfOut`""
-        if ($LASTEXITCODE -ne 0) {
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $LfOut)) {
+            $LfExtraArgs += "--include-data-files=$LfOut=profiles/AstralLiveFlow.exe"
+        } else {
             Write-Warning "AstralLiveFlow.exe não compilado (continuando sem worker Live Flow)."
         }
     }
@@ -137,6 +140,7 @@ if ($Stage -ne "Sign") {
         --lto=no `
         "--jobs=$Jobs" `
         @IncludeArgs `
+        @LfExtraArgs `
         --nofollow-import-to=textual.demo `
         --nofollow-import-to=textual.cli `
         --nofollow-import-to=textual._doc `
