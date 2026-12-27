@@ -32,6 +32,7 @@ from textual.widgets.selection_list import Selection
 import astral_vision as core
 import dlss_profiles
 import dlss_swapper
+import nvidia_drs
 import sibling_ini
 import updater
 import windows_optimizer
@@ -64,6 +65,8 @@ DLSS_SWAP_BASE_CHOICES = [
     ("Manter atual (não trocar DLL)", "keep"),
     ("Mais recente (manifesto oficial)", "latest"),
 ]
+DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
+DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 
@@ -244,6 +247,8 @@ class AstralApp(App[None]):
     #tab-dlss #dlss-info { margin-top: 1; }
     #dlss-swap-heading { margin-top: 1; color: $warning; }
     #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
+    #drv-heading { margin-top: 1; color: $success; }
+    #drv-status { color: $foreground-muted; margin-top: 0; }
     #other-select { width: 1fr; margin-right: 1; }
     .switch-row { height: auto; padding: 1 0; align: left middle; }
     .switch-row Switch { margin-right: 1; }
@@ -386,6 +391,18 @@ class AstralApp(App[None]):
                                 yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
                                 yield Button("Restaurar (.dlsss)", id="dlss-swap-restore", compact=True)
                             yield Static(Text("DLLs no jogo: clique em Carregar versões (ou abra esta aba).", style=MUTED), id="dlss-swap-status")
+                            yield Static("Driver NVIDIA DRS (aion2.exe — igual ao NVIDIA App, seguro com NCGuard)", id="drv-heading")
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Predefinição Driver SR (0x10E41DF3)", classes="field-label")
+                                    yield Select(DRV_SR_CHOICES, value=-1, id="drv-sr-preset", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Predefinição Driver FG (0x10E41DF1)", classes="field-label")
+                                    yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Aplicar no Driver (NVIDIA)", id="drv-apply", compact=True, variant="primary")
+                                yield Button("Ler do Driver", id="drv-refresh", compact=True)
+                            yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         with Horizontal(classes="toolbar"):
                             yield Button("Buscar DLLs DLSS (Steam)", id="diag-dlls", compact=True, variant="primary")
@@ -900,7 +917,53 @@ class AstralApp(App[None]):
         def work() -> None:
             installed = dlss_swapper.scan_installed_dlls()
             summary = dlss_swapper.summarize_installed(installed)
+            drv_state = nvidia_drs.get_aion2_dlss_profile()
+            drv_summary = nvidia_drs.format_profile(drv_state)
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
+            self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
+
+        self.run_worker(work, thread=True)
+
+    def _set_drv_status(self, message: str, style: str = MUTED) -> None:
+        self.query_one("#drv-status", Static).update(Text(message, style=style))
+
+    def _selected_driver_presets(self) -> tuple[int, int]:
+        sr = self.query_one("#drv-sr-preset", Select).value
+        fg = self.query_one("#drv-fg-preset", Select).value
+        return (int(sr) if isinstance(sr, int) else -1, int(fg) if isinstance(fg, int) else -1)
+
+    def _start_driver_apply(self, sr_preset: int, fg_preset: int) -> None:
+        if sr_preset == -1 and fg_preset == -1:
+            self.notify("Escolha uma predefinição SR e/ou FG para aplicar no driver.", severity="warning")
+            return
+        self._set_drv_status("Aplicando predefinições no perfil NVIDIA de aion2.exe...", YELLOW)
+
+        def work() -> None:
+            try:
+                state = nvidia_drs.set_aion2_dlss_profile(sr_preset=sr_preset, fg_preset=fg_preset)
+                summary = nvidia_drs.format_profile(state)
+                self.call_from_thread(self._finish_driver_apply, summary, False)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.call_from_thread(self._finish_driver_apply, f"Erro no driver NVIDIA: {error}", True)
+
+        self.run_worker(work, thread=True)
+
+    def _finish_driver_apply(self, message: str, is_error: bool) -> None:
+        self._set_drv_status(message, RED if is_error else GREEN)
+        self.notify(message, severity="error" if is_error else "information")
+
+    @on(Button.Pressed, "#drv-apply")
+    def on_drv_apply(self) -> None:
+        sr_preset, fg_preset = self._selected_driver_presets()
+        self._start_driver_apply(sr_preset, fg_preset)
+
+    @on(Button.Pressed, "#drv-refresh")
+    def on_drv_refresh(self) -> None:
+        self._set_drv_status("Lendo perfil NVIDIA de aion2.exe...", YELLOW)
+
+        def work() -> None:
+            state = nvidia_drs.get_aion2_dlss_profile()
+            self.call_from_thread(self._set_drv_status, nvidia_drs.format_profile(state), TEAL if state else MUTED)
 
         self.run_worker(work, thread=True)
 
@@ -1076,6 +1139,9 @@ class AstralApp(App[None]):
             return res
 
         self._run_action(_do_apply)
+        sr_drv, fg_drv = self._selected_driver_presets()
+        if applied and (sr_drv != -1 or fg_drv != -1):
+            self._start_driver_apply(sr_drv, fg_drv)
         targets = self._selected_swap_versions()
         if applied and targets:
             self._confirm_and_swap_dlls(targets)
