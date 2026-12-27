@@ -203,6 +203,21 @@ class DlssSwapperTests(unittest.TestCase):
                 self.assertEqual(sr_dll, sr_target.read_bytes())
                 self.assertEqual(fg_dll, fg_target.read_bytes())
 
+    def test_detect_dlss5_status_reports_native_and_leftovers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "AION2"
+            plugins = root / "Aion2" / "Plugins" / "DLSS"
+            win64 = root / "Aion2" / "Binaries" / "Win64"
+            plugins.mkdir(parents=True)
+            win64.mkdir(parents=True)
+            (win64 / "ReShade.ini.renodx-dlss5.bak").write_text("bak", encoding="utf-8")
+            st = ds.detect_dlss5_status(root)
+            self.assertTrue(st["found_root"])
+            self.assertFalse(st["native_dlssnr"])
+            self.assertEqual(["ReShade.ini.renodx-dlss5.bak"], st["leftover_mods"])
+            (plugins / "nvngx_dlssnr.dll").write_bytes(b"nr")
+            self.assertTrue(ds.detect_dlss5_status(root)["native_dlssnr"])
+
 
 if __name__ == "__main__":
     unittest.main()

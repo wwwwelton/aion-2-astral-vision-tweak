@@ -32,6 +32,7 @@ from textual.widgets.selection_list import Selection
 import astral_vision as core
 import dlss_profiles
 import dlss_swapper
+import live_flow
 import nvidia_drs
 import sibling_ini
 import updater
@@ -66,6 +67,7 @@ DLSS_SWAP_BASE_CHOICES = [
 ]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
+DRV_NR_CHOICES = [(label, code) for code, label in nvidia_drs.NR_PRESET_LABELS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 # Presets exibidos por padrão (sem duplicatas _fg / fsr_dlssfg_2x..6x; Frame Gen é escolhido separado).
@@ -77,6 +79,7 @@ DLSS_UI_PRESET_KEYS = (
     "mass",
     "high_mass",
     "ultra_dlss",
+    "dlss5_experimental",
     "dlss310_dlaa",
     "dlss310_balanced_m",
     "dlss310_perf_m",
@@ -290,6 +293,8 @@ class AstralApp(App[None]):
     #drv-status { color: $foreground-muted; margin-top: 0; }
     #dlss-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
     #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
+    #lf-heading { margin-top: 1; color: $secondary; text-style: bold; }
+    #lf-status { color: $foreground-muted; margin-top: 0; }
     #options-toolbar { height: auto; align: left middle; padding: 0; margin-bottom: 0; }
     #options-toolbar Switch { margin-right: 1; }
     #other-select { width: 1fr; margin-right: 1; }
@@ -434,8 +439,13 @@ class AstralApp(App[None]):
                                 with Vertical(classes="dlss-col"):
                                     yield Static("Modelo Frame Generation (A/B/C)", classes="field-label")
                                     yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("DLSS 5 Neural Rendering (experimental — driver oficial)", classes="field-label")
+                                    yield Select(DRV_NR_CHOICES, value=-1, id="drv-nr-preset", allow_blank=False)
                             with Horizontal(classes="toolbar"):
                                 yield Button("Aplicar no Driver", id="drv-apply", compact=True, variant="primary")
+                                yield Button("Ativar DLSS 5 (1 clique)", id="dlss5-oneclick", compact=True, variant="success")
                                 yield Button("Atualizar leitura", id="drv-refresh", compact=True)
                             yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
                             yield Static("3. Trocar DLLs (avançado — opcional | cuidado com NCGuard)", id="dlss-swap-heading")
@@ -451,6 +461,13 @@ class AstralApp(App[None]):
                                 yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
                                 yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
                             yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
+                            yield Static("4. Live Flow (overlay externo WGC — zero injeção no jogo)", id="lf-heading")
+                            yield Input(placeholder="Opcional: caminho local para nvngx_dlssnr.dll (não incluso)", id="lf-dlssnr-path")
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Iniciar Live Flow", id="lf-start", compact=True, variant="primary")
+                                yield Button("Parar", id="lf-stop", compact=True, variant="error")
+                                yield Button("Testar GPU/WGC", id="lf-test", compact=True)
+                            yield Static(Text(live_flow.status_text(), style=MUTED), id="lf-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         yield Static("Somente leitura: mostra DLLs carregadas (com o jogo aberto) e busca chaves nos .ini.", classes="tab-hint")
                         with Horizontal(classes="toolbar"):
@@ -992,30 +1009,64 @@ class AstralApp(App[None]):
         def work() -> None:
             installed = dlss_swapper.scan_installed_dlls()
             summary = dlss_swapper.summarize_installed(installed)
+            nr_info = dlss_swapper.detect_dlss5_status()
+            if nr_info.get("found_root"):
+                if nr_info.get("native_dlssnr"):
+                    summary += "\nDLSS 5 (nvngx_dlssnr.dll): detectado oficialmente na pasta do jogo."
+                else:
+                    summary += "\nDLSS 5 (nvngx_dlssnr.dll): ausente no cliente atual (use o override experimental acima)."
+                leftovers = nr_info.get("leftover_mods") or []
+                if leftovers:
+                    summary += f"\nAviso Win64: sobras detectadas ({', '.join(leftovers[:3])})."
             drv_state = nvidia_drs.get_aion2_dlss_profile()
             drv_summary = nvidia_drs.format_profile(drv_state)
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
             self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
+            auto_nr = live_flow.find_user_dlssnr()
+            if auto_nr is not None:
+                self.call_from_thread(self._autofill_dlssnr_path, str(auto_nr))
 
         self.run_worker(work, thread=True)
+
+    def _autofill_dlssnr_path(self, path_str: str) -> None:
+        inp = self.query_one("#lf-dlssnr-path", Input)
+        if not inp.value.strip():
+            inp.value = path_str
+
+    @on(Button.Pressed, "#dlss5-oneclick")
+    def on_dlss5_oneclick(self) -> None:
+        cfg = dlss_profiles.defaults("dlss5_experimental")
+        self._sync_dlss_controls(cfg)
+        nr_sel = self.query_one("#drv-nr-preset", Select)
+        with nr_sel.prevent(Select.Changed):
+            nr_sel.value = nvidia_drs.PRESET_LATEST
+        self._run_action(lambda: self.mgr.set_dlss(cfg))
+        self._start_driver_apply(-1, -1, nvidia_drs.PRESET_LATEST)
 
     def _set_drv_status(self, message: str, style: str = MUTED) -> None:
         self.query_one("#drv-status", Static).update(Text(message, style=style))
 
-    def _selected_driver_presets(self) -> tuple[int, int]:
+    def _selected_driver_presets(self) -> tuple[int, int, int]:
         sr = self.query_one("#drv-sr-preset", Select).value
         fg = self.query_one("#drv-fg-preset", Select).value
-        return (int(sr) if isinstance(sr, int) else -1, int(fg) if isinstance(fg, int) else -1)
+        nr = self.query_one("#drv-nr-preset", Select).value
+        return (
+            int(sr) if isinstance(sr, int) else -1,
+            int(fg) if isinstance(fg, int) else -1,
+            int(nr) if isinstance(nr, int) else -1,
+        )
 
-    def _start_driver_apply(self, sr_preset: int, fg_preset: int) -> None:
-        if sr_preset == -1 and fg_preset == -1:
-            self.notify("Escolha uma predefinição SR e/ou FG para aplicar no driver.", severity="warning")
+    def _start_driver_apply(self, sr_preset: int, fg_preset: int, nr_preset: int = -1) -> None:
+        if sr_preset == -1 and fg_preset == -1 and nr_preset == -1:
+            self.notify("Escolha uma predefinição SR, FG e/ou DLSS 5 NR para aplicar no driver.", severity="warning")
             return
         self._set_drv_status("Aplicando predefinições no perfil NVIDIA de aion2.exe...", YELLOW)
 
         def work() -> None:
             try:
-                state = nvidia_drs.set_aion2_dlss_profile(sr_preset=sr_preset, fg_preset=fg_preset)
+                state = nvidia_drs.set_aion2_dlss_profile(
+                    sr_preset=sr_preset, fg_preset=fg_preset, nr_preset=nr_preset
+                )
                 summary = nvidia_drs.format_profile(state)
                 self.call_from_thread(self._finish_driver_apply, summary, False)
             except (OSError, ValueError, RuntimeError) as error:
@@ -1029,8 +1080,8 @@ class AstralApp(App[None]):
 
     @on(Button.Pressed, "#drv-apply")
     def on_drv_apply(self) -> None:
-        sr_preset, fg_preset = self._selected_driver_presets()
-        self._start_driver_apply(sr_preset, fg_preset)
+        sr_preset, fg_preset, nr_preset = self._selected_driver_presets()
+        self._start_driver_apply(sr_preset, fg_preset, nr_preset)
 
     @on(Button.Pressed, "#drv-refresh")
     def on_drv_refresh(self) -> None:
@@ -1105,6 +1156,49 @@ class AstralApp(App[None]):
         self._set_swap_busy(False)
         self._set_swap_status(status_line, RED if is_error else GREEN)
         self.notify(detail, severity="error" if is_error else "information")
+
+    @on(Button.Pressed, "#lf-start")
+    def on_lf_start(self) -> None:
+        path = self.query_one("#lf-dlssnr-path", Input).value
+        try:
+            msg = live_flow.start(dlssnr_path=path)
+            self.query_one("#lf-status", Static).update(Text(live_flow.status_text(), style=GREEN))
+            self.notify(msg)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.query_one("#lf-status", Static).update(Text(f"Live Flow erro: {error}", style=RED))
+            self.notify(str(error), severity="error")
+
+    @on(Button.Pressed, "#lf-stop")
+    def on_lf_stop(self) -> None:
+        msg = live_flow.stop()
+        self.query_one("#lf-status", Static).update(Text(live_flow.status_text(), style=MUTED))
+        self.notify(msg)
+
+    @on(Button.Pressed, "#lf-test")
+    def on_lf_test(self) -> None:
+        path = self.query_one("#lf-dlssnr-path", Input).value.strip().strip('"')
+        self.query_one("#lf-status", Static).update(Text("Testando GPU/WGC...", style=YELLOW))
+
+        def work() -> None:
+            try:
+                res = live_flow.selftest()
+                msg = (f"WGC={res.get('wgc_supported')} | D3D11={res.get('d3d11')} | "
+                       f"D3D12={res.get('d3d12')} | Tearing={res.get('allow_tearing')} | "
+                       f"EventDriven={res.get('event_driven')}")
+                if path:
+                    pr = live_flow.probe_dlssnr(Path(path))
+                    sig = pr.get("sig_status") or "?"
+                    msg += (f" | DLL loaded={pr.get('loaded')} init={pr.get('has_init')} "
+                            f"eval={pr.get('has_evaluate')} sig={sig}")
+                self.call_from_thread(
+                    lambda: self.query_one("#lf-status", Static).update(Text(msg, style=GREEN if res.get("ok") else RED))
+                )
+            except (OSError, ValueError) as error:
+                self.call_from_thread(
+                    lambda: self.query_one("#lf-status", Static).update(Text(f"Erro: {error}", style=RED))
+                )
+
+        self.run_worker(work, thread=True)
 
     @on(Button.Pressed, "#dlss-swap-load")
     def on_dlss_swap_load(self) -> None:
@@ -1214,9 +1308,14 @@ class AstralApp(App[None]):
             return res
 
         self._run_action(_do_apply)
-        sr_drv, fg_drv = self._selected_driver_presets()
-        if applied and (sr_drv != -1 or fg_drv != -1):
-            self._start_driver_apply(sr_drv, fg_drv)
+        sr_drv, fg_drv, nr_drv = self._selected_driver_presets()
+        if applied and (sr_drv != -1 or fg_drv != -1 or nr_drv != -1):
+            self._start_driver_apply(sr_drv, fg_drv, nr_drv)
+        elif applied and config["profile"] == "dlss5_experimental":
+            self.notify(
+                "Preset DLSS 5 aplicado no Engine.ini. Ative também 'DLSS 5 Neural Rendering' em '2. Driver NVIDIA'.",
+                timeout=8,
+            )
         targets = self._selected_swap_versions()
         if applied and targets:
             self._confirm_and_swap_dlls(targets)

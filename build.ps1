@@ -80,8 +80,23 @@ if ($Stage -ne "Sign") {
     }
     Get-ChildItem $Data -Recurse -Force -Filter desktop.ini | Remove-Item -Force
 
+    # --- Worker nativo Live Flow (WGC/D3D11 click-through overlay, zero injeção no jogo)
+    $LfSrc = Join-Path $PSScriptRoot "native\live_flow\astral_live_flow.cpp"
+    $LfCmd = Join-Path $PSScriptRoot "native\live_flow\build_live_flow.cmd"
+    if ((Test-Path -LiteralPath $LfSrc) -and (Test-Path -LiteralPath $LfCmd)) {
+        $LfTmp = Join-Path $env:TEMP "astral_lf_src"
+        New-Item -ItemType Directory -Force $LfTmp | Out-Null
+        Copy-Item -LiteralPath $LfSrc -Destination (Join-Path $LfTmp "astral_live_flow.cpp") -Force
+        Copy-Item -LiteralPath $LfCmd -Destination (Join-Path $LfTmp "build_live_flow.cmd") -Force
+        $LfOut = Join-Path $Data "AstralLiveFlow.exe"
+        cmd /c "`"$LfTmp\build_live_flow.cmd`" `"$LfOut`""
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "AstralLiveFlow.exe não compilado (continuando sem worker Live Flow)."
+        }
+    }
+
     # --- Compilação (somente widgets Textual realmente usados; evita 397 arquivos C de pygments/markdown_it)
-    $Jobs = [Math]::Max(1, [Environment]::ProcessorCount)
+    $Jobs = [Math]::Max(1, [Math]::Min(8, [Environment]::ProcessorCount))
     $WidgetModules = @(
         "textual.widgets",
         "textual.widgets._button",
@@ -109,7 +124,7 @@ if ($Stage -ne "Sign") {
         "textual.widgets.option_list",
         "textual.widgets.selection_list"
     )
-    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss_swapper", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
+    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss_swapper", "--include-module=live_flow", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
     foreach ($Mod in $WidgetModules) {
         $IncludeArgs += "--include-module=$Mod"
     }

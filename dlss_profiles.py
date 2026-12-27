@@ -7,6 +7,7 @@ PRESETS = {
     "mass": "Combate em massa: distância 2x, FG desligado",
     "high_mass": "Qualidade Alta + Combate em massa (visão 10x, FG até 6x)",
     "ultra_dlss": "DLSS Quality (66%, modelo M, FG 3x)",
+    "dlss5_experimental": "DLSS 5 Experimental (Neural Rendering): Quality + driver NR",
     "dlss310_dlaa": "DLSS DLAA (nativo 100%, modelo K, FG off)",
     "dlss310_quality_k": "DLSS Quality (66%, modelo K, FG 2x)",
     "dlss310_balanced_m": "DLSS Balanced (58%, modelo M, FG 2x)",
@@ -46,6 +47,7 @@ FSR_STABILITY_SETTINGS = [
 ]
 DLSS310_DEFAULTS = {
     "ultra_dlss": ("quality", 13, 2),
+    "dlss5_experimental": ("quality", 13, 1),
     "dlss310_dlaa": ("dlaa", 11, 0),
     "dlss310_quality_k": ("quality", 11, 1),
     "dlss310_balanced_m": ("balanced", 13, 1),
@@ -273,6 +275,8 @@ def lines(config: dict) -> dict[str, list[str]]:
         system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
+    if profile == "dlss5_experimental":
+        system.append("r.DLSS5.Enable=1")
     if mode != "game":
         system.append(f"r.ScreenPercentage={MODE_SCALES[mode]}")
     if dlss_fg_on:

@@ -221,6 +221,16 @@ class DlssProfiles(unittest.TestCase):
             sys_s = values(dict(dlss.defaults("pvp"), model=code))["SystemSettings"]
             self.assertEqual(str(code), sys_s["r.NGX.DLSS.Preset"])
 
+    def test_dlss5_experimental_preset_sets_dlss5_and_ota(self):
+        cfg = dlss.defaults("dlss5_experimental")
+        sections = values(cfg)
+        sys_s = sections["SystemSettings"]
+        self.assertEqual("1", sys_s["r.NGX.Enable"])
+        self.assertEqual("1", sys_s["r.NGX.DLSS.Enable"])
+        self.assertEqual("1", sys_s["r.DLSS5.Enable"])
+        self.assertEqual("13", sys_s["r.NGX.DLSS.Preset"])
+        self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+
 
 if __name__ == "__main__":
     unittest.main()
