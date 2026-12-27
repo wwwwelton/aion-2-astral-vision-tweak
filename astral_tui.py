@@ -56,7 +56,6 @@ ASTRAL_THEME = Theme(
     dark=True,
 )
 
-DLSS_PRESET_CHOICES = [(label, key) for key, label in dlss_profiles.PRESETS.items()]
 DLSS_MODE_CHOICES = [(label, key) for key, label in dlss_profiles.MODE_LABELS.items()]
 DLSS_MODEL_CHOICES = [(f"{label} ({code})" if code else label, code) for code, label in dlss_profiles.MODELS.items()]
 DLSS_FG_CHOICES = [(label, key) for key, label in dlss_profiles.FG_PROVIDERS.items()]
@@ -68,6 +67,46 @@ DLSS_SWAP_BASE_CHOICES = [
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
+
+# Presets exibidos por padrão (sem duplicatas _fg / fsr_dlssfg_2x..6x; Frame Gen é escolhido separado).
+# Presets antigos salvos no estado continuam funcionando e aparecem se estiverem ativos.
+DLSS_UI_PRESET_KEYS = (
+    "pvp",
+    "balanced",
+    "pve",
+    "mass",
+    "high_mass",
+    "ultra_dlss",
+    "dlss310_dlaa",
+    "dlss310_balanced_m",
+    "dlss310_perf_m",
+    "dlss310_ultra_l",
+    "fsr_native",
+    "fsr_quality",
+    "fsr4_quality",
+)
+# Opções duplicadas de F2 ou experimentais ocultas por padrão (exibidas se ativas ou com o switch ligado).
+ADVANCED_OPTION_KEYS = frozenset({"G", "F", "DL", "Y", "Z", "M"})
+OPTION_FRIENDLY_HELP = {
+    "A": "Melhora contraste e qualidade geral da iluminação com baixo impacto.",
+    "L": "Reduz atraso de resposta entre mouse/teclado e imagem na tela.",
+    "S": "Pré-carrega shaders de forma segura para reduzir engasgos ao entrar em novas áreas.",
+    "@C": "Ativa gráficos no nível máximo de cinema (Lumen, sombras, vegetação). Muito pesado.",
+    "CPU": "Corta trabalho desnecessário do processador mantendo jogadores e mobs visíveis de longe.",
+    "H": "Mantém o Lumen ligado gastando menos GPU (pouca diferença visual).",
+    "J": "Simplifica reflexos em folhas e arbustos para ganhar FPS.",
+    "K": "Reduz sombras distantes em multidões para aliviar FPS em eventos/PvP.",
+    "O": "Aumenta bastante o alcance de visão (10x). Pesado em PCs fracos.",
+    "T": "Diminui o alcance de visão para ganhar FPS (pode esconder detalhes ao longe).",
+    "X": "Usa mais memória de vídeo (recomendado 8 GB+) para diminuir travadas.",
+    "G": "Substituída pelo seletor de Frame Generation na aba DLSS / FSR [F2].",
+    "F": "Substituída automaticamente pelos presets da aba DLSS / FSR [F2].",
+    "DL": "Substituída pelo preset DLSS Quality (modelo M) na aba DLSS / FSR [F2].",
+    "Y": "Opção avançada de teste A/B para shaders/Lumen. Pode piorar em algumas placas.",
+    "Z": "Compilação agressiva de shaders. Pode elevar bastante o uso de CPU e RAM.",
+    "M": "Ajustes experimentais de latência/movimento. Efeito em skills não verificado.",
+}
+DLSS_PRESET_CHOICES = [(dlss_profiles.PRESETS[k], k) for k in DLSS_UI_PRESET_KEYS if k in dlss_profiles.PRESETS]
 
 
 PROFILE_GROUPS = (
@@ -91,18 +130,18 @@ def _describe_node(name: str, rel: str | None) -> str:
 
 
 def _describe_option(opt: core.Option) -> Text:
-    details: list[str] = []
+    summary = OPTION_FRIENDLY_HELP.get(opt.key, "")
+    tech_parts: list[str] = []
     if opt.main_lines:
-        details.append(f"{len(opt.main_lines)} ajuste(s) nas seções principais")
+        tech_parts.append(f"{len(opt.main_lines)} ajuste(s) no Engine.ini")
     if opt.extra:
-        details.append("Seções extras: " + ", ".join(opt.extra.keys()))
-    preview = list(opt.main_lines[:4]) + [
-        f"[{sec}] {line}" for sec, lines in opt.extra.items() for line in lines[:2]
-    ]
-    body = " | ".join(details) if details else "Sem parâmetros adicionais."
-    if preview:
-        body += "\n\n" + "\n".join(preview[:6])
-    return Text.assemble((f"[{opt.key}] {opt.label}\n\n", f"bold {TEAL}"), (body, MUTED))
+        tech_parts.append("Extras: " + ", ".join(opt.extra.keys()))
+    body = Text.assemble((f"{opt.label}\n\n", f"bold {TEAL}"))
+    if summary:
+        body.append(summary + "\n\n", style=INK)
+    if tech_parts:
+        body.append("Detalhes técnicos: " + " | ".join(tech_parts), style=MUTED)
+    return body
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -245,10 +284,14 @@ class AstralApp(App[None]):
     .dlss-col Label, .field-label { color: $foreground-muted; margin-bottom: 0; }
     #tab-dlss .toolbar { padding: 0; }
     #tab-dlss #dlss-info { margin-top: 1; }
-    #dlss-swap-heading { margin-top: 1; color: $warning; }
-    #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
-    #drv-heading { margin-top: 1; color: $success; }
+    .tab-hint { color: $foreground-muted; margin: 0 0 1 0; }
+    .section-heading { color: $primary; text-style: bold; margin-top: 0; }
+    #drv-heading { margin-top: 1; color: $success; text-style: bold; }
     #drv-status { color: $foreground-muted; margin-top: 0; }
+    #dlss-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
+    #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
+    #options-toolbar { height: auto; align: left middle; padding: 0; margin-bottom: 0; }
+    #options-toolbar Switch { margin-right: 1; }
     #other-select { width: 1fr; margin-right: 1; }
     .switch-row { height: auto; padding: 1 0; align: left middle; }
     .switch-row Switch { margin-right: 1; }
@@ -314,6 +357,7 @@ class AstralApp(App[None]):
         self._swap_busy: bool = False
         self._available_update: updater.ReleaseInfo | None = None
         self._update_busy: bool = False
+        self._show_advanced_options: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -332,7 +376,7 @@ class AstralApp(App[None]):
                 if not core.console_has_full_unicode():
                     tree.ICON_NODE = "+ "
                     tree.ICON_NODE_EXPANDED = "- "
-                tree.border_title = "Perfis (0-7, PT, W, LI, R5)"
+                tree.border_title = "Perfis"
                 yield tree
                 yield Static(id="profile-help")
             with Vertical(id="main"):
@@ -347,81 +391,88 @@ class AstralApp(App[None]):
                         yield Button("Desinstalar [U]", id="uninstall", compact=True, variant="error")
                 with TabbedContent(initial="tab-options", id="tabs"):
                     with TabPane("Opções [F1]", id="tab-options"):
+                        with Horizontal(id="options-toolbar"):
+                            yield Switch(value=False, id="opt-advanced-switch")
+                            yield Static("Mostrar opções duplicadas / experimentais", classes="field-label")
                         with Horizontal(id="options-pane"):
                             yield SelectionList[str](id="options")
                             with VerticalScroll(id="option-help-box"):
                                 yield Static(id="option-help")
                     with TabPane("DLSS / FSR [F2]", id="tab-dlss"):
                         with VerticalScroll():
+                            yield Static("1. No jogo (Engine.ini)", classes="section-heading")
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Upscaler (DLSS 310.6 / FSR 3.1 / FSR 4)", classes="field-label")
+                                    yield Static("Preset (Upscaler)", classes="field-label")
                                     yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Escala", classes="field-label")
+                                    yield Static("Qualidade / Escala", classes="field-label")
                                     yield Select(DLSS_MODE_CHOICES, value="balanced", id="dlss-mode", allow_blank=False)
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Modelo SR (DLSS)", classes="field-label")
+                                    yield Static("Modelo DLSS (Super Resolution)", classes="field-label")
                                     yield Select(DLSS_MODEL_CHOICES, value=13, id="dlss-model", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Distância", classes="field-label")
+                                    yield Static("Distância de visão", classes="field-label")
                                     yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Frame Generation (separado do Upscaler)", classes="field-label")
+                                    yield Static("Frame Generation (separado)", classes="field-label")
                                     yield Select(DLSS_FG_CHOICES, value="dlss", id="dlss-fg-provider", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
                                     yield Static("Multiplicador (DLSS FG)", classes="field-label")
                                     yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
                             with Horizontal(classes="toolbar"):
                                 yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
-                                yield Button("Desativar camada", id="dlss-clear", compact=True, variant="error")
+                                yield Button("Desligar camada", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
-                            yield Static("DLSS Swapper (opcional — backup .dlsss | risco com anti-cheat NCGuard)", id="dlss-swap-heading")
+                            yield Static("2. Driver NVIDIA (seguro — igual ao NVIDIA App)", id="drv-heading")
                             with Horizontal(classes="dlss-row"):
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Versão Upscaler (nvngx_dlss / dlssd)", classes="field-label")
+                                    yield Static("Modelo Super Resolution", classes="field-label")
+                                    yield Select(DRV_SR_CHOICES, value=-1, id="drv-sr-preset", allow_blank=False)
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("Modelo Frame Generation (A/B/C)", classes="field-label")
+                                    yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
+                            with Horizontal(classes="toolbar"):
+                                yield Button("Aplicar no Driver", id="drv-apply", compact=True, variant="primary")
+                                yield Button("Atualizar leitura", id="drv-refresh", compact=True)
+                            yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
+                            yield Static("3. Trocar DLLs (avançado — opcional | cuidado com NCGuard)", id="dlss-swap-heading")
+                            with Horizontal(classes="dlss-row"):
+                                with Vertical(classes="dlss-col"):
+                                    yield Static("DLL Upscaler (nvngx_dlss)", classes="field-label")
                                     yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
                                 with Vertical(classes="dlss-col"):
-                                    yield Static("Versão Frame Gen (nvngx_dlssg)", classes="field-label")
+                                    yield Static("DLL Frame Gen (nvngx_dlssg)", classes="field-label")
                                     yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
                             with Horizontal(classes="toolbar"):
                                 yield Button("Carregar versões", id="dlss-swap-load", compact=True)
                                 yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
-                                yield Button("Restaurar (.dlsss)", id="dlss-swap-restore", compact=True)
-                            yield Static(Text("DLLs no jogo: clique em Carregar versões (ou abra esta aba).", style=MUTED), id="dlss-swap-status")
-                            yield Static("Driver NVIDIA DRS (aion2.exe — igual ao NVIDIA App, seguro com NCGuard)", id="drv-heading")
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Predefinição Driver SR (0x10E41DF3)", classes="field-label")
-                                    yield Select(DRV_SR_CHOICES, value=-1, id="drv-sr-preset", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Predefinição Driver FG (0x10E41DF1)", classes="field-label")
-                                    yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
-                            with Horizontal(classes="toolbar"):
-                                yield Button("Aplicar no Driver (NVIDIA)", id="drv-apply", compact=True, variant="primary")
-                                yield Button("Ler do Driver", id="drv-refresh", compact=True)
-                            yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
+                                yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
+                            yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
+                        yield Static("Somente leitura: mostra DLLs carregadas (com o jogo aberto) e busca chaves nos .ini.", classes="tab-hint")
                         with Horizontal(classes="toolbar"):
-                            yield Button("Buscar DLLs DLSS (Steam)", id="diag-dlls", compact=True, variant="primary")
+                            yield Button("Ver DLLs do jogo aberto", id="diag-dlls", compact=True, variant="primary")
                             yield Button("Buscar chaves de combate (.ini)", id="diag-keys", compact=True)
                         yield DataTable(id="diag-table", cursor_type="row", zebra_stripes=True)
-                    with TabPane("Outros INIs [F4]", id="tab-other"):
+                    with TabPane("Avançado [F4]", id="tab-other"):
+                        yield Static("Edição manual de outros arquivos .ini do jogo (faz backup automático antes de salvar).", classes="tab-hint")
                         with Horizontal(classes="toolbar"):
                             yield Select([("Selecione um .ini", -1)], value=-1, id="other-select", allow_blank=False)
                             yield Button("Editar chave", id="other-edit", compact=True, variant="primary", disabled=True)
                             yield Button("Restaurar backup", id="other-restore", compact=True, disabled=True)
                         yield DataTable(id="other-table", cursor_type="row", zebra_stripes=True)
                     with TabPane("Backups [F5]", id="tab-backups"):
+                        yield Static("Se algo não ficar bom, selecione um backup abaixo e clique em Restaurar [R].", classes="tab-hint")
                         yield DataTable(id="backups-table", cursor_type="row", zebra_stripes=True)
                         with Horizontal(classes="toolbar"):
                             yield Button("Criar backup [B]", id="tab-backup-btn", compact=True, variant="primary")
                             yield Button("Restaurar selecionado [R]", id="tab-restore-btn", compact=True)
                         with Horizontal(classes="switch-row"):
                             yield Switch(id="ro-switch")
-                            yield Static("Engine.ini somente leitura [P]")
+                            yield Static("Bloquear edição pelo jogo (somente leitura) [P]")
                     with TabPane("Dicas [F6]", id="tab-tips"):
                         with Horizontal(id="tips-pane"):
                             yield OptionList(*list(core.TIPS), id="tips-list")
@@ -442,21 +493,21 @@ class AstralApp(App[None]):
                     with TabPane("Windows [F7]", id="tab-windows"):
                         with Horizontal(classes="switch-row"):
                             yield Switch(id="win-focus-switch")
-                            yield Static("Boost ao focar AION 2 em 2º plano + Startup (Energia Máx. CPU + GPU NVIDIA)")
+                            yield Static("Modo Turbo automático quando o AION 2 estiver em foco (energia máx. CPU + GPU)")
                         with Horizontal(classes="switch-row"):
                             yield Switch(value=True, id="win-hvci-switch")
-                            yield Static("Desligar Segurança do Windows > Isolamento de Núcleo (HVCI) por padrão ao aplicar")
+                            yield Static("Desligar Isolamento de Núcleo / HVCI ao aplicar (+FPS, reduz proteção do kernel)")
                         with Horizontal(classes="switch-row"):
                             yield Switch(value=True, id="win-mitigations-switch")
-                            yield Static("Desligar mitigações CPU Spectre/Meltdown (FeatureSettingsOverride=3) por padrão ao aplicar")
+                            yield Static("Desligar mitigações Spectre/Meltdown ao aplicar (+FPS em CPUs antigas)")
                         yield Static(id="win-focus-status")
                         with Horizontal(classes="toolbar"):
-                            yield Button("Atualizar diagnóstico", id="win-refresh", compact=True)
-                            yield Button("Aplicar otimizações (Admin + backup)", id="win-apply", compact=True, variant="primary")
-                            yield Button("Reverter backup", id="win-revert", compact=True, variant="error")
+                            yield Button("Verificar PC", id="win-refresh", compact=True)
+                            yield Button("Aplicar otimizações (com backup)", id="win-apply", compact=True, variant="primary")
+                            yield Button("Desfazer (restaurar backup)", id="win-revert", compact=True, variant="error")
                         yield DataTable(id="win-table", cursor_type="row", zebra_stripes=True)
                     if core.own_exe() is not None:
-                        with TabPane("Assinatura", id="tab-signature"):
+                        with TabPane("Segurança", id="tab-signature"):
                             yield Static(id="signature-text")
                             with Horizontal(classes="toolbar"):
                                 yield Button("Instalar certificado", id="cert-install", compact=True, variant="primary")
@@ -559,7 +610,8 @@ class AstralApp(App[None]):
             group_levels = [levels[k] for k in keys if k in levels]
             if not group_levels:
                 continue
-            group_node = tree.root.add(group_title, data=None, expand=True)
+            expand = not group_title.startswith("Perfis Clássicos")
+            group_node = tree.root.add(group_title, data=None, expand=expand)
             for level in group_levels:
                 add_dir(group_node, level)
 
@@ -583,21 +635,37 @@ class AstralApp(App[None]):
         where = "área de transferência" if native_ok else "terminal"
         self.notify(f"{label} copiado para a {where}: {_shorten_left(text, 56)}")
 
+    def _visible_options(self) -> list[core.Option]:
+        active = set(self.mgr.state["options"])
+        if self._show_advanced_options:
+            return list(self.mgr.options)
+        return [opt for opt in self.mgr.options if opt.key not in ADVANCED_OPTION_KEYS or opt.key in active]
+
     def _populate_options(self) -> None:
         opt_list = self.query_one("#options", SelectionList)
         active = set(self.mgr.state["options"])
+        visible = self._visible_options()
         with opt_list.prevent(SelectionList.SelectedChanged, SelectionList.SelectionHighlighted):
             opt_list.clear_options()
-            for opt in self.mgr.options:
+            for opt in visible:
                 opt_list.add_option(Selection(f"[{opt.key}] {opt.label}", opt.key, opt.key in active))
-            if self.mgr.options:
+            if visible:
                 opt_list.highlighted = 0
-                self.query_one("#option-help", Static).update(_describe_option(self.mgr.options[0]))
+                self.query_one("#option-help", Static).update(_describe_option(visible[0]))
+
+    @on(Switch.Changed, "#opt-advanced-switch")
+    def on_opt_advanced_toggled(self, event: Switch.Changed) -> None:
+        self._show_advanced_options = bool(event.value)
+        self._populate_options()
 
     def _sync_options(self, opts: list[str]) -> None:
         opt_list = self.query_one("#options", SelectionList)
         target = set(opts)
+        shown_keys = {opt.key for opt in self._visible_options()}
         current = set(opt_list.selected)
+        if not target.issubset({opt.key for opt in self.mgr.options if opt.key in shown_keys}):
+            self._populate_options()
+            return
         if target == current:
             return
         with opt_list.prevent(SelectionList.SelectedChanged):
@@ -608,6 +676,13 @@ class AstralApp(App[None]):
 
     def _sync_dlss_controls(self, config: dict) -> None:
         fg = dlss_profiles.resolve_fg(config)
+        preset_sel = self.query_one("#dlss-preset", Select)
+        preset_keys = list(DLSS_UI_PRESET_KEYS)
+        if config["profile"] in dlss_profiles.PRESETS and config["profile"] not in preset_keys:
+            preset_keys.append(config["profile"])
+        preset_choices = [(dlss_profiles.PRESETS[k], k) for k in preset_keys]
+        with preset_sel.prevent(Select.Changed):
+            preset_sel.set_options(preset_choices)
         pairs = (
             ("#dlss-preset", config["profile"]),
             ("#dlss-mode", config["mode"]),

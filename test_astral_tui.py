@@ -156,12 +156,20 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(orig_game, game.read_bytes())
                 self.assertEqual(orig_scal, scal.read_bytes())
 
-                # Options tab: toggling option preserves cursor index and avoids sibling scans
+                # Options tab: duplicate/experimental options hidden by default, toggle restores all
                 await pilot.press("f1")
                 await pilot.pause()
                 opt_list = app.query_one("#options")
-                target_idx = min(4, len(mgr.options) - 1)
-                target_key = mgr.options[target_idx].key
+                default_keys = {opt_list.get_option_at_index(i).value for i in range(opt_list.option_count)}
+                self.assertFalse(default_keys & {"G", "F", "DL", "Y", "Z", "M"})
+                app.query_one("#opt-advanced-switch").value = True
+                await pilot.pause()
+                all_keys = {opt_list.get_option_at_index(i).value for i in range(opt_list.option_count)}
+                self.assertTrue({"G", "F", "DL", "Y", "Z", "M"}.issubset(all_keys))
+                app.query_one("#opt-advanced-switch").value = False
+                await pilot.pause()
+                target_idx = min(4, opt_list.option_count - 1)
+                target_key = opt_list.get_option_at_index(target_idx).value
                 opt_list.focus()
                 opt_list.highlighted = target_idx
                 await pilot.pause()
@@ -170,7 +178,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause()
                     self.assertIn(target_key, mgr.state["options"])
                     self.assertEqual(target_idx, opt_list.highlighted)
-                    self.assertIn(f"[{target_key}]", str(app.query_one("#option-help").render()))
+                    target_label = next(o.label for o in mgr.options if o.key == target_key)
+                    self.assertIn(target_label, str(app.query_one("#option-help").render()))
                     list_mock.assert_not_called()
                     await pilot.press("f4")
                     await pilot.pause()
