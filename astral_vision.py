@@ -39,6 +39,7 @@ INI_NAME = "Engine.ini"
 ORIGINAL_BAK = "Engine.ini.original.bak"
 STATE_NAME = "Engine.ini.astralvision.json"
 BACKUP_PREFIX = "Engine.ini.backup-"
+AUTO_BACKUP_KEEP = 10  # cópias "-auto" guardadas; as manuais (B) nunca são apagadas
 EMBEDDED_DIR = "profiles"  # perfis incluídos no .exe pelo build.ps1
 STEAM_LAUNCH = "-xgeshadercompile -nothreadtimeout"
 STEAM_LAUNCH_PRESETS = (
@@ -53,7 +54,8 @@ STEAM_LAUNCH_PRESETS = (
     ("mod", "Mod original (Additions.txt)", STEAM_LAUNCH),
 )
 _LAUNCH_MAP = {key: cmd for key, _, cmd in STEAM_LAUNCH_PRESETS}
-GAME_PROCESSES = {"aion2.exe", "aion.exe"}  # Steam: Aion2\Binaries\Win64\AION2.exe
+# Steam: Aion2\Binaries\Win64\AION2.exe. Uma lista só para a guarda de "jogo fechado" e o Monitor de Foco.
+GAME_PROCESSES = windows_optimizer.GAME_EXES | {"aion.exe"}
 RENDERER_SECTION = "/Script/Engine.RendererSettings"
 TEXTURE_STREAMING_SECTION = "TextureStreaming"
 MAIN_SECTIONS = (
@@ -672,6 +674,19 @@ class Manager:
         current = sha256(self.ini)
         if current and current not in (self.state["last_sha"], sha256(self.original)):
             self.backup_now("-auto")
+            self.prune_auto_backups()
+
+    def prune_auto_backups(self, keep: int = AUTO_BACKUP_KEEP) -> None:
+        """O jogo regrava o Engine.ini a cada sessão: sem limite, cada instalação deixava mais uma cópia."""
+        marker = re.compile(re.escape(BACKUP_PREFIX) + r"\d{8}-\d{6}-\d{6}-auto-")
+        autos = sorted((p for p in self.dir.glob(BACKUP_PREFIX + "*") if marker.match(p.name) and p.is_file()),
+                       key=lambda p: p.name, reverse=True)
+        for old in autos[keep:]:
+            try:
+                os.chmod(old, stat.S_IWRITE)
+                old.unlink()
+            except OSError:
+                pass
 
     def capture_upscaler(self) -> None:
         def settings(text):
@@ -1461,7 +1476,8 @@ nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.
 Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
 na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset M e OTAUpdate=True.
 Nota: Ray Reconstruction = Não compatível no AION 2; modelo FG (A/B/C) = NVIDIA App.
-Não trocamos DLLs nem injetamos plugins na pasta do jogo (há risco com NCGuard/bb64.dll).
+Por padrão nada é gravado na pasta do jogo. A troca de DLLs (DLSS Swapper) é opcional, fica oculta
+até ligar as opções avançadas e tem risco com o anti-cheat (NCGuard/bb64.dll): prefira o driver NVIDIA.
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
     "Perfis DLSS do documento (8)": """\
