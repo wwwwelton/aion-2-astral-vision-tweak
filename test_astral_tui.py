@@ -254,6 +254,17 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.click("#no")
                     await pilot.pause()
 
+                # OTA progress modal renders bar and updates percentage cleanly
+                prog = tui.UpdateProgressScreen("v1.0.56")
+                app.push_screen(prog)
+                await pilot.pause()
+                prog.set_progress(60, "Baixando v1.0.56: 7.2 / 12.0 MB")
+                await pilot.pause()
+                self.assertIn("60%", str(prog.query_one("#ota-bar").render()))
+                self.assertIn("7.2 / 12.0 MB", str(prog.query_one("#ota-status").render()))
+                prog.dismiss()
+                await pilot.pause()
+
 
 if __name__ == "__main__":
     unittest.main()

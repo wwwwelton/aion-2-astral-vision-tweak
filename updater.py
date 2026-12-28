@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ntpath
 import os
 import re
 import subprocess
@@ -29,6 +30,8 @@ ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com"
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0)
+CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 _VER_RE = re.compile(r"\d+")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -204,41 +207,57 @@ $tp = if ($sig.SignerCertificate) {{ [string]$sig.SignerCertificate.Thumbprint }
 
 def download_release_exe(info: ReleaseInfo, *, dest_dir: Path | None = None,
                          verify_sig: bool = True, progress=None) -> Path:
+    def _emit(pct: int, msg: str) -> None:
+        if not progress:
+            return
+        try:
+            progress(pct, msg)
+        except TypeError:
+            progress(msg)
+
     _validate_url(info.download_url)
     folder = dest_dir or updates_dir()
     folder.mkdir(parents=True, exist_ok=True)
     safe_tag = re.sub(r"[^0-9A-Za-z._-]", "_", info.tag)
     final_path = folder / f"AstralVision-{safe_tag}.exe"
     if final_path.is_file() and info.sha256 and sha256_file(final_path) == info.sha256:
+        _emit(95, "Pacote já baixado; verificando assinatura digital...")
         if verify_sig:
             verify_release_signature(final_path)
+        _emit(100, "Atualização verificada! Preparando reinício...")
         return final_path
 
     tmp_path = final_path.with_suffix(".exe.part")
     req = urllib.request.Request(info.download_url, headers={"User-Agent": "AstralVision-Updater/1.0"})
     try:
+        _emit(0, f"Conectando ao GitHub ({info.tag})...")
         with urllib.request.urlopen(req, timeout=180) as resp, tmp_path.open("wb") as out:
             total = int(resp.headers.get("Content-Length") or info.asset_size or 0)
             done = 0
+            last_pct = -1
             while True:
-                chunk = resp.read(256 * 1024)
+                chunk = resp.read(128 * 1024)
                 if not chunk:
                     break
                 out.write(chunk)
                 done += len(chunk)
-                if progress and total > 0:
-                    progress(f"Baixando {info.tag}: {done * 100 // total}% ({done / 1048576:.1f}/{total / 1048576:.1f} MB)")
+                if total > 0:
+                    pct = min(88, done * 88 // total)
+                    if pct != last_pct:
+                        last_pct = pct
+                        _emit(pct, f"Baixando {info.tag}: {done / 1048576:.1f} / {total / 1048576:.1f} MB")
         if info.sha256:
+            _emit(91, "Verificando integridade SHA-256...")
             actual = sha256_file(tmp_path)
             if actual != info.sha256:
                 raise ValueError(
                     f"SHA-256 inválido para {info.tag} (esperado {info.sha256[:12]}..., obtido {actual[:12]}...)."
                 )
         if verify_sig:
-            if progress:
-                progress("Verificando assinatura digital da release...")
+            _emit(96, "Verificando assinatura digital oficial...")
             verify_release_signature(tmp_path)
         os.replace(tmp_path, final_path)
+        _emit(100, "Atualização verificada! Preparando reinício...")
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -249,23 +268,66 @@ def _ps_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def build_apply_script(source_exe: Path, target_exe: Path, wait_pid: int, relaunch: bool = True) -> str:
+def _parent_dir(path: Path) -> str:
+    text = str(path)
+    if "\\" in text and "/" not in text:
+        return ntpath.dirname(text)
+    return str(path.parent)
+
+
+def build_apply_script(source_exe: Path, target_exe: Path, wait_pid: int, relaunch: bool = True,
+                       parent_pid: int = 0, log_path: Path | None = None) -> str:
     src = _ps_quote(str(source_exe))
     dst = _ps_quote(str(target_exe))
+    dst_dir = _ps_quote(_parent_dir(target_exe))
     stage = _ps_quote(str(target_exe.with_name(target_exe.name + ".new")))
     bak = _ps_quote(str(target_exe.with_name(target_exe.name + ".bak")))
-    relaunch_line = f"Start-Process -FilePath {dst}" if relaunch else ""
-    return f"""$ErrorActionPreference = 'SilentlyContinue'
-$pidToWait = {int(wait_pid)}
+    log_file = str(log_path) if log_path is not None else (
+        ntpath.join(_parent_dir(source_exe), "update.log")
+        if "\\" in str(source_exe) and "/" not in str(source_exe)
+        else str(source_exe.parent / "update.log")
+    )
+    log = _ps_quote(log_file)
+    pids_list = [int(wait_pid)]
+    if parent_pid and int(parent_pid) != int(wait_pid):
+        pids_list.append(int(parent_pid))
+    pids_ps = "@(" + ", ".join(str(p) for p in pids_list) + ")"
+    relaunch_block = (
+        f"Log 'Reabrindo AstralVision...'\n"
+        f"    Write-Host 'Reabrindo Astral Vision atualizado...' -ForegroundColor Green\n"
+        f"    try {{\n"
+        f"        Start-Process -FilePath {dst} -WorkingDirectory {dst_dir} -ErrorAction Stop\n"
+        f"    }} catch {{\n"
+        f"        Log \"Falha com WorkingDirectory: $($_.Exception.Message). Tentando sem...\"\n"
+        f"        Start-Process -FilePath {dst}\n"
+        f"    }}\n"
+        if relaunch else ""
+    )
+    return f"""$ErrorActionPreference = 'Continue'
+$pids = {pids_ps}
 $src = {src}
 $dst = {dst}
 $stage = {stage}
 $bak = {bak}
-for ($i = 0; $i -lt 100; $i++) {{
-    if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}
-    Start-Sleep -Milliseconds 200
+$log = {log}
+function Log($msg) {{
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $msg"
+    Add-Content -LiteralPath $log -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+}}
+try {{ $Host.UI.RawUI.WindowTitle = 'Astral Vision - Atualizando...' }} catch {{}}
+Write-Host '=== Astral Vision OTA Updater ===' -ForegroundColor Cyan
+Write-Host 'Aguardando encerramento da versao atual...'
+Log "Inicio OTA: src=$src dst=$dst pids=$($pids -join ',')"
+for ($i = 0; $i -lt 120; $i++) {{
+    $alive = $false
+    foreach ($p in $pids) {{
+        if (Get-Process -Id $p -ErrorAction SilentlyContinue) {{ $alive = $true }}
+    }}
+    if (-not $alive) {{ break }}
+    Start-Sleep -Milliseconds 150
 }}
 Start-Sleep -Milliseconds 300
+Write-Host 'Substituindo executavel...'
 $copied = $false
 for ($i = 0; $i -lt 40; $i++) {{
     try {{
@@ -277,17 +339,22 @@ for ($i = 0; $i -lt 40; $i++) {{
         $copied = $true
         break
     }} catch {{
+        Log "Tentativa $($i + 1) falhou: $($_.Exception.Message)"
         Start-Sleep -Milliseconds 250
     }}
 }}
 if ($copied) {{
+    Log 'Substituicao concluida com sucesso.'
     Remove-Item -LiteralPath $bak, $src -Force -ErrorAction SilentlyContinue
-    {relaunch_line}
+    {relaunch_block}
 }} else {{
+    Log 'ERRO: nao foi possivel substituir o executavel.'
+    Write-Host 'Erro ao substituir o executavel. Verifique update.log.' -ForegroundColor Red
     Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $bak) {{
         Move-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction SilentlyContinue
     }}
+    Start-Sleep -Seconds 4
 }}
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
@@ -303,19 +370,25 @@ def schedule_ota_replace(downloaded_exe: Path, *, target_exe: Path | None = None
     folder = updates_dir()
     folder.mkdir(parents=True, exist_ok=True)
     script_path = folder / "apply_update.ps1"
+    log_path = folder / "update.log"
     script_path.write_text(
-        build_apply_script(downloaded_exe, target, os.getpid(), relaunch=relaunch),
+        build_apply_script(
+            downloaded_exe, target, os.getpid(), relaunch=relaunch,
+            parent_pid=os.getppid(), log_path=log_path,
+        ),
         encoding="utf-8",
     )
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
     ps = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     exe = str(ps) if ps.is_file() else "powershell.exe"
+    # NUNCA combinar CREATE_NO_WINDOW | DETACHED_PROCESS no Windows (impede abertura do console e do novo .exe).
+    # CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP garante execução independente e reabertura confiável do app.
     subprocess.Popen(
-        [exe, "-NoLogo", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", str(script_path)],
+        [exe, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path)],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         close_fds=True,
-        creationflags=NO_WINDOW | DETACHED_PROCESS,
+        creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP,
     )
     return script_path

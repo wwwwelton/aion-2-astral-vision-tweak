@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
+import time
 
 from rich.text import Text
 from textual import on
@@ -239,6 +240,35 @@ class ChoiceScreen(ModalScreen[int | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+def _format_progress_bar(pct: int, width: int = 38) -> Text:
+    clamped = max(0, min(100, int(pct)))
+    filled = (clamped * width) // 100
+    full_ch, empty_ch = ("█", "░") if core.console_has_full_unicode() else ("#", "-")
+    return Text.assemble(
+        (full_ch * filled, f"bold {TEAL}"),
+        (empty_ch * (width - filled), MUTED),
+        (f"  {clamped:3d}%", f"bold {INK}"),
+    )
+
+
+class UpdateProgressScreen(ModalScreen[None]):
+    """Modal com barra de progresso ao vivo para o download/validação da atualização OTA."""
+
+    def __init__(self, tag: str) -> None:
+        super().__init__()
+        self.tag = tag
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Text(f"Atualizando para {self.tag}", style=f"bold {TEAL}"), id="dialog-heading")
+            yield Static(_format_progress_bar(0), id="ota-bar")
+            yield Static(Text("Iniciando atualização OTA...", style=MUTED), id="ota-status")
+
+    def set_progress(self, pct: int, message: str) -> None:
+        self.query_one("#ota-bar", Static).update(_format_progress_bar(pct))
+        self.query_one("#ota-status", Static).update(Text(message, style=INK))
 
 
 class AstralApp(App[None]):
@@ -1483,26 +1513,39 @@ class AstralApp(App[None]):
         self._update_busy = True
         btn = self.query_one("#btn-update", Button)
         btn.disabled = True
-        self.notify(f"Iniciando download de {info.tag}...")
+        modal = UpdateProgressScreen(info.tag)
+        self.push_screen(modal)
+
+        def on_progress(pct: int, msg: str) -> None:
+            self.call_from_thread(self._update_ota_modal, modal, pct, msg)
 
         def work() -> None:
             try:
-                downloaded = updater.download_release_exe(info)
+                downloaded = updater.download_release_exe(info, progress=on_progress)
+                on_progress(100, "Substituindo executável e reabrindo...")
                 updater.schedule_ota_replace(downloaded, relaunch=True)
-                self.call_from_thread(self._finish_ota_ready, info.tag, None)
+                time.sleep(0.45)
+                self.call_from_thread(self._finish_ota_ready, modal, info.tag, None)
             except (OSError, ValueError, RuntimeError) as error:
-                self.call_from_thread(self._finish_ota_ready, info.tag, str(error))
+                self.call_from_thread(self._finish_ota_ready, modal, info.tag, str(error))
 
         self.run_worker(work, thread=True, exclusive=True)
 
-    def _finish_ota_ready(self, tag: str, err: str | None) -> None:
+    def _update_ota_modal(self, modal: UpdateProgressScreen, pct: int, msg: str) -> None:
+        if modal.is_mounted:
+            modal.set_progress(pct, msg)
+
+    def _finish_ota_ready(self, modal: UpdateProgressScreen, tag: str, err: str | None) -> None:
         self._update_busy = False
         btn = self.query_one("#btn-update", Button)
         btn.disabled = False
         if err is not None:
+            if modal.is_mounted:
+                modal.dismiss()
             self.notify(f"Erro na atualização OTA: {err}", severity="error")
             return
-        self.notify(f"Atualização {tag} verificada! Reiniciando...", severity="information")
+        if modal.is_mounted:
+            modal.set_progress(100, f"{tag} pronta! Reiniciando agora...")
         self.exit()
 
     def action_toggle_readonly(self) -> None:

@@ -93,13 +93,28 @@ class UpdaterTests(unittest.TestCase):
             Path(r"C:\Users\O'Brien\updates\AstralVision-v1.0.50.exe"),
             Path(r"D:\Apps\AstralVision.exe"),
             wait_pid=4321,
+            parent_pid=1234,
             relaunch=True,
         )
-        self.assertIn("$pidToWait = 4321", script)
+        self.assertIn("$pids = @(4321, 1234)", script)
         self.assertIn("O''Brien", script)
         self.assertIn("AstralVision.exe.new", script)
         self.assertIn("Move-Item -LiteralPath $stage -Destination $dst -Force", script)
-        self.assertIn("Start-Process -FilePath 'D:\\Apps\\AstralVision.exe'", script)
+        self.assertIn("Start-Process -FilePath 'D:\\Apps\\AstralVision.exe' -WorkingDirectory 'D:\\Apps'", script)
+        self.assertIn("update.log", script)
+
+    def test_download_reports_progress_percentage(self):
+        payload = b"MZ-PROGRESS-TEST" * 100
+        info = up.parse_release_info(_sample_release(payload))
+        events: list[tuple[int, str]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("urllib.request.urlopen", return_value=_FakeResponse(payload)):
+                up.download_release_exe(
+                    info, dest_dir=Path(tmp), verify_sig=False,
+                    progress=lambda pct, msg: events.append((pct, msg)),
+                )
+        self.assertTrue(any(pct == 0 for pct, _ in events))
+        self.assertTrue(any(pct == 100 for pct, _ in events))
 
 
 if __name__ == "__main__":
