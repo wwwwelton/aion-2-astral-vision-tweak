@@ -3,6 +3,7 @@ desktop.ini
 
 # Saída do build: o .exe é publicado nas Releases
 AstralVision.exe
+AstralLiveFlow.exe
 *.dist/
 *.build/
 *.onefile-build/

@@ -2,7 +2,8 @@
 
 ## Revisão de segurança e dos perfis (27/12/2026)
 
-Revisão feita em cima do `0498e2e`. Tudo abaixo está no branch `fix/revisao-seguranca-e-perfis`.
+Revisão feita em cima do `0498e2e` e atualizada com o `main` até `2ead09b` (DLSS 5 NR no driver e Live Flow),
+sem alterar nada dessas duas novidades. Tudo abaixo está no branch `fix/revisao-seguranca-e-perfis`.
 Nenhum valor efetivo de perfil mudou: o que a engine lia antes continua igual.
 
 ### Corrigido
@@ -106,5 +107,5 @@ Manutenção:
 
 ### Validação
 
-- `python -m unittest`: 111 testes, todos passando, incluindo os da TUI com `textual==8.2.8` (Python 3.12).
+- `python -m unittest`: 117 testes (111 antes do merge com o `main`), todos passando, incluindo os da TUI com `textual==8.2.8` (Python 3.12).
 - **Não testado:** build do .exe pelo Nuitka, o workflow no GitHub Actions (Python 3.14) e o efeito em jogo.
