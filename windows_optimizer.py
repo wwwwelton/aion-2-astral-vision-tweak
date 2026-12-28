@@ -113,7 +113,25 @@ def _no_window_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
+_SYSTEM_TOOLS = {
+    "powershell": r"System32\WindowsPowerShell\v1.0\powershell.exe",
+    "powercfg": r"System32\powercfg.exe",
+    "schtasks": r"System32\schtasks.exe",
+    "bcdedit": r"System32\bcdedit.exe",
+}
+
+
+def _system_tool(name: str) -> str:
+    """Caminho completo da ferramenta do Windows: rodando elevado, não confiar na pasta atual nem no PATH."""
+    rel = _SYSTEM_TOOLS.get(name.lower())
+    if sys.platform != "win32" or not rel:
+        return name
+    path = Path(os.environ.get("SystemRoot", r"C:\Windows")) / rel
+    return str(path) if path.is_file() else name
+
+
 def _run_cmd(args: list[str], *, timeout: int = 15) -> subprocess.CompletedProcess[str]:
+    args = [_system_tool(args[0]), *args[1:]] if args else args
     return subprocess.run(
         args,
         capture_output=True,

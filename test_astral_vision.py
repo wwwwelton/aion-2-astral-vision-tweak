@@ -67,9 +67,6 @@ class MovementOption(unittest.TestCase):
                 "a.uro.enable": "0", "a.parallelanimevaluation": "1",
                 "a.parallelanimupdate": "1", "a.parallelaniminterpolation": "1",
                 "a.parallelanimcompletion": "1", "p.netenablemovecombining": "1",
-                "ballowmovementwhilecasting": "True", "bcancelmovementonskillcast": "False",
-                "bcancelcastingonmovement": "False", "benableanimationlock": "False",
-                "bprioritizemovementinput": "True", "bresumemovementaftercasting": "True",
             },
             "/Script/Engine.Engine": {"bsmoothframerate": "False"},
             "/Script/Engine.InputSettings": {
@@ -91,7 +88,7 @@ class MovementOption(unittest.TestCase):
                         self.assertNotIn(key, other_values)
         for options in (["M", "Z"], ["Z", "M"]):
             combined = installed("6- Clear Visuals", options)
-            self.assertEqual("True", combined["SystemSettings"]["ballowmovementwhilecasting"])
+            self.assertEqual("0", combined["SystemSettings"]["a.uro.enable"])
             self.assertEqual("16", combined["SystemSettings"]["r.pso.precompilethreadpoolsize"])
 
     def test_retired_vsync_option_is_removed_and_m_preserves_original_vsync(self):

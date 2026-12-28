@@ -323,6 +323,7 @@ class AstralApp(App[None]):
     #drv-status { color: $foreground-muted; margin-top: 0; }
     #dlss-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
     #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
+    #dlss-swap-box { height: auto; display: none; }
     #lf-heading { margin-top: 1; color: $secondary; text-style: bold; }
     #lf-status { color: $foreground-muted; margin-top: 0; }
     #options-toolbar { height: auto; align: left middle; padding: 0; margin-bottom: 0; }
@@ -428,7 +429,7 @@ class AstralApp(App[None]):
                     with TabPane("Opções [F1]", id="tab-options"):
                         with Horizontal(id="options-toolbar"):
                             yield Switch(value=False, id="opt-advanced-switch")
-                            yield Static("Mostrar opções duplicadas / experimentais", classes="field-label")
+                            yield Static("Mostrar opções duplicadas / experimentais / troca de DLLs (F2)", classes="field-label")
                         with Horizontal(id="options-pane"):
                             yield SelectionList[str](id="options")
                             with VerticalScroll(id="option-help-box"):
@@ -478,19 +479,20 @@ class AstralApp(App[None]):
                                 yield Button("Ativar DLSS 5 (1 clique)", id="dlss5-oneclick", compact=True, variant="success")
                                 yield Button("Atualizar leitura", id="drv-refresh", compact=True)
                             yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
-                            yield Static("3. Trocar DLLs (avançado — opcional | cuidado com NCGuard)", id="dlss-swap-heading")
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("DLL Upscaler (nvngx_dlss)", classes="field-label")
-                                    yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("DLL Frame Gen (nvngx_dlssg)", classes="field-label")
-                                    yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
-                            with Horizontal(classes="toolbar"):
-                                yield Button("Carregar versões", id="dlss-swap-load", compact=True)
-                                yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
-                                yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
-                            yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
+                            with Vertical(id="dlss-swap-box"):
+                                yield Static("3. Trocar DLLs (avançado — opcional | cuidado com NCGuard)", id="dlss-swap-heading")
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("DLL Upscaler (nvngx_dlss)", classes="field-label")
+                                        yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("DLL Frame Gen (nvngx_dlssg)", classes="field-label")
+                                        yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
+                                with Horizontal(classes="toolbar"):
+                                    yield Button("Carregar versões", id="dlss-swap-load", compact=True)
+                                    yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
+                                    yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
+                                yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
                             yield Static("4. Live Flow (overlay externo WGC — zero injeção no jogo)", id="lf-heading")
                             yield Input(placeholder="Opcional: caminho local para nvngx_dlssnr.dll (não incluso)", id="lf-dlssnr-path")
                             with Horizontal(classes="toolbar"):
@@ -542,10 +544,10 @@ class AstralApp(App[None]):
                             yield Switch(id="win-focus-switch")
                             yield Static("Modo Turbo automático quando o AION 2 estiver em foco (energia máx. CPU + GPU)")
                         with Horizontal(classes="switch-row"):
-                            yield Switch(value=True, id="win-hvci-switch")
-                            yield Static("Desligar Isolamento de Núcleo / HVCI ao aplicar (+FPS, reduz proteção do kernel)")
+                            yield Switch(value=False, id="win-hvci-switch")
+                            yield Static("Desligar Isolamento de Núcleo / HVCI ao aplicar (só vale em CPU antiga sem MBEC; reduz proteção do kernel)")
                         with Horizontal(classes="switch-row"):
-                            yield Switch(value=True, id="win-mitigations-switch")
+                            yield Switch(value=False, id="win-mitigations-switch")
                             yield Static("Desligar mitigações Spectre/Meltdown ao aplicar (+FPS em CPUs antigas)")
                         yield Static(id="win-focus-status")
                         with Horizontal(classes="toolbar"):
@@ -704,6 +706,8 @@ class AstralApp(App[None]):
     def on_opt_advanced_toggled(self, event: Switch.Changed) -> None:
         self._show_advanced_options = bool(event.value)
         self._populate_options()
+        # Trocar DLLs grava na pasta de instalação do jogo (risco com NCGuard): só aparece a pedido.
+        self.query_one("#dlss-swap-box").display = self._show_advanced_options
 
     def _sync_options(self, opts: list[str]) -> None:
         opt_list = self.query_one("#options", SelectionList)
@@ -1124,6 +1128,8 @@ class AstralApp(App[None]):
         self.run_worker(work, thread=True)
 
     def _selected_swap_versions(self) -> dict[str, str]:
+        if not self._show_advanced_options:
+            return {}
         sr = self.query_one("#dlss-dll-version", Select).value
         fg = self.query_one("#dlss-fg-dll-version", Select).value
         targets: dict[str, str] = {}
