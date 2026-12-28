@@ -221,15 +221,21 @@ class DlssProfiles(unittest.TestCase):
             sys_s = values(dict(dlss.defaults("pvp"), model=code))["SystemSettings"]
             self.assertEqual(str(code), sys_s["r.NGX.DLSS.Preset"])
 
-    def test_dlss5_experimental_preset_sets_dlss5_and_ota(self):
-        cfg = dlss.defaults("dlss5_experimental")
-        sections = values(cfg)
-        sys_s = sections["SystemSettings"]
-        self.assertEqual("1", sys_s["r.NGX.Enable"])
-        self.assertEqual("1", sys_s["r.NGX.DLSS.Enable"])
-        self.assertEqual("1", sys_s["r.DLSS5.Enable"])
-        self.assertEqual("13", sys_s["r.NGX.DLSS.Preset"])
-        self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
+    def test_separated_families_cnn_dlss45_and_fsr4(self):
+        self.assertNotIn("dlss5_experimental", dlss.PRESETS)
+        self.assertEqual("dlss", dlss.preset_family("dlss_cnn_quality"))
+        self.assertEqual("dlss45", dlss.preset_family("dlss310_quality_k"))
+        self.assertEqual("fsr", dlss.preset_family("fsr4_balanced"))
+
+        cnn = values(dlss.defaults("dlss_cnn_quality"))
+        self.assertEqual("5", cnn["SystemSettings"]["r.NGX.DLSS.Preset"])
+        self.assertNotIn("/Script/StreamlineRHI.StreamlineSettings", cnn)
+
+        for key, qmode in (("fsr4_balanced", "2"), ("fsr4_perf", "3")):
+            fsr_s = values(dlss.defaults(key))["SystemSettings"]
+            self.assertEqual("1", fsr_s["r.FidelityFX.FSR.Enabled"])
+            self.assertEqual("1", fsr_s["r.FidelityFX.FSR4.Enabled"])
+            self.assertEqual(qmode, fsr_s["r.FidelityFX.FSR.QualityMode"])
 
 
 if __name__ == "__main__":

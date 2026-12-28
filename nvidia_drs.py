@@ -3,7 +3,6 @@
 Permite ajustar diretamente no driver NVIDIA (sem modificar arquivos do jogo e sem risco ao NCGuard):
 - Super Resolution Override (`0x10E41E01`) + Predefinição SR (`0x10E41DF3`, A-O ou Mais recente)
 - Frame Generation Override (`0x10E41E03`) + Predefinição FG (`0x10E41DF1`, A/B/C ou Mais recente)
-- DLSS 5 Neural Rendering Override (`0x10E41E04` + Streamline `0x10E41E05`) + Predefinição NR (`0x10E41DF8`, A-D ou Mais recente)
 """
 from __future__ import annotations
 
@@ -17,9 +16,6 @@ NVDRS_DLSS_SR_ENABLE = 0x10E41E01
 NVDRS_DLSS_SR_PRESET = 0x10E41DF3
 NVDRS_DLSS_FG_ENABLE = 0x10E41E03
 NVDRS_DLSS_FG_PRESET = 0x10E41DF1
-NVDRS_DLSS_NR_ENABLE = 0x10E41E04
-NVDRS_DLSS_NR_SL_ENABLE = 0x10E41E05
-NVDRS_DLSS_NR_PRESET = 0x10E41DF8
 
 PRESET_APP_DEFAULT = 0
 PRESET_LATEST = 0x00FFFFFF
@@ -53,16 +49,6 @@ FG_PRESET_LABELS: dict[int, str] = {
     1: "Predefinição A",
     2: "Predefinição B",
     3: "Predefinição C",
-}
-
-NR_PRESET_LABELS: dict[int, str] = {
-    KEEP_VALUE: "Manter no driver",
-    PRESET_APP_DEFAULT: "Desligado / Pelo jogo",
-    PRESET_LATEST: "Mais recente / Recomendado",
-    1: "Predefinição A",
-    2: "Predefinição B",
-    3: "Predefinição C",
-    4: "Predefinição D",
 }
 
 _FIND_APP_BY_NAME_QID = 0xEEE566B2
@@ -101,8 +87,8 @@ def _load_drs_api():
     return {**api, "find_app": find_app}
 
 
-def build_setting_updates(*, sr_preset: int | None = None, fg_preset: int | None = None,
-                          nr_preset: int | None = None) -> list[tuple[int, int]]:
+def build_setting_updates(*, sr_preset: int | None = None,
+                          fg_preset: int | None = None) -> list[tuple[int, int]]:
     """Calcula os pares (settingId, value) para aplicar no perfil DRS de aion2.exe."""
     updates: list[tuple[int, int]] = []
     if sr_preset is not None and sr_preset != KEEP_VALUE:
@@ -115,13 +101,6 @@ def build_setting_updates(*, sr_preset: int | None = None, fg_preset: int | None
             raise ValueError(f"Predefinição FG inválida: {fg_preset}")
         updates.append((NVDRS_DLSS_FG_ENABLE, 0 if fg_preset == PRESET_APP_DEFAULT else 1))
         updates.append((NVDRS_DLSS_FG_PRESET, fg_preset))
-    if nr_preset is not None and nr_preset != KEEP_VALUE:
-        if nr_preset not in NR_PRESET_LABELS:
-            raise ValueError(f"Predefinição DLSS 5 NR inválida: {nr_preset}")
-        enabled = 0 if nr_preset == PRESET_APP_DEFAULT else 1
-        updates.append((NVDRS_DLSS_NR_ENABLE, enabled))
-        updates.append((NVDRS_DLSS_NR_SL_ENABLE, enabled))
-        updates.append((NVDRS_DLSS_NR_PRESET, nr_preset))
     return updates
 
 
@@ -166,9 +145,6 @@ def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None
             "sr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_SR_PRESET),
             "fg_enable": _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE),
             "fg_preset": _read_u32(api, sess, prof, NVDRS_DLSS_FG_PRESET),
-            "nr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE),
-            "nr_sl_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_SL_ENABLE),
-            "nr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_NR_PRESET),
         }
     finally:
         if sess.value:
@@ -177,12 +153,11 @@ def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None
 
 
 def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | None = None,
-                           nr_preset: int | None = None,
                            app_name: str = "aion2.exe") -> dict[str, int]:
-    """Aplica os overrides de DLSS SR, FG e/ou DLSS 5 NR diretamente no perfil NVIDIA de `aion2.exe`."""
-    updates = build_setting_updates(sr_preset=sr_preset, fg_preset=fg_preset, nr_preset=nr_preset)
+    """Aplica os overrides de DLSS SR e/ou FG diretamente no perfil NVIDIA de `aion2.exe`."""
+    updates = build_setting_updates(sr_preset=sr_preset, fg_preset=fg_preset)
     if not updates:
-        raise ValueError("Escolha uma predefinição SR, FG e/ou DLSS 5 NR antes de aplicar no driver.")
+        raise ValueError("Escolha uma predefinição SR e/ou FG antes de aplicar no driver.")
     if sys.platform != "win32":
         raise RuntimeError("Alteração do perfil NVIDIA DRS disponível apenas no Windows.")
     api = _load_drs_api()
@@ -209,9 +184,6 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
             "sr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_SR_PRESET),
             "fg_enable": _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE),
             "fg_preset": _read_u32(api, sess, prof, NVDRS_DLSS_FG_PRESET),
-            "nr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE),
-            "nr_sl_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_SL_ENABLE),
-            "nr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_NR_PRESET),
         }
     finally:
         if sess.value:
@@ -224,11 +196,8 @@ def format_profile(state: dict[str, int] | None) -> str:
         return "Driver NVIDIA (aion2.exe): perfil não encontrado / NVAPI indisponível."
     sr_on = bool(state.get("sr_enable"))
     fg_on = bool(state.get("fg_enable"))
-    nr_on = bool(state.get("nr_enable"))
     sr_lbl = SR_PRESET_LABELS.get(state.get("sr_preset", 0), f"0x{state.get('sr_preset', 0):X}")
     fg_lbl = FG_PRESET_LABELS.get(state.get("fg_preset", 0), f"0x{state.get('fg_preset', 0):X}")
-    nr_lbl = NR_PRESET_LABELS.get(state.get("nr_preset", 0), f"0x{state.get('nr_preset', 0):X}")
     sr_txt = sr_lbl if sr_on else "Pelo jogo (App 3D)"
     fg_txt = fg_lbl if fg_on else "Pelo jogo (App 3D)"
-    nr_txt = nr_lbl if nr_on else "Desligado"
-    return f"Driver NVIDIA (aion2.exe): SR={sr_txt} | FG={fg_txt} | DLSS 5 NR={nr_txt}"
+    return f"Driver NVIDIA (aion2.exe): SR={sr_txt} | FG={fg_txt}"

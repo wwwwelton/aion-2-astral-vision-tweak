@@ -25,10 +25,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "require_game_closed"),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
-            patch.object(tui.dlss_swapper, "detect_dlss5_status", return_value={"found_root": False, "native_dlssnr": False, "leftover_mods": []}),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
-            patch.object(tui.live_flow, "find_running_pids", return_value=[]),
-            patch.object(tui.live_flow, "find_user_dlssnr", return_value=None),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
             patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 49), None)),
             patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
@@ -134,51 +131,59 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 self.assertFalse(app.query_one("#dlss-swap-box").display)
 
-                # NVIDIA DRS driver preset controls (SR + FG + DLSS 5 NR directly in aion2.exe profile)
+                # NVIDIA DRS driver preset controls (SR + FG directly in aion2.exe profile, no DLSS 5 options)
                 self.assertEqual(-1, app.query_one("#drv-sr-preset").value)
                 self.assertEqual(-1, app.query_one("#drv-fg-preset").value)
-                self.assertEqual(-1, app.query_one("#drv-nr-preset").value)
+                self.assertEqual(0, len(app.query("#drv-nr-preset")))
+                self.assertEqual(0, len(app.query("#dlss5-oneclick")))
+                self.assertEqual(0, len(app.query("#fam-dlss5")))
+                self.assertEqual(0, len(app.query("#lf-start")))
                 app.query_one("#drv-sr-preset").value = 12
                 app.query_one("#drv-fg-preset").value = 2
-                app.query_one("#drv-nr-preset").value = tui.nvidia_drs.PRESET_LATEST
                 await pilot.pause()
                 with patch.object(
                     tui.nvidia_drs, "set_aion2_dlss_profile",
-                    return_value={"sr_enable": 1, "sr_preset": 12, "fg_enable": 1, "fg_preset": 2,
-                                  "nr_enable": 1, "nr_preset": tui.nvidia_drs.PRESET_LATEST},
+                    return_value={"sr_enable": 1, "sr_preset": 12, "fg_enable": 1, "fg_preset": 2},
                 ) as drs_mock:
                     app.query_one("#drv-apply").scroll_visible(animate=False)
                     await pilot.pause()
                     await pilot.click("#drv-apply")
                     await pilot.pause()
-                    drs_mock.assert_called_once_with(sr_preset=12, fg_preset=2, nr_preset=tui.nvidia_drs.PRESET_LATEST)
-                with patch.object(
-                    tui.nvidia_drs, "set_aion2_dlss_profile",
-                    return_value={"sr_enable": 0, "sr_preset": 0, "fg_enable": 0, "fg_preset": 0,
-                                  "nr_enable": 1, "nr_preset": tui.nvidia_drs.PRESET_LATEST},
-                ) as oneclick_mock:
-                    app.query_one("#dlss5-oneclick").scroll_visible(animate=False)
-                    await pilot.pause()
-                    await pilot.click("#dlss5-oneclick")
-                    await pilot.pause()
-                    self.assertEqual("dlss5_experimental", mgr.state["dlss"]["profile"])
-                    oneclick_mock.assert_called_once_with(sr_preset=-1, fg_preset=-1, nr_preset=tui.nvidia_drs.PRESET_LATEST)
+                    drs_mock.assert_called_once_with(sr_preset=12, fg_preset=2)
                 app.query_one("#drv-sr-preset").value = -1
                 app.query_one("#drv-fg-preset").value = -1
-                app.query_one("#drv-nr-preset").value = -1
-                app.query_one("#dlss-clear").scroll_visible(animate=False)
-                await pilot.pause()
 
-                # Live Flow external WGC overlay controls + FSR swapper controls are mounted cleanly
-                self.assertIsNotNone(app.query_one("#lf-start"))
-                self.assertIsNotNone(app.query_one("#lf-stop"))
-                self.assertIsNotNone(app.query_one("#lf-test"))
-                self.assertIsNotNone(app.query_one("#lf-dlssnr-path"))
-                self.assertFalse(app.query_one("#lf-stop-on-exit").value)
+                # FSR swapper controls + separated family filter (DLSS 4.5, DLSS, FSR)
                 self.assertEqual("v2.4.0", app.query_one("#fsr-sdk-version").value)
                 self.assertIsNotNone(app.query_one("#fsr-swap-apply"))
                 self.assertIsNotNone(app.query_one("#fsr-swap-restore"))
 
+                app.query_one("#fam-fsr").scroll_visible(animate=False)
+                await pilot.pause()
+                await pilot.click("#fam-fsr")
+                await pilot.pause()
+                self.assertFalse(app.query_one("#dlss-model-col").display)
+                self.assertFalse(app.query_one("#box-drv-dlss45").display)
+                self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["fsr"])
+
+                await pilot.click("#fam-dlss45")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#dlss-model-col").display)
+                self.assertTrue(app.query_one("#box-drv-dlss45").display)
+                self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["dlss45"])
+
+                await pilot.click("#fam-dlss")
+                await pilot.pause()
+                self.assertFalse(app.query_one("#box-drv-dlss45").display)
+                self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["dlss"])
+
+                await pilot.click("#fam-all")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#box-engine-upscaler").display)
+                self.assertTrue(app.query_one("#box-drv-dlss45").display)
+
+                app.query_one("#dlss-clear").scroll_visible(animate=False)
+                await pilot.pause()
                 await pilot.click("#dlss-clear")
                 await pilot.pause()
                 self.assertIsNone(mgr.state["dlss"])

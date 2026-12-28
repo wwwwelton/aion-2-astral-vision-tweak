@@ -1,32 +1,35 @@
 """Perfis experimentais do documento fornecido; não instalam DLSS nem validam suporte no jogo."""
 
 PRESETS = {
-    "pvp": "PvP: qualidade do jogo, FG desligado (menor atraso)",
-    "balanced": "Equilibrado: qualidade do jogo, FG 2x",
-    "pve": "PvE: qualidade do jogo, FG 4x",
-    "mass": "Combate em massa: distância 2x, FG desligado",
-    "high_mass": "Qualidade Alta + Combate em massa (visão 10x, FG até 6x)",
-    "ultra_dlss": "DLSS Quality (66%, modelo M, FG 3x)",
-    "dlss5_experimental": "DLSS 5 Experimental (Neural Rendering): Quality + driver NR",
-    "dlss310_dlaa": "DLSS DLAA (nativo 100%, modelo K, FG off)",
-    "dlss310_quality_k": "DLSS Quality (66%, modelo K, FG 2x)",
-    "dlss310_balanced_m": "DLSS Balanced (58%, modelo M, FG 2x)",
-    "dlss310_perf_m": "DLSS Performance (50%, modelo M, FG 3x)",
-    "dlss310_ultra_l": "DLSS Ultra Perf (33%, modelo L, FG 4x)",
-    "fsr_native": "FSR 3.1 Native AA (100%, nitidez limpa)",
-    "fsr_quality": "FSR 3.1 Quality (66%, nitidez limpa)",
-    "fsr_quality_fg": "FSR 3.1 Quality + FI 2x",
-    "fsr_balanced_fg": "FSR 3.1 Balanced + FI 2x",
-    "fsr_perf_fg": "FSR 3.1 Performance + FI 2x",
-    "fsr_ultra_fg": "FSR 3.1 Ultra Performance + FI 2x",
-    "fsr4_native": "FSR 4 Native AA (100%, cliente 4.0.3)",
-    "fsr4_quality": "FSR 4 Quality (66%, cliente 4.0.3)",
-    "fsr4_quality_fg": "FSR 4 Quality + FI 2x (cliente 4.0.3)",
-    "fsr_dlssfg_2x": "FSR Quality + DLSS FG 2x",
-    "fsr_dlssfg_3x": "FSR Quality + DLSS FG 3x",
-    "fsr_dlssfg_4x": "FSR Quality + DLSS FG 4x",
-    "fsr_dlssfg_5x": "FSR Quality + DLSS FG 5x",
-    "fsr_dlssfg_6x": "FSR Quality + DLSS FG 6x",
+    "pvp": "[DLSS] PvP: qualidade do jogo, FG desligado (menor atraso)",
+    "balanced": "[DLSS] Equilibrado: qualidade do jogo, FG 2x",
+    "pve": "[DLSS] PvE: qualidade do jogo, FG 4x",
+    "mass": "[DLSS] Combate em massa: distância 2x, FG desligado",
+    "high_mass": "[DLSS] Qualidade Alta + Combate em massa (visão 10x, FG até 6x)",
+    "ultra_dlss": "[DLSS 4.5] Quality (66%, Transformer M, FG 3x — anti-ghosting)",
+    "dlss310_dlaa": "[DLSS 4.5] DLAA (nativo 100%, Transformer K, FG off)",
+    "dlss310_quality_k": "[DLSS 4.5] Quality (66%, Transformer K — nitidez máxima, FG 2x)",
+    "dlss310_balanced_m": "[DLSS 4.5] Balanced (58%, Transformer M, FG 2x)",
+    "dlss310_perf_m": "[DLSS 4.5] Performance (50%, Transformer M, FG 3x)",
+    "dlss310_ultra_l": "[DLSS 4.5] Ultra Perf (33%, Transformer L — 4K, FG 4x)",
+    "fsr_native": "[FSR 3.1] Native AA (100%, nitidez limpa)",
+    "fsr_quality": "[FSR 3.1] Quality (66%, nitidez limpa)",
+    "fsr_quality_fg": "[FSR 3.1] Quality + FI 2x",
+    "fsr_balanced_fg": "[FSR 3.1] Balanced + FI 2x",
+    "fsr_perf_fg": "[FSR 3.1] Performance + FI 2x",
+    "fsr_ultra_fg": "[FSR 3.1] Ultra Performance + FI 2x",
+    "fsr4_native": "[FSR 4] Native AA (100%, nitidez adaptativa)",
+    "fsr4_quality": "[FSR 4] Quality (66%, nitidez adaptativa)",
+    "fsr4_quality_fg": "[FSR 4] Quality + FI 2x",
+    "fsr_dlssfg_2x": "[FSR + DLSS FG] FSR Quality + DLSS FG 2x",
+    "fsr_dlssfg_3x": "[FSR + DLSS FG] FSR Quality + DLSS FG 3x",
+    "fsr_dlssfg_4x": "[FSR + DLSS FG] FSR Quality + DLSS FG 4x",
+    "fsr_dlssfg_5x": "[FSR + DLSS FG] FSR Quality + DLSS FG 5x",
+    "fsr_dlssfg_6x": "[FSR + DLSS FG] FSR Quality + DLSS FG 6x",
+    "dlss_cnn_dlaa": "[DLSS] CNN DLAA (nativo 100%, modelo E, FG off)",
+    "dlss_cnn_quality": "[DLSS] CNN Quality (66%, modelo E, FG 2x)",
+    "fsr4_balanced": "[FSR 4] Balanced (58%, equilíbrio FPS/nitidez)",
+    "fsr4_perf": "[FSR 4] Performance (50%, alto FPS)",
 }
 FSR_QUALITY_MODES = {"dlaa": "0", "quality": "1", "balanced": "2", "performance": "3", "ultra": "4"}
 FSR_SHARPNESS_BY_MODE = {"game": "0.25", "dlaa": "0.20", "quality": "0.25", "balanced": "0.30",
@@ -45,9 +48,12 @@ FSR_STABILITY_SETTINGS = [
     "r.FidelityFX.CAS=0",
     "r.Tonemapper.Sharpen=0",
 ]
+DLSS_CNN_DEFAULTS = {
+    "dlss_cnn_dlaa": ("dlaa", 5, 0),
+    "dlss_cnn_quality": ("quality", 5, 1),
+}
 DLSS310_DEFAULTS = {
     "ultra_dlss": ("quality", 13, 2),
-    "dlss5_experimental": ("quality", 13, 1),
     "dlss310_dlaa": ("dlaa", 11, 0),
     "dlss310_quality_k": ("quality", 11, 1),
     "dlss310_balanced_m": ("balanced", 13, 1),
@@ -63,6 +69,8 @@ FSR_DEFAULTS = {
     "fsr_ultra_fg": ("ultra", 1),
     "fsr4_native": ("dlaa", 0),
     "fsr4_quality": ("quality", 0),
+    "fsr4_balanced": ("balanced", 0),
+    "fsr4_perf": ("performance", 0),
     "fsr4_quality_fg": ("quality", 1),
     "fsr_dlssfg_2x": ("quality", 1),
     "fsr_dlssfg_3x": ("quality", 2),
@@ -71,7 +79,23 @@ FSR_DEFAULTS = {
     "fsr_dlssfg_6x": ("quality", 5),
 }
 FSR_DLSSFG_PRESETS = {f"fsr_dlssfg_{n}x" for n in range(2, 7)}
-FSR4_PRESETS = {"fsr4_native", "fsr4_quality", "fsr4_quality_fg"}
+FSR4_PRESETS = {"fsr4_native", "fsr4_quality", "fsr4_balanced", "fsr4_perf", "fsr4_quality_fg"}
+
+FAMILY_PRESET_KEYS = {
+    "dlss": ("dlss_cnn_quality", "dlss_cnn_dlaa", "pvp", "balanced", "pve", "mass", "high_mass"),
+    "dlss45": ("dlss310_quality_k", "ultra_dlss", "dlss310_dlaa", "dlss310_balanced_m", "dlss310_perf_m", "dlss310_ultra_l"),
+    "fsr": ("fsr4_quality", "fsr4_native", "fsr4_balanced", "fsr4_perf", "fsr_quality", "fsr_native"),
+}
+CNN_MODEL_CODES = (-1, 0, 1, 2, 3, 4, 5, 6, 7)
+TRANSFORMER_MODEL_CODES = (-1, 0, 10, 11, 12, 13, 14)
+
+
+def preset_family(profile: str) -> str:
+    if profile in FSR_DEFAULTS:
+        return "fsr"
+    if profile in DLSS310_DEFAULTS:
+        return "dlss45"
+    return "dlss"
 MODE_LABELS = {
     "game": "Qualidade escolhida no jogo",
     "dlaa": "DLAA / nativo (100%)",
@@ -193,6 +217,10 @@ def resolve_fg(config: dict) -> str:
 def defaults(profile: str) -> dict:
     if profile not in PRESETS:
         raise ValueError("Perfil DLSS desconhecido.")
+    if profile in DLSS_CNN_DEFAULTS:
+        mode, model, frames = DLSS_CNN_DEFAULTS[profile]
+        return {"profile": profile, "mode": mode, "model": model, "frames": frames,
+                "fg": "dlss" if frames else "none", "distance": None}
     if profile in DLSS310_DEFAULTS:
         mode, model, frames = DLSS310_DEFAULTS[profile]
         return {"profile": profile, "mode": mode, "model": model, "frames": frames,
@@ -275,8 +303,6 @@ def lines(config: dict) -> dict[str, list[str]]:
         system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
-    if profile == "dlss5_experimental":
-        system.append("r.DLSS5.Enable=1")
     if mode != "game":
         system.append(f"r.ScreenPercentage={MODE_SCALES[mode]}")
     if dlss_fg_on:

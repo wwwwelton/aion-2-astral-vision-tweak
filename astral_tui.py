@@ -34,7 +34,6 @@ import astral_vision as core
 import dlss_profiles
 import dlss_swapper
 import fsr_swapper
-import live_flow
 import nvidia_drs
 import sibling_ini
 import updater
@@ -70,26 +69,30 @@ DLSS_SWAP_BASE_CHOICES = [
 FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
-DRV_NR_CHOICES = [(label, code) for code, label in nvidia_drs.NR_PRESET_LABELS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 # Presets exibidos por padrão (sem duplicatas _fg / fsr_dlssfg_2x..6x; Frame Gen é escolhido separado).
 # Presets antigos salvos no estado continuam funcionando e aparecem se estiverem ativos.
 DLSS_UI_PRESET_KEYS = (
+    "dlss310_quality_k",
+    "ultra_dlss",
+    "dlss310_dlaa",
+    "dlss310_balanced_m",
+    "dlss310_perf_m",
+    "dlss310_ultra_l",
+    "dlss_cnn_quality",
+    "dlss_cnn_dlaa",
     "pvp",
     "balanced",
     "pve",
     "mass",
     "high_mass",
-    "ultra_dlss",
-    "dlss5_experimental",
-    "dlss310_dlaa",
-    "dlss310_balanced_m",
-    "dlss310_perf_m",
-    "dlss310_ultra_l",
-    "fsr_native",
-    "fsr_quality",
     "fsr4_quality",
+    "fsr4_native",
+    "fsr4_balanced",
+    "fsr4_perf",
+    "fsr_quality",
+    "fsr_native",
 )
 # Opções duplicadas de F2 ou experimentais ocultas por padrão (exibidas se ativas ou com o switch ligado).
 ADVANCED_OPTION_KEYS = frozenset({"G", "F", "DL", "Y", "Z", "M"})
@@ -323,11 +326,12 @@ class AstralApp(App[None]):
     .section-heading { color: $primary; text-style: bold; margin-top: 0; }
     #drv-heading { margin-top: 1; color: $success; text-style: bold; }
     #drv-status { color: $foreground-muted; margin-top: 0; }
-    #dlss-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
-    #dlss-swap-status { color: $foreground-muted; margin-top: 0; }
-    #dlss-swap-box { height: auto; display: none; }
-    #lf-heading { margin-top: 1; color: $secondary; text-style: bold; }
-    #lf-status { color: $foreground-muted; margin-top: 0; }
+    #dlss-swap-heading, #fsr-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
+    #dlss-swap-status, #fsr-swap-status { color: $foreground-muted; margin-top: 0; }
+    #dlss-swap-box, #fsr-swap-box { height: auto; display: none; }
+    #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
+    #upscaler-family-bar Button { margin-right: 1; }
+    #box-engine-upscaler, #box-drv-dlss45 { height: auto; }
     #options-toolbar { height: auto; align: left middle; padding: 0; margin-bottom: 0; }
     #options-toolbar Switch { margin-right: 1; }
     #other-select { width: 1fr; margin-right: 1; }
@@ -396,7 +400,7 @@ class AstralApp(App[None]):
         self._available_update: updater.ReleaseInfo | None = None
         self._update_busy: bool = False
         self._show_advanced_options: bool = False
-        self._stop_lf_on_exit: bool = False
+        self._upscaler_family: str = "all"
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -437,53 +441,55 @@ class AstralApp(App[None]):
                             yield SelectionList[str](id="options")
                             with VerticalScroll(id="option-help-box"):
                                 yield Static(id="option-help")
-                    with TabPane("DLSS / FSR [F2]", id="tab-dlss"):
+                    with TabPane("DLSS / DLSS 4.5 / FSR [F2]", id="tab-dlss"):
                         with VerticalScroll():
-                            yield Static("1. No jogo (Engine.ini)", classes="section-heading")
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Preset (Upscaler)", classes="field-label")
-                                    yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Qualidade / Escala", classes="field-label")
-                                    yield Select(DLSS_MODE_CHOICES, value="balanced", id="dlss-mode", allow_blank=False)
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Modelo DLSS (Super Resolution)", classes="field-label")
-                                    yield Select(DLSS_MODEL_CHOICES, value=13, id="dlss-model", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Distância de visão", classes="field-label")
-                                    yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Frame Generation (separado)", classes="field-label")
-                                    yield Select(DLSS_FG_CHOICES, value="dlss", id="dlss-fg-provider", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Multiplicador (DLSS FG)", classes="field-label")
-                                    yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
-                            with Horizontal(classes="toolbar"):
-                                yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
-                                yield Button("Desligar camada", id="dlss-clear", compact=True, variant="error")
+                            with Horizontal(id="upscaler-family-bar"):
+                                yield Button("Todos", id="fam-all", compact=True, variant="primary")
+                                yield Button("DLSS 4.5", id="fam-dlss45", compact=True)
+                                yield Button("DLSS", id="fam-dlss", compact=True)
+                                yield Button("FSR", id="fam-fsr", compact=True)
+                            with Vertical(id="box-engine-upscaler"):
+                                yield Static("1. Upscaler & Frame Generation no Jogo (Engine.ini)", id="engine-upscaler-heading", classes="section-heading")
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Preset (separado por família)", classes="field-label")
+                                        yield Select(DLSS_PRESET_CHOICES, value="balanced", id="dlss-preset", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Qualidade / Escala", classes="field-label")
+                                        yield Select(DLSS_MODE_CHOICES, value="balanced", id="dlss-mode", allow_blank=False)
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col", id="dlss-model-col"):
+                                        yield Static("Modelo DLSS (CNN A–F / Transformer J–M)", classes="field-label")
+                                        yield Select(DLSS_MODEL_CHOICES, value=13, id="dlss-model", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Distância de visão", classes="field-label")
+                                        yield Select(DLSS_DIST_CHOICES, value=-1, id="dlss-distance", allow_blank=False)
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Frame Generation (separado: Off / DLSS FG / FSR FI)", classes="field-label")
+                                        yield Select(DLSS_FG_CHOICES, value="dlss", id="dlss-fg-provider", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Multiplicador (DLSS FG 2x–6x)", classes="field-label")
+                                        yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
+                                with Horizontal(classes="toolbar"):
+                                    yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
+                                    yield Button("Desligar camada", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
-                            yield Static("2. Driver NVIDIA (seguro — igual ao NVIDIA App)", id="drv-heading")
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Modelo Super Resolution", classes="field-label")
-                                    yield Select(DRV_SR_CHOICES, value=-1, id="drv-sr-preset", allow_blank=False)
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("Modelo Frame Generation (A/B/C)", classes="field-label")
-                                    yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
-                            with Horizontal(classes="dlss-row"):
-                                with Vertical(classes="dlss-col"):
-                                    yield Static("DLSS 5 Neural Rendering (experimental — driver oficial)", classes="field-label")
-                                    yield Select(DRV_NR_CHOICES, value=-1, id="drv-nr-preset", allow_blank=False)
-                            with Horizontal(classes="toolbar"):
-                                yield Button("Aplicar no Driver", id="drv-apply", compact=True, variant="primary")
-                                yield Button("Ativar DLSS 5 (1 clique)", id="dlss5-oneclick", compact=True, variant="success")
-                                yield Button("Atualizar leitura", id="drv-refresh", compact=True)
-                            yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
+                            with Vertical(id="box-drv-dlss45"):
+                                yield Static("2. DLSS 4.5 no Driver NVIDIA (Transformer SR K/L/M + FG A/B/C)", id="drv-heading")
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Modelo Super Resolution (Driver)", classes="field-label")
+                                        yield Select(DRV_SR_CHOICES, value=-1, id="drv-sr-preset", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Modelo Frame Generation (A/B/C)", classes="field-label")
+                                        yield Select(DRV_FG_CHOICES, value=-1, id="drv-fg-preset", allow_blank=False)
+                                with Horizontal(classes="toolbar"):
+                                    yield Button("Aplicar no Driver", id="drv-apply", compact=True, variant="primary")
+                                    yield Button("Atualizar leitura", id="drv-refresh", compact=True)
+                                yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
                             with Vertical(id="dlss-swap-box"):
-                                yield Static("3. Trocar DLLs (avançado — opcional | cuidado com NCGuard)", id="dlss-swap-heading")
+                                yield Static("DLSS 4.5 Swapper (310.9.x oficial — avançado | cuidado com NCGuard)", id="dlss-swap-heading")
                                 with Horizontal(classes="dlss-row"):
                                     with Vertical(classes="dlss-col"):
                                         yield Static("DLL Upscaler (nvngx_dlss)", classes="field-label")
@@ -495,23 +501,14 @@ class AstralApp(App[None]):
                                     yield Button("Carregar versões", id="dlss-swap-load", compact=True)
                                     yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
                                     yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
-                                yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
-                                yield Static("AMD FSR 4.x oficial (GPUOpen signedbin — em GPU NVIDIA faz fallback analítico)", classes="field-label")
+                                yield Static(Text("DLLs DLSS no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
+                            with Vertical(id="fsr-swap-box"):
+                                yield Static("AMD FSR 4.x Swapper oficial (GPUOpen signedbin | cuidado com NCGuard)", id="fsr-swap-heading")
                                 yield Select(FSR_SWAP_CHOICES, value="v2.4.0", id="fsr-sdk-version", allow_blank=False)
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Atualizar DLLs FSR", id="fsr-swap-apply", compact=True, variant="warning")
                                     yield Button("Restaurar FSR original", id="fsr-swap-restore", compact=True)
                                 yield Static(Text("FSR no jogo: abra esta aba para consultar.", style=MUTED), id="fsr-swap-status")
-                            yield Static("4. Live Flow (overlay externo WGC — zero injeção no jogo)", id="lf-heading")
-                            yield Input(placeholder="Opcional: caminho local para nvngx_dlssnr.dll (não incluso)", id="lf-dlssnr-path")
-                            with Horizontal(classes="toolbar"):
-                                yield Button("Iniciar Live Flow", id="lf-start", compact=True, variant="primary")
-                                yield Button("Parar", id="lf-stop", compact=True, variant="error")
-                                yield Button("Testar GPU/WGC", id="lf-test", compact=True)
-                            with Horizontal(classes="switch-row"):
-                                yield Switch(value=False, id="lf-stop-on-exit")
-                                yield Static("Encerrar Live Flow ao fechar o Astral")
-                            yield Static(Text(live_flow.status_text(), style=MUTED), id="lf-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         yield Static("Somente leitura: mostra DLLs carregadas (com o jogo aberto) e busca chaves nos .ini.", classes="tab-hint")
                         with Horizontal(classes="toolbar"):
@@ -718,8 +715,67 @@ class AstralApp(App[None]):
     def on_opt_advanced_toggled(self, event: Switch.Changed) -> None:
         self._show_advanced_options = bool(event.value)
         self._populate_options()
-        # Trocar DLLs grava na pasta de instalação do jogo (risco com NCGuard): só aparece a pedido.
-        self.query_one("#dlss-swap-box").display = self._show_advanced_options
+        self._apply_family_visibility()
+
+    def _apply_family_visibility(self) -> None:
+        fam = self._upscaler_family
+        show_dlss_swap = self._show_advanced_options and fam in ("all", "dlss45")
+        show_fsr_swap = self._show_advanced_options and fam in ("all", "fsr")
+        self.query_one("#box-engine-upscaler").display = True
+        self.query_one("#dlss-model-col").display = fam != "fsr"
+        self.query_one("#box-drv-dlss45").display = fam in ("all", "dlss45")
+        self.query_one("#dlss-swap-box").display = show_dlss_swap
+        self.query_one("#fsr-swap-box").display = show_fsr_swap
+        headings = {
+            "all": "1. Upscaler & Frame Generation no Jogo (Engine.ini)",
+            "dlss45": "DLSS 4.5 Transformer (310.9.x — Modelos J / K / L / M)",
+            "dlss": "DLSS Clássico / CNN (Modelos A–F & Perfis do Jogo)",
+            "fsr": "AMD FSR 3.1 & FSR 4.x (FidelityFX + FI 2x ou Híbrido DLSS FG)",
+        }
+        if fam in headings:
+            self.query_one("#engine-upscaler-heading", Static).update(headings[fam])
+        for key, btn_id in (
+            ("all", "#fam-all"),
+            ("dlss45", "#fam-dlss45"),
+            ("dlss", "#fam-dlss"),
+            ("fsr", "#fam-fsr"),
+        ):
+            btn = self.query_one(btn_id, Button)
+            btn.variant = "primary" if fam == key else "default"
+
+    def _set_upscaler_family(self, family: str) -> None:
+        self._upscaler_family = family
+        self._apply_family_visibility()
+        if family in ("dlss", "dlss45", "fsr"):
+            allowed = dlss_profiles.FAMILY_PRESET_KEYS[family]
+            cur_preset = self.query_one("#dlss-preset", Select).value
+            target_preset = cur_preset if cur_preset in allowed else allowed[0]
+            cfg = dict(self.mgr.state["dlss"]) if (
+                isinstance(self.mgr.state["dlss"], dict)
+                and self.mgr.state["dlss"].get("profile") == target_preset
+            ) else dlss_profiles.defaults(target_preset)
+            self._sync_dlss_controls(cfg)
+        elif family == "all":
+            cur_cfg = self.mgr.state["dlss"] if isinstance(self.mgr.state["dlss"], dict) else dlss_profiles.defaults(
+                str(self.query_one("#dlss-preset", Select).value)
+            )
+            self._sync_dlss_controls(cur_cfg)
+
+    @on(Button.Pressed, "#fam-all")
+    def on_fam_all(self) -> None:
+        self._set_upscaler_family("all")
+
+    @on(Button.Pressed, "#fam-dlss45")
+    def on_fam_dlss45(self) -> None:
+        self._set_upscaler_family("dlss45")
+
+    @on(Button.Pressed, "#fam-dlss")
+    def on_fam_dlss(self) -> None:
+        self._set_upscaler_family("dlss")
+
+    @on(Button.Pressed, "#fam-fsr")
+    def on_fam_fsr(self) -> None:
+        self._set_upscaler_family("fsr")
 
     def _sync_options(self, opts: list[str]) -> None:
         opt_list = self.query_one("#options", SelectionList)
@@ -740,12 +796,33 @@ class AstralApp(App[None]):
     def _sync_dlss_controls(self, config: dict) -> None:
         fg = dlss_profiles.resolve_fg(config)
         preset_sel = self.query_one("#dlss-preset", Select)
-        preset_keys = list(DLSS_UI_PRESET_KEYS)
+        fam = self._upscaler_family
+        if fam in ("dlss", "dlss45", "fsr"):
+            preset_keys = list(dlss_profiles.FAMILY_PRESET_KEYS[fam])
+        else:
+            preset_keys = list(DLSS_UI_PRESET_KEYS)
         if config["profile"] in dlss_profiles.PRESETS and config["profile"] not in preset_keys:
             preset_keys.append(config["profile"])
         preset_choices = [(dlss_profiles.PRESETS[k], k) for k in preset_keys]
         with preset_sel.prevent(Select.Changed):
             preset_sel.set_options(preset_choices)
+
+        model_sel = self.query_one("#dlss-model", Select)
+        if fam == "dlss":
+            model_codes = list(dlss_profiles.CNN_MODEL_CODES)
+        elif fam == "dlss45":
+            model_codes = list(dlss_profiles.TRANSFORMER_MODEL_CODES)
+        else:
+            model_codes = list(dlss_profiles.MODELS.keys())
+        if config["model"] in dlss_profiles.MODELS and config["model"] not in model_codes:
+            model_codes.append(config["model"])
+        model_choices = [
+            (f"{dlss_profiles.MODELS[c]} ({c})" if c > 0 else dlss_profiles.MODELS[c], c)
+            for c in model_codes
+        ]
+        with model_sel.prevent(Select.Changed):
+            model_sel.set_options(model_choices)
+
         pairs = (
             ("#dlss-preset", config["profile"]),
             ("#dlss-mode", config["mode"]),
@@ -1055,61 +1132,21 @@ class AstralApp(App[None]):
         def work() -> None:
             installed = dlss_swapper.scan_installed_dlls()
             summary = dlss_swapper.summarize_installed(installed)
-            nr_info = dlss_swapper.detect_dlss5_status()
-            if nr_info.get("found_root"):
-                if nr_info.get("native_dlssnr"):
-                    summary += "\nDLSS 5 (nvngx_dlssnr.dll): detectado oficialmente na pasta do jogo."
-                else:
-                    summary += "\nDLSS 5 (nvngx_dlssnr.dll): ausente no cliente atual (use o override experimental acima)."
-                leftovers = nr_info.get("leftover_mods") or []
-                if leftovers:
-                    summary += f"\nAviso Win64: sobras detectadas ({', '.join(leftovers[:3])})."
             drv_state = nvidia_drs.get_aion2_dlss_profile()
             drv_summary = nvidia_drs.format_profile(drv_state)
             fsr_installed = fsr_swapper.scan_installed_dlls()
             fsr_summary = fsr_swapper.summarize_installed(fsr_installed)
-            lf_status = live_flow.status_text()
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
             self.call_from_thread(self._set_fsr_swap_status, fsr_summary, TEAL if fsr_installed else MUTED)
             self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
-            self.call_from_thread(self._set_lf_status, lf_status, GREEN if live_flow.is_running() else MUTED)
-            auto_nr = live_flow.find_user_dlssnr()
-            if auto_nr is not None:
-                self.call_from_thread(self._autofill_dlssnr_path, str(auto_nr))
 
         self.run_worker(work, thread=True)
-
-    def _autofill_dlssnr_path(self, path_str: str) -> None:
-        inp = self.query_one("#lf-dlssnr-path", Input)
-        if not inp.value.strip():
-            inp.value = path_str
-
-    @on(Button.Pressed, "#dlss5-oneclick")
-    def on_dlss5_oneclick(self) -> None:
-        cfg = dlss_profiles.defaults("dlss5_experimental")
-        self._sync_dlss_controls(cfg)
-        nr_sel = self.query_one("#drv-nr-preset", Select)
-        with nr_sel.prevent(Select.Changed):
-            nr_sel.value = nvidia_drs.PRESET_LATEST
-        self._run_action(lambda: self.mgr.set_dlss(cfg))
-        self._start_driver_apply(-1, -1, nvidia_drs.PRESET_LATEST)
 
     def _set_drv_status(self, message: str, style: str = MUTED) -> None:
         self.query_one("#drv-status", Static).update(Text(message, style=style))
 
     def _set_fsr_swap_status(self, message: str, style: str = MUTED) -> None:
         self.query_one("#fsr-swap-status", Static).update(Text(message, style=style))
-
-    def _set_lf_status(self, message: str, style: str = MUTED) -> None:
-        self.query_one("#lf-status", Static).update(Text(message, style=style))
-
-    @on(Switch.Changed, "#lf-stop-on-exit")
-    def on_lf_stop_on_exit_changed(self, event: Switch.Changed) -> None:
-        self._stop_lf_on_exit = bool(event.value)
-
-    def on_unmount(self) -> None:
-        if self._stop_lf_on_exit:
-            live_flow.stop()
 
     @on(Button.Pressed, "#fsr-swap-apply")
     def on_fsr_swap_apply(self) -> None:
@@ -1192,26 +1229,24 @@ class AstralApp(App[None]):
             do_restore,
         )
 
-    def _selected_driver_presets(self) -> tuple[int, int, int]:
+    def _selected_driver_presets(self) -> tuple[int, int]:
         sr = self.query_one("#drv-sr-preset", Select).value
         fg = self.query_one("#drv-fg-preset", Select).value
-        nr = self.query_one("#drv-nr-preset", Select).value
         return (
             int(sr) if isinstance(sr, int) else -1,
             int(fg) if isinstance(fg, int) else -1,
-            int(nr) if isinstance(nr, int) else -1,
         )
 
-    def _start_driver_apply(self, sr_preset: int, fg_preset: int, nr_preset: int = -1) -> None:
-        if sr_preset == -1 and fg_preset == -1 and nr_preset == -1:
-            self.notify("Escolha uma predefinição SR, FG e/ou DLSS 5 NR para aplicar no driver.", severity="warning")
+    def _start_driver_apply(self, sr_preset: int, fg_preset: int) -> None:
+        if sr_preset == -1 and fg_preset == -1:
+            self.notify("Escolha uma predefinição SR e/ou FG para aplicar no driver.", severity="warning")
             return
         self._set_drv_status("Aplicando predefinições no perfil NVIDIA de aion2.exe...", YELLOW)
 
         def work() -> None:
             try:
                 state = nvidia_drs.set_aion2_dlss_profile(
-                    sr_preset=sr_preset, fg_preset=fg_preset, nr_preset=nr_preset
+                    sr_preset=sr_preset, fg_preset=fg_preset
                 )
                 summary = nvidia_drs.format_profile(state)
                 self.call_from_thread(self._finish_driver_apply, summary, False)
@@ -1226,8 +1261,8 @@ class AstralApp(App[None]):
 
     @on(Button.Pressed, "#drv-apply")
     def on_drv_apply(self) -> None:
-        sr_preset, fg_preset, nr_preset = self._selected_driver_presets()
-        self._start_driver_apply(sr_preset, fg_preset, nr_preset)
+        sr_preset, fg_preset = self._selected_driver_presets()
+        self._start_driver_apply(sr_preset, fg_preset)
 
     @on(Button.Pressed, "#drv-refresh")
     def on_drv_refresh(self) -> None:
@@ -1304,49 +1339,6 @@ class AstralApp(App[None]):
         self._set_swap_busy(False)
         self._set_swap_status(status_line, RED if is_error else GREEN)
         self.notify(detail, severity="error" if is_error else "information")
-
-    @on(Button.Pressed, "#lf-start")
-    def on_lf_start(self) -> None:
-        path = self.query_one("#lf-dlssnr-path", Input).value
-        try:
-            msg = live_flow.start(dlssnr_path=path)
-            self.query_one("#lf-status", Static).update(Text(live_flow.status_text(), style=GREEN))
-            self.notify(msg)
-        except (OSError, ValueError, RuntimeError) as error:
-            self.query_one("#lf-status", Static).update(Text(f"Live Flow erro: {error}", style=RED))
-            self.notify(str(error), severity="error")
-
-    @on(Button.Pressed, "#lf-stop")
-    def on_lf_stop(self) -> None:
-        msg = live_flow.stop()
-        self.query_one("#lf-status", Static).update(Text(live_flow.status_text(), style=MUTED))
-        self.notify(msg)
-
-    @on(Button.Pressed, "#lf-test")
-    def on_lf_test(self) -> None:
-        path = self.query_one("#lf-dlssnr-path", Input).value.strip().strip('"')
-        self.query_one("#lf-status", Static).update(Text("Testando GPU/WGC...", style=YELLOW))
-
-        def work() -> None:
-            try:
-                res = live_flow.selftest()
-                msg = (f"WGC={res.get('wgc_supported')} | D3D11={res.get('d3d11')} | "
-                       f"D3D12={res.get('d3d12')} | Tearing={res.get('allow_tearing')} | "
-                       f"EventDriven={res.get('event_driven')}")
-                if path:
-                    pr = live_flow.probe_dlssnr(Path(path))
-                    sig = pr.get("sig_status") or "?"
-                    msg += (f" | DLL loaded={pr.get('loaded')} init={pr.get('has_init')} "
-                            f"eval={pr.get('has_evaluate')} sig={sig}")
-                self.call_from_thread(
-                    lambda: self.query_one("#lf-status", Static).update(Text(msg, style=GREEN if res.get("ok") else RED))
-                )
-            except (OSError, ValueError) as error:
-                self.call_from_thread(
-                    lambda: self.query_one("#lf-status", Static).update(Text(f"Erro: {error}", style=RED))
-                )
-
-        self.run_worker(work, thread=True)
 
     @on(Button.Pressed, "#dlss-swap-load")
     def on_dlss_swap_load(self) -> None:
@@ -1456,14 +1448,9 @@ class AstralApp(App[None]):
             return res
 
         self._run_action(_do_apply)
-        sr_drv, fg_drv, nr_drv = self._selected_driver_presets()
-        if applied and (sr_drv != -1 or fg_drv != -1 or nr_drv != -1):
-            self._start_driver_apply(sr_drv, fg_drv, nr_drv)
-        elif applied and config["profile"] == "dlss5_experimental":
-            self.notify(
-                "Preset DLSS 5 aplicado no Engine.ini. Ative também 'DLSS 5 Neural Rendering' em '2. Driver NVIDIA'.",
-                timeout=8,
-            )
+        sr_drv, fg_drv = self._selected_driver_presets()
+        if applied and (sr_drv != -1 or fg_drv != -1):
+            self._start_driver_apply(sr_drv, fg_drv)
         targets = self._selected_swap_versions()
         if applied and targets:
             self._confirm_and_swap_dlls(targets)

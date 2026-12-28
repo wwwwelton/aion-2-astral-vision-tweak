@@ -467,23 +467,6 @@ def restore_all_backups(*, game_root: Path | None = None) -> list[str]:
     return restored
 
 
-def detect_dlss5_status(game_root: Path | None = None) -> dict[str, object]:
-    """Inspeção somente leitura: procura nvngx_dlssnr.dll oficial e sobras de ReShade/mods em Win64."""
-    root = find_game_root(game_root)
-    if root is None:
-        return {"found_root": False, "native_dlssnr": False, "leftover_mods": []}
-    plugins = root / "Aion2" / "Plugins"
-    native_nr = any(p.name.lower() == "nvngx_dlssnr.dll" for p in plugins.rglob("*.dll")) if plugins.is_dir() else False
-    win64 = root / "Aion2" / "Binaries" / "Win64"
-    leftovers: list[str] = []
-    if win64.is_dir():
-        for entry in sorted(win64.iterdir()):
-            low = entry.name.lower()
-            if any(tok in low for tok in ("reshade", "renodx", "optiscaler", "dlssnr")):
-                leftovers.append(entry.name)
-    return {"found_root": True, "native_dlssnr": native_nr, "leftover_mods": leftovers}
-
-
 def summarize_installed(installed: list[InstalledDll]) -> str:
     if not installed:
         return "DLLs no jogo: pasta Steam do AION 2 não encontrada."
