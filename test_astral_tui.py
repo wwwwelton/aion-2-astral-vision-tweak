@@ -47,6 +47,9 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             mgr.ensure_original()
             app = tui.AstralApp(mgr)
             async with app.run_test(size=(120, 36)) as pilot:
+                # Uma pausa sem tempo não basta para a fila de mensagens do Textual: o teste falhava ao acaso.
+                _pause = pilot.pause
+                pilot.pause = lambda delay=0.2: _pause(delay)
                 await pilot.pause()
                 tree = app.query_one("#profiles")
                 group_labels = [str(node.label) for node in tree.root.children]
@@ -60,9 +63,11 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
 
                 self.assertIn("LI- CPU Low IPC Tunning", labels)
                 self.assertIn("R5- RTX 5070 Ultra Smooth", labels)
-                # Windows [F7] tab and HVCI + Spectre/Meltdown switches default ON
-                self.assertTrue(app.query_one("#win-hvci-switch").value)
-                self.assertTrue(app.query_one("#win-mitigations-switch").value)
+                # Windows [F7]: desligar HVCI e Spectre/Meltdown é opt-in (padrão OFF)
+                self.assertFalse(app.query_one("#win-hvci-switch").value)
+                self.assertFalse(app.query_one("#win-mitigations-switch").value)
+                # Troca de DLLs na pasta do jogo fica oculta até ligar as opções avançadas
+                self.assertFalse(app.query_one("#dlss-swap-box").display)
                 self.assertFalse(app.query_one("#win-focus-switch").value)
 
                 # Install W- Mass PvP Max Vision via confirmation modal
@@ -105,6 +110,13 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("keep", app.query_one("#dlss-fg-dll-version").value)
                 app.query_one("#dlss-fg-dll-version").value = "latest"
                 await pilot.pause()
+                # Sem as opções avançadas, Aplicar nunca oferece gravar na pasta do jogo
+                await pilot.click("#dlss-apply")
+                await pilot.pause()
+                self.assertNotIsInstance(app.screen, tui.ConfirmScreen)
+                app.query_one("#opt-advanced-switch").value = True
+                await pilot.pause()
+                self.assertTrue(app.query_one("#dlss-swap-box").display)
                 with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlssg.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
                     await pilot.click("#dlss-apply")
                     await pilot.pause()
@@ -114,6 +126,9 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     swap_mock.assert_not_called()
                 app.query_one("#dlss-fg-dll-version").value = "keep"
                 await pilot.pause()
+                app.query_one("#opt-advanced-switch").value = False
+                await pilot.pause()
+                self.assertFalse(app.query_one("#dlss-swap-box").display)
 
                 # NVIDIA DRS driver preset controls (SR + FG directly in aion2.exe profile)
                 self.assertEqual(-1, app.query_one("#drv-sr-preset").value)

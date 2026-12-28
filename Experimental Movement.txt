@@ -14,15 +14,6 @@ a.ParallelAnimInterpolation=1
 a.ParallelAnimCompletion=1
 p.NetEnableMoveCombining=1
 
-; Experimental Movement While Casting
-; Unverified AION 2 Settings
-bAllowMovementWhileCasting=True
-bCancelMovementOnSkillCast=False
-bCancelCastingOnMovement=False
-bEnableAnimationLock=False
-bPrioritizeMovementInput=True
-bResumeMovementAfterCasting=True
-
 [/Script/Engine.Engine]
 bSmoothFrameRate=False
 

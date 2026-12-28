@@ -97,8 +97,11 @@ def _validate_download_url(url: str) -> None:
 
 
 def _run_ps(script: str, timeout: int = 20) -> subprocess.CompletedProcess[str]:
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    ps = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    # Caminho completo: o programa roda elevado e o Windows procuraria primeiro na pasta atual / PATH.
     return subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        [str(ps) if ps.is_file() else "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
         capture_output=True,
         text=True,
         encoding="utf-8",
