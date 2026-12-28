@@ -28,17 +28,25 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 ### 1. Escolha como baixar
 
-#### Opção A — Executável portátil (`AstralVision.exe`) — recomendado
+#### Opção A — Pacote ZIP portátil (`AstralVision.zip`) — recomendado
 
-**[Baixar a versão mais recente (AstralVision.exe)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe)**
+**[Baixar a versão mais recente (AstralVision.zip)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.zip)**
 
-- Arquivo único (~11,6 MB) compilado para Windows: **não precisa instalar Python** nem baixar pastas separadas — todos os perfis (`0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-`), os arquivos de opções extras e o certificado público já vão embutidos.
+- O ZIP contém um único `AstralVision.exe` assinado e as instruções de instalação. Perfis, DLSS Swapper, driver NVIDIA e opções UE 5.3 ficam embutidos no executável; o OTA extrai e copia o binário para uma pasta `AstralVision` estável.
+- Também há um [executável avulso](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe) para quem preferir. Ambos não precisam instalar Python.
 - Todas as versões e notas de lançamento ficam em **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)**.
-- Para conferir a autenticidade do arquivo baixado no PowerShell antes de abrir:
+- Para conferir a autenticidade antes de abrir:
   ```powershell
-  Get-AuthenticodeSignature .\AstralVision.exe | Format-List Status, SignerCertificate
+  Get-AuthenticodeSignature .\AstralVision\AstralVision.exe | Format-List Status, SignerCertificate
   ```
-  O assinante oficial deve ser `CN=Astral Vision - Release` com thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`.
+  O assinante oficial deve ser `CN=Astral Vision - Release` com thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`. Se o SmartScreen bloquear, confirme a assinatura e a origem; não desative SmartScreen/Defender nem use patches para contornar a proteção.
+
+### Modos DLSS / Unreal Engine 5.3
+
+- **Engine.ini / UE 5.3:** `Aplicar INI` grava apenas configurações suportadas no `Engine.ini`; não injeta plugin nem altera o executável do jogo.
+- **In-Game Replace:** o DLSS Swapper baixa DLLs oficiais do manifesto, verifica MD5 e assinatura NVIDIA, cria `.dlsss` e exige o jogo fechado. O NCGuard pode bloquear ou sinalizar a troca.
+- **Driver NVIDIA:** usa NVAPI/DRS no perfil oficial `aion2.exe`, sem substituir DLLs do jogo.
+- **Plugin Unreal:** não há plugin oficial seguro embutido neste projeto. O instalador não injeta DLLs, não cria `d3d12.dll` e não contorna anti-cheat.
 
 #### Opção B — Executar diretamente via código-fonte (Python)
 
@@ -91,9 +99,9 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
 | `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e `-auto`), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
 | `F6` | Aba **Dicas**: lê os guias do app e copia **Steam Launch Options** ou textos inteiros para a área de transferência |
-| `F7` | Aba **Windows**: ativa o **Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do sistema e aplica/reverte otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` para abrir sempre em prioridade **Alta/High** via IFEO, ativa HAGS, MMCSS Games, **Isolamento de Núcleo / HVCI OFF** e **Mitigações Spectre/Meltdown OFF** por padrão, com UAC) |
+| `F7` | Aba **Windows**: ativa o **Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do sistema e aplica/reverte otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` para abrir sempre em prioridade **Alta/High** via IFEO, ativa HAGS, MMCSS Games; HVCI/VBS e mitigações Spectre/Meltdown só são desligados se os switches forem marcados, com UAC e reinicialização) |
 | Aba **Assinatura** | Exibe status da assinatura do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
-| **Atualizar (OTA)** | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): verifica automaticamente a última release no GitHub ao abrir, baixa `AstralVision.exe`, valida **SHA-256** e thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`), substitui o executável real (`NUITKA_ONEFILE_BINARY`) via script desacoplado e reinicia. Também disponível via `--check-update` e `--update`. |
+| **Atualizar (OTA)** | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): verifica a release mais recente, prefere `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra Zip Slip e confere o thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`). Copia o único `AstralVision.exe` para uma pasta estável e reinicia; usa o EXE avulso como fallback. Não desativa SmartScreen/Defender. Também disponível via `--check-update` e `--update`. |
 | `P` | Alterna `Engine.ini` como **somente leitura** |
 | `B` | Cria um backup manual com timestamp do `Engine.ini` |
 | `R` | Restaura o backup selecionado na aba **Backups [F5]** |

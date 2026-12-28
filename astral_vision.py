@@ -2002,7 +2002,7 @@ def windows_menu(mgr: Manager) -> str:
         "Windows / Energia (Xeon 2699 v3 + GPU Máx.)",
         [
             "Diagnosticar Windows (somente leitura)",
-            "Aplicar otimizações do Windows (HVCI + Spectre/Meltdown OFF por padrão + backup + UAC)",
+            "Aplicar otimizações do Windows (desativar HVCI + Spectre/Meltdown com confirmação + backup + UAC)",
             "Aplicar otimizações do Windows mantendo HVCI e Spectre/Meltdown ligados",
             "Reverter backup do Windows (Admin + UAC)",
             fb_label,

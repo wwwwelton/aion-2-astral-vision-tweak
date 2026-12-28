@@ -1,8 +1,10 @@
 # Criado pelo Google Drive em cada pasta
 desktop.ini
 
-# Saída do build: o .exe é publicado nas Releases
+# Saída do build: o pacote .zip é publicado nas Releases
 AstralVision.exe
+AstralVision.zip
+AstralVision/
 *.dist/
 *.build/
 *.onefile-build/

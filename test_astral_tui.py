@@ -67,8 +67,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 # Windows [F7]: desligar HVCI e Spectre/Meltdown é opt-in (padrão OFF)
                 self.assertFalse(app.query_one("#win-hvci-switch").value)
                 self.assertFalse(app.query_one("#win-mitigations-switch").value)
-                # Troca de DLLs na pasta do jogo fica oculta até ligar as opções avançadas
-                self.assertFalse(app.query_one("#dlss-swap-box").display)
+                # DLSS 4.5+ Swapper reativado e visível por padrão em F2
+                self.assertTrue(app.query_one("#dlss-swap-box").display)
                 self.assertFalse(app.query_one("#win-focus-switch").value)
 
                 # Install W- Mass PvP Max Vision via confirmation modal
@@ -106,30 +106,30 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 self.assertIsNone(mgr.state["dlss"])
 
-                # DLSS Swapper controls: separate SR and FG version dropdowns default to 'keep'
+                # DLSS 4.5+ Swapper visível por padrão + escolha explícita: Driver NVIDIA vs In-Game Replace
                 self.assertEqual("keep", app.query_one("#dlss-dll-version").value)
                 self.assertEqual("keep", app.query_one("#dlss-fg-dll-version").value)
-                app.query_one("#dlss-fg-dll-version").value = "latest"
+                app.query_one("#dlss-preset").value = "dlss310_quality_k"
                 await pilot.pause()
-                # Sem as opções avançadas, Aplicar nunca oferece gravar na pasta do jogo
-                await pilot.click("#dlss-apply")
-                await pilot.pause()
-                self.assertNotIsInstance(app.screen, tui.ConfirmScreen)
-                app.query_one("#opt-advanced-switch").value = True
-                await pilot.pause()
-                self.assertTrue(app.query_one("#dlss-swap-box").display)
-                with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlssg.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
-                    await pilot.click("#dlss-apply")
+
+                # 1) Escolha: Aplicar no Driver NVIDIA (#dlss-apply-driver)
+                with patch.object(
+                    tui.nvidia_drs, "set_aion2_dlss_profile",
+                    return_value={"sr_enable": 1, "sr_preset": 11, "fg_enable": 1, "fg_preset": tui.nvidia_drs.PRESET_LATEST},
+                ) as auto_drv_mock:
+                    await pilot.click("#dlss-apply-driver")
+                    await pilot.pause()
+                    self.assertEqual("dlss310_quality_k", mgr.state["dlss"]["profile"])
+                    auto_drv_mock.assert_called_once_with(sr_preset=11, fg_preset=tui.nvidia_drs.PRESET_LATEST)
+
+                # 2) Escolha: Aplicar In-Game Replace (#dlss-apply-replace -> última versão DLSS 4.5+)
+                with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlss.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
+                    await pilot.click("#dlss-apply-replace")
                     await pilot.pause()
                     self.assertIsInstance(app.screen, tui.ConfirmScreen)
                     await pilot.click("#no")
                     await pilot.pause()
                     swap_mock.assert_not_called()
-                app.query_one("#dlss-fg-dll-version").value = "keep"
-                await pilot.pause()
-                app.query_one("#opt-advanced-switch").value = False
-                await pilot.pause()
-                self.assertFalse(app.query_one("#dlss-swap-box").display)
 
                 # NVIDIA DRS driver preset controls (SR + FG directly in aion2.exe profile, no DLSS 5 options)
                 self.assertEqual(-1, app.query_one("#drv-sr-preset").value)
@@ -174,7 +174,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
 
                 await pilot.click("#fam-dlss")
                 await pilot.pause()
-                self.assertFalse(app.query_one("#box-drv-dlss45").display)
+                self.assertTrue(app.query_one("#box-drv-dlss45").display)
+                self.assertTrue(app.query_one("#dlss-swap-box").display)
                 self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["dlss"])
 
                 await pilot.click("#fam-all")

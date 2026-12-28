@@ -13,15 +13,18 @@ import json
 import ntpath
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 REPO = "wwwwelton/aion-2-astral-vision-tweak"
 LATEST_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+ZIP_ASSET_NAME = "AstralVision.zip"
 ASSET_NAME = "AstralVision.exe"
 RELEASE_CERT_THUMBPRINT = "C9DED1BED29518F899115B0DB13A5FE46A25DDEA"
 DEFAULT_VERSION = "1.0.52"
@@ -45,6 +48,7 @@ class ReleaseInfo:
     asset_size: int
     sha256: str = ""
     notes: str = ""
+    asset_name: str = ASSET_NAME
 
     @property
     def version_text(self) -> str:
@@ -138,11 +142,17 @@ def parse_release_info(raw: dict) -> ReleaseInfo:
     if not isinstance(assets, list):
         raise ValueError("Lista de assets ausente na release.")
     asset = next(
-        (a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower() == ASSET_NAME.lower()),
+        (a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower() == ZIP_ASSET_NAME.lower()),
         None,
     )
     if asset is None:
-        raise ValueError(f"Asset {ASSET_NAME} não encontrado na release {tag}.")
+        asset = next(
+            (a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower() == ASSET_NAME.lower()),
+            None,
+        )
+    if asset is None:
+        raise ValueError(f"Asset {ZIP_ASSET_NAME} (ou {ASSET_NAME}) não encontrado na release {tag}.")
+    chosen_name = str(asset.get("name") or ZIP_ASSET_NAME)
     url = str(asset.get("browser_download_url") or "")
     _validate_url(url)
     digest = str(asset.get("digest") or "")
@@ -157,6 +167,7 @@ def parse_release_info(raw: dict) -> ReleaseInfo:
         asset_size=int(asset.get("size") or 0),
         sha256=sha,
         notes=str(raw.get("body") or "").strip(),
+        asset_name=chosen_name,
     )
 
 
@@ -205,6 +216,35 @@ $tp = if ($sig.SignerCertificate) {{ [string]$sig.SignerCertificate.Thumbprint }
         )
 
 
+def _extract_zip_safely(zip_path: Path, extract_dir: Path) -> Path:
+    """Extrai o pacote .zip validando zip-slip e retorna a pasta que contém AstralVision.exe."""
+    if extract_dir.exists():
+        shutil.rmtree(extract_dir)
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    root_resolved = extract_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            rel_parts = Path(member.filename.replace("\\", "/")).parts
+            if not rel_parts or ".." in rel_parts or member.filename.startswith(("/", "\\")):
+                raise ValueError(f"Entrada insegura no pacote ZIP bloqueada: {member.filename}")
+            dest = (extract_dir / Path(*rel_parts)).resolve()
+            if root_resolved != dest and root_resolved not in dest.parents:
+                raise ValueError(f"Caminho fora do diretório de extração bloqueado: {member.filename}")
+            if member.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member, "r") as src, dest.open("wb") as out:
+                    shutil.copyfileobj(src, out, length=1024 * 1024)
+    direct_exe = extract_dir / ASSET_NAME
+    if direct_exe.is_file():
+        return extract_dir
+    nested = next((p for p in extract_dir.rglob("*") if p.is_file() and p.name.lower() == ASSET_NAME.lower()), None)
+    if nested is None:
+        raise ValueError(f"{ASSET_NAME} não encontrado dentro do pacote ZIP.")
+    return nested.parent
+
+
 def download_release_exe(info: ReleaseInfo, *, dest_dir: Path | None = None,
                          verify_sig: bool = True, progress=None) -> Path:
     def _emit(pct: int, msg: str) -> None:
@@ -219,6 +259,51 @@ def download_release_exe(info: ReleaseInfo, *, dest_dir: Path | None = None,
     folder = dest_dir or updates_dir()
     folder.mkdir(parents=True, exist_ok=True)
     safe_tag = re.sub(r"[^0-9A-Za-z._-]", "_", info.tag)
+    url_path = urllib.parse.urlparse(info.download_url).path.lower()
+    is_zip = info.asset_name.lower().endswith(".zip") or url_path.endswith(".zip")
+
+    if is_zip:
+        archive_path = folder / f"AstralVision-{safe_tag}.zip"
+        extract_root = folder / f"AstralVision-{safe_tag}-pkg"
+        if not (archive_path.is_file() and info.sha256 and sha256_file(archive_path) == info.sha256):
+            tmp_zip = archive_path.with_suffix(".zip.part")
+            req = urllib.request.Request(info.download_url, headers={"User-Agent": "AstralVision-Updater/1.0"})
+            try:
+                _emit(0, f"Conectando ao GitHub ({info.tag})...")
+                with urllib.request.urlopen(req, timeout=180) as resp, tmp_zip.open("wb") as out:
+                    total = int(resp.headers.get("Content-Length") or info.asset_size or 0)
+                    done = 0
+                    last_pct = -1
+                    while True:
+                        chunk = resp.read(128 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        done += len(chunk)
+                        if total > 0:
+                            pct = min(84, done * 84 // total)
+                            if pct != last_pct:
+                                last_pct = pct
+                                _emit(pct, f"Baixando {info.tag} (.zip): {done / 1048576:.1f} / {total / 1048576:.1f} MB")
+                if info.sha256:
+                    _emit(88, "Verificando integridade SHA-256 do pacote ZIP...")
+                    actual = sha256_file(tmp_zip)
+                    if actual != info.sha256:
+                        raise ValueError(
+                            f"SHA-256 inválido para {info.tag} (esperado {info.sha256[:12]}..., obtido {actual[:12]}...)."
+                        )
+                os.replace(tmp_zip, archive_path)
+            finally:
+                if tmp_zip.exists():
+                    tmp_zip.unlink(missing_ok=True)
+        _emit(93, "Extraindo conteúdo do pacote ZIP...")
+        bundle_dir = _extract_zip_safely(archive_path, extract_root)
+        if verify_sig:
+            _emit(97, "Verificando assinatura digital oficial...")
+            verify_release_signature(bundle_dir / ASSET_NAME)
+        archive_path.unlink(missing_ok=True)
+        _emit(100, "Atualização verificada! Preparando cópia e reinício...")
+        return bundle_dir
     final_path = folder / f"AstralVision-{safe_tag}.exe"
     if final_path.is_file() and info.sha256 and sha256_file(final_path) == info.sha256:
         _emit(95, "Pacote já baixado; verificando assinatura digital...")
@@ -296,10 +381,14 @@ def build_apply_script(source_exe: Path, target_exe: Path, wait_pid: int, relaun
         f"Log 'Reabrindo AstralVision...'\n"
         f"    Write-Host 'Reabrindo Astral Vision atualizado...' -ForegroundColor Green\n"
         f"    try {{\n"
-        f"        Start-Process -FilePath {dst} -WorkingDirectory {dst_dir} -ErrorAction Stop\n"
+        f"        if ($launchExe -eq $dst) {{\n"
+        f"            Start-Process -FilePath {dst} -WorkingDirectory {dst_dir} -ErrorAction Stop\n"
+        f"        }} else {{\n"
+        f"            Start-Process -FilePath $launchExe -WorkingDirectory $launchDir -ErrorAction Stop\n"
+        f"        }}\n"
         f"    }} catch {{\n"
         f"        Log \"Falha com WorkingDirectory: $($_.Exception.Message). Tentando sem...\"\n"
-        f"        Start-Process -FilePath {dst}\n"
+        f"        Start-Process -FilePath $launchExe\n"
         f"    }}\n"
         if relaunch else ""
     )
@@ -307,6 +396,9 @@ def build_apply_script(source_exe: Path, target_exe: Path, wait_pid: int, relaun
 $pids = {pids_ps}
 $src = {src}
 $dst = {dst}
+$dstDir = {dst_dir}
+$launchExe = $dst
+$launchDir = $dstDir
 $stage = {stage}
 $bak = {bak}
 $log = {log}
@@ -327,17 +419,40 @@ for ($i = 0; $i -lt 120; $i++) {{
     Start-Sleep -Milliseconds 150
 }}
 Start-Sleep -Milliseconds 300
-Write-Host 'Substituindo executavel...'
+Write-Host 'Copiando arquivos da atualizacao...'
 $copied = $false
 for ($i = 0; $i -lt 40; $i++) {{
     try {{
-        Copy-Item -LiteralPath $src -Destination $stage -Force -ErrorAction Stop
-        if (Test-Path -LiteralPath $dst) {{
-            Copy-Item -LiteralPath $dst -Destination $bak -Force -ErrorAction Stop
+        if (Test-Path -LiteralPath $src -PathType Container) {{
+            $leafName = Split-Path -Leaf $dstDir
+            $subDir = if ($leafName -ieq 'AstralVision') {{ $dstDir }} else {{ Join-Path $dstDir 'AstralVision' }}
+            New-Item -ItemType Directory -Force -Path $subDir | Out-Null
+            Copy-Item -Path (Join-Path $src '*') -Destination $subDir -Recurse -Force -ErrorAction Stop
+            $launchExe = Join-Path $subDir 'AstralVision.exe'
+            $launchDir = $subDir
+            if ($dst -ne $launchExe) {{
+                Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+            }}
+            if ($leafName -ine 'AstralVision') {{
+                try {{
+                    $ws = New-Object -ComObject WScript.Shell
+                    $lnk = $ws.CreateShortcut((Join-Path $dstDir 'AstralVision.lnk'))
+                    $lnk.TargetPath = $launchExe
+                    $lnk.WorkingDirectory = $subDir
+                    $lnk.Save()
+                }} catch {{ Log "Aviso atalho: $($_.Exception.Message)" }}
+            }}
+            $copied = Test-Path -LiteralPath $launchExe -PathType Leaf
+            break
+        }} else {{
+            Copy-Item -LiteralPath $src -Destination $stage -Force -ErrorAction Stop
+            if (Test-Path -LiteralPath $dst) {{
+                Copy-Item -LiteralPath $dst -Destination $bak -Force -ErrorAction Stop
+            }}
+            Move-Item -LiteralPath $stage -Destination $dst -Force -ErrorAction Stop
+            $copied = $true
+            break
         }}
-        Move-Item -LiteralPath $stage -Destination $dst -Force -ErrorAction Stop
-        $copied = $true
-        break
     }} catch {{
         Log "Tentativa $($i + 1) falhou: $($_.Exception.Message)"
         Start-Sleep -Milliseconds 250
@@ -345,7 +460,8 @@ for ($i = 0; $i -lt 40; $i++) {{
 }}
 if ($copied) {{
     Log 'Substituicao concluida com sucesso.'
-    Remove-Item -LiteralPath $bak, $src -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue
     {relaunch_block}
 }} else {{
     Log 'ERRO: nao foi possivel substituir o executavel.'

@@ -328,7 +328,8 @@ class AstralApp(App[None]):
     #drv-status { color: $foreground-muted; margin-top: 0; }
     #dlss-swap-heading, #fsr-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
     #dlss-swap-status, #fsr-swap-status { color: $foreground-muted; margin-top: 0; }
-    #dlss-swap-box, #fsr-swap-box { height: auto; display: none; }
+    #dlss-swap-box { height: auto; }
+    #fsr-swap-box { height: auto; display: none; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
     #box-engine-upscaler, #box-drv-dlss45 { height: auto; }
@@ -436,7 +437,7 @@ class AstralApp(App[None]):
                     with TabPane("Opções [F1]", id="tab-options"):
                         with Horizontal(id="options-toolbar"):
                             yield Switch(value=False, id="opt-advanced-switch")
-                            yield Static("Mostrar opções duplicadas / experimentais / troca de DLLs (F2)", classes="field-label")
+                            yield Static("Mostrar opções duplicadas / experimentais", classes="field-label")
                         with Horizontal(id="options-pane"):
                             yield SelectionList[str](id="options")
                             with VerticalScroll(id="option-help-box"):
@@ -449,7 +450,7 @@ class AstralApp(App[None]):
                                 yield Button("DLSS", id="fam-dlss", compact=True)
                                 yield Button("FSR", id="fam-fsr", compact=True)
                             with Vertical(id="box-engine-upscaler"):
-                                yield Static("1. Upscaler & Frame Generation no Jogo (Engine.ini)", id="engine-upscaler-heading", classes="section-heading")
+                                yield Static("1. Upscaler & Frame Generation no Jogo (Engine.ini / UE 5.3; sem injeção)", id="engine-upscaler-heading", classes="section-heading")
                                 with Horizontal(classes="dlss-row"):
                                     with Vertical(classes="dlss-col"):
                                         yield Static("Preset (separado por família)", classes="field-label")
@@ -472,11 +473,13 @@ class AstralApp(App[None]):
                                         yield Static("Multiplicador (DLSS FG 2x–6x)", classes="field-label")
                                         yield Select(DLSS_FRAME_CHOICES, value=1, id="dlss-frames", allow_blank=False)
                                 with Horizontal(classes="toolbar"):
-                                    yield Button("Aplicar Upscaler + FG", id="dlss-apply", compact=True, variant="primary")
-                                    yield Button("Desligar camada", id="dlss-clear", compact=True, variant="error")
+                                    yield Button("Aplicar INI", id="dlss-apply", compact=True, variant="primary")
+                                    yield Button("No Driver NVIDIA", id="dlss-apply-driver", compact=True, variant="success")
+                                    yield Button("In-Game Replace 4.5+", id="dlss-apply-replace", compact=True, variant="warning")
+                                    yield Button("Desligar", id="dlss-clear", compact=True, variant="error")
                             yield Static(id="dlss-info")
                             with Vertical(id="box-drv-dlss45"):
-                                yield Static("2. DLSS 4.5 no Driver NVIDIA (Transformer SR K/L/M + FG A/B/C)", id="drv-heading")
+                                yield Static("2. Aplicar no Driver NVIDIA (perfil oficial aion2.exe — sem alterar DLLs do jogo)", id="drv-heading")
                                 with Horizontal(classes="dlss-row"):
                                     with Vertical(classes="dlss-col"):
                                         yield Static("Modelo Super Resolution (Driver)", classes="field-label")
@@ -489,17 +492,18 @@ class AstralApp(App[None]):
                                     yield Button("Atualizar leitura", id="drv-refresh", compact=True)
                                 yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
                             with Vertical(id="dlss-swap-box"):
-                                yield Static("DLSS 4.5 Swapper (310.9.x oficial — avançado | cuidado com NCGuard)", id="dlss-swap-heading")
+                                yield Static("3. DLSS 4.5+ Swapper — In-Game Replace (DLL oficial, com backup)", id="dlss-swap-heading")
                                 with Horizontal(classes="dlss-row"):
                                     with Vertical(classes="dlss-col"):
-                                        yield Static("DLL Upscaler (nvngx_dlss)", classes="field-label")
+                                        yield Static("DLL Upscaler (nvngx_dlss / dlssd)", classes="field-label")
                                         yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
                                     with Vertical(classes="dlss-col"):
                                         yield Static("DLL Frame Gen (nvngx_dlssg)", classes="field-label")
                                         yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
                                 with Horizontal(classes="toolbar"):
+                                    yield Button("Replace Última 4.5+", id="dlss-swap-latest", compact=True, variant="warning")
                                     yield Button("Carregar versões", id="dlss-swap-load", compact=True)
-                                    yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
+                                    yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="primary")
                                     yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
                                 yield Static(Text("DLLs DLSS no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
                             with Vertical(id="fsr-swap-box"):
@@ -719,16 +723,18 @@ class AstralApp(App[None]):
 
     def _apply_family_visibility(self) -> None:
         fam = self._upscaler_family
-        show_dlss_swap = self._show_advanced_options and fam in ("all", "dlss45")
+        show_dlss_tools = fam in ("all", "dlss45", "dlss")
         show_fsr_swap = self._show_advanced_options and fam in ("all", "fsr")
         self.query_one("#box-engine-upscaler").display = True
         self.query_one("#dlss-model-col").display = fam != "fsr"
-        self.query_one("#box-drv-dlss45").display = fam in ("all", "dlss45")
-        self.query_one("#dlss-swap-box").display = show_dlss_swap
+        self.query_one("#dlss-apply-driver").display = fam != "fsr"
+        self.query_one("#dlss-apply-replace").display = fam != "fsr"
+        self.query_one("#box-drv-dlss45").display = show_dlss_tools
+        self.query_one("#dlss-swap-box").display = show_dlss_tools
         self.query_one("#fsr-swap-box").display = show_fsr_swap
         headings = {
-            "all": "1. Upscaler & Frame Generation no Jogo (Engine.ini)",
-            "dlss45": "DLSS 4.5 Transformer (310.9.x — Modelos J / K / L / M)",
+            "all": "1. Upscaler & Frame Generation no Jogo (Engine.ini / UE 5.3; sem injeção)",
+            "dlss45": "DLSS 4.5 Transformer (310.9.x — Modelos J / K / L / M; swapper oficial)",
             "dlss": "DLSS Clássico / CNN (Modelos A–F & Perfis do Jogo)",
             "fsr": "AMD FSR 3.1 & FSR 4.x (FidelityFX + FI 2x ou Híbrido DLSS FG)",
         }
@@ -1123,7 +1129,7 @@ class AstralApp(App[None]):
 
     def _set_swap_busy(self, busy: bool) -> None:
         self._swap_busy = busy
-        for btn_id in ("#dlss-swap-load", "#dlss-swap-apply", "#dlss-swap-restore"):
+        for btn_id in ("#dlss-swap-latest", "#dlss-swap-load", "#dlss-swap-apply", "#dlss-swap-restore"):
             self.query_one(btn_id, Button).disabled = busy
 
     def _start_swap_scan(self) -> None:
@@ -1275,8 +1281,6 @@ class AstralApp(App[None]):
         self.run_worker(work, thread=True)
 
     def _selected_swap_versions(self) -> dict[str, str]:
-        if not self._show_advanced_options:
-            return {}
         sr = self.query_one("#dlss-dll-version", Select).value
         fg = self.query_one("#dlss-fg-dll-version", Select).value
         targets: dict[str, str] = {}
@@ -1286,6 +1290,14 @@ class AstralApp(App[None]):
         if isinstance(fg, str) and fg != "keep":
             targets["dlss_g"] = fg
         return targets
+
+    @on(Button.Pressed, "#dlss-swap-latest")
+    def on_dlss_swap_latest(self) -> None:
+        for sel_id in ("#dlss-dll-version", "#dlss-fg-dll-version"):
+            sel = self.query_one(sel_id, Select)
+            with sel.prevent(Select.Changed):
+                sel.value = "latest"
+        self._confirm_and_swap_dlls({"dlss": "latest", "dlss_d": "latest", "dlss_g": "latest"})
 
     def _confirm_and_swap_dlls(self, targets: dict[str, str]) -> None:
         if self._swap_busy:
@@ -1425,13 +1437,12 @@ class AstralApp(App[None]):
             do_restore,
         )
 
-    @on(Button.Pressed, "#dlss-apply")
-    def on_dlss_apply(self) -> None:
+    def _collect_dlss_ui_config(self) -> dict:
         dist = self.query_one("#dlss-distance", Select).value
         fg = self.query_one("#dlss-fg-provider", Select).value
         raw_frames = self.query_one("#dlss-frames", Select).value
         frames = 0 if fg == "none" else (1 if fg == "fsr" else int(raw_frames or 1))
-        config = {
+        return {
             "profile": self.query_one("#dlss-preset", Select).value,
             "mode": self.query_one("#dlss-mode", Select).value,
             "model": self.query_one("#dlss-model", Select).value,
@@ -1439,6 +1450,8 @@ class AstralApp(App[None]):
             "frames": frames,
             "distance": None if dist == -1 else dist,
         }
+
+    def _apply_dlss_ini_config(self, config: dict) -> bool:
         applied = False
 
         def _do_apply() -> str:
@@ -1448,12 +1461,47 @@ class AstralApp(App[None]):
             return res
 
         self._run_action(_do_apply)
+        return applied
+
+    @on(Button.Pressed, "#dlss-apply")
+    def on_dlss_apply(self) -> None:
+        config = self._collect_dlss_ui_config()
+        applied = self._apply_dlss_ini_config(config)
         sr_drv, fg_drv = self._selected_driver_presets()
         if applied and (sr_drv != -1 or fg_drv != -1):
             self._start_driver_apply(sr_drv, fg_drv)
         targets = self._selected_swap_versions()
         if applied and targets:
             self._confirm_and_swap_dlls(targets)
+
+    @on(Button.Pressed, "#dlss-apply-driver")
+    def on_dlss_apply_driver(self) -> None:
+        config = self._collect_dlss_ui_config()
+        if config["profile"] in dlss_profiles.FSR_DEFAULTS:
+            self.notify("Escolha um preset DLSS / DLSS 4.5 para aplicar no Driver NVIDIA.", severity="warning")
+            return
+        if not self._apply_dlss_ini_config(config):
+            return
+        sr_drv, fg_drv = self._selected_driver_presets()
+        if sr_drv == -1:
+            model = int(config["model"])
+            sr_drv = model if model > 0 and model in nvidia_drs.SR_PRESET_LABELS else nvidia_drs.PRESET_LATEST
+        if fg_drv == -1 and config["fg"] == "dlss":
+            fg_drv = nvidia_drs.PRESET_LATEST
+        self._start_driver_apply(sr_drv, fg_drv)
+
+    @on(Button.Pressed, "#dlss-apply-replace")
+    def on_dlss_apply_replace(self) -> None:
+        config = self._collect_dlss_ui_config()
+        if config["profile"] in dlss_profiles.FSR_DEFAULTS:
+            self.notify("Escolha um preset DLSS / DLSS 4.5 para substituir as DLLs NVIDIA.", severity="warning")
+            return
+        if not self._apply_dlss_ini_config(config):
+            return
+        targets = self._selected_swap_versions()
+        if not targets:
+            targets = {"dlss": "latest", "dlss_d": "latest", "dlss_g": "latest"}
+        self._confirm_and_swap_dlls(targets)
 
     @on(Button.Pressed, "#dlss-clear")
     def on_dlss_clear(self) -> None:
@@ -1604,9 +1652,10 @@ class AstralApp(App[None]):
         size_mb = f"{info.asset_size / 1048576:.1f} MB" if info.asset_size else "?"
         sha_line = f"\nSHA-256: {info.sha256[:16]}..." if info.sha256 else ""
         notes_preview = ("\n\n" + info.notes[:280]) if info.notes else ""
+        package = "ZIP portátil (cópia para pasta estável)" if info.asset_name.lower().endswith(".zip") else "executável assinado"
         body = (
-            f"Baixar e aplicar {info.tag} ({size_mb})?\n"
-            "Valida SHA-256 e assinatura oficial da release antes de substituir e reiniciar."
+            f"Baixar e aplicar {info.tag} ({size_mb}) como {package}?\n"
+            "Valida SHA-256 e assinatura oficial; o ZIP é extraído e copiado sem desativar SmartScreen/Defender."
             f"{sha_line}{notes_preview}"
         )
         self.push_screen(

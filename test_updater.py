@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -115,6 +116,64 @@ class UpdaterTests(unittest.TestCase):
                 )
         self.assertTrue(any(pct == 0 for pct, _ in events))
         self.assertTrue(any(pct == 100 for pct, _ in events))
+
+    def test_bundle_apply_script_copies_into_stable_astralvision_directory(self):
+        script = up.build_apply_script(
+            Path(r"C:\Users\av4t\updates\AstralVision-v1.0.60-pkg"),
+            Path(r"C:\Users\av4t\Desktop\AstralVision.exe"),
+            wait_pid=4321,
+            relaunch=True,
+        )
+        self.assertIn("$subDir = if ($leafName -ieq 'AstralVision')", script)
+        self.assertIn("Copy-Item -Path (Join-Path $src '*') -Destination $subDir", script)
+        self.assertIn("New-Object -ComObject WScript.Shell", script)
+        self.assertIn("$launchExe = Join-Path $subDir 'AstralVision.exe'", script)
+        self.assertNotIn("Unblock-File", script)
+
+    def test_zip_release_preferred_extracted_safely_and_blocks_zip_slip(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("AstralVision.exe", b"MZ-STANDALONE-EXE")
+            zf.writestr("python314.dll", b"MZ-PYDLL")
+            zf.writestr("profiles/Readme.txt", b"ok")
+        zip_bytes = buf.getvalue()
+        sha = hashlib.sha256(zip_bytes).hexdigest()
+        raw = {
+            "tag_name": "v1.0.60",
+            "html_url": "https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/tag/v1.0.60",
+            "body": "Pacote ZIP standalone",
+            "assets": [
+                {
+                    "name": "AstralVision.exe",
+                    "size": 10,
+                    "browser_download_url": "https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/download/v1.0.60/AstralVision.exe",
+                },
+                {
+                    "name": "AstralVision.zip",
+                    "size": len(zip_bytes),
+                    "digest": f"sha256:{sha}",
+                    "browser_download_url": "https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/download/v1.0.60/AstralVision.zip",
+                },
+            ],
+        }
+        info = up.parse_release_info(raw)
+        self.assertEqual("AstralVision.zip", info.asset_name)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("urllib.request.urlopen", return_value=_FakeResponse(zip_bytes)):
+                bundle_dir = up.download_release_exe(info, dest_dir=Path(tmp), verify_sig=False)
+            self.assertTrue(bundle_dir.is_dir())
+            self.assertEqual(b"MZ-STANDALONE-EXE", (bundle_dir / "AstralVision.exe").read_bytes())
+            self.assertEqual(b"MZ-PYDLL", (bundle_dir / "python314.dll").read_bytes())
+            self.assertEqual(b"ok", (bundle_dir / "profiles" / "Readme.txt").read_bytes())
+
+            # Zip-slip attempt must be blocked
+            evil_buf = io.BytesIO()
+            with zipfile.ZipFile(evil_buf, "w") as zf:
+                zf.writestr("../evil.exe", b"MZ")
+            evil_zip = Path(tmp) / "evil.zip"
+            evil_zip.write_bytes(evil_buf.getvalue())
+            with self.assertRaises(ValueError):
+                up._extract_zip_safely(evil_zip, Path(tmp) / "out")
 
 
 if __name__ == "__main__":

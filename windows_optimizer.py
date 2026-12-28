@@ -57,6 +57,7 @@ NVDRS_PSTATE_LABELS = {
 
 # Chaves de registro gerenciadas (hklm/hkcu, subkey, name, tipo)
 HVCI_KEY = r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity"
+VBS_KEY = r"SYSTEM\CurrentControlSet\Control\DeviceGuard"
 MEM_MGMT_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"
 HAGS_KEY = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
 GAMEBAR_KEY = r"Software\Microsoft\GameBar"
@@ -78,9 +79,9 @@ WIN_OPTIMIZE_CONFIRM = (
     "• Placa de vídeo: preferência Alto Desempenho para o AION2.exe (GPU Máx. global controlada pelo Boost)\n"
     "• Prioridade CPU do AION 2: abre sempre em Alta (IFEO PerfOptions\\CpuPriorityClass=3)\n"
     "• Windows: HAGS ON (p/ DLSS FG), Modo de Jogo ON, Game DVR OFF, MMCSS Games e HPET não forçado\n"
-    "• Segurança do Windows > Isolamento de Núcleo (HVCI): OFF por padrão (+FPS em Xeon Haswell)\n"
-    "• Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): OFF por padrão (+IPC em Haswell)\n"
-    "Aviso: desligar HVCI e mitigações reduz proteções de kernel/CPU e exige reinicialização (reversível)."
+    "• Segurança do Windows > Isolamento de Núcleo (HVCI/VBS): desativação somente quando o switch estiver ligado\n"
+    "• Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): desativação somente quando o switch estiver ligado\n"
+    "Aviso: desligar HVCI/VBS e mitigações reduz proteções de kernel/CPU, exige reinicialização e é reversível pelo backup."
 )
 
 
@@ -150,6 +151,19 @@ def is_admin() -> bool:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except OSError:
         return False
+
+
+def _run_checked(args: list[str], action: str, *, timeout: int = 15):
+    """Run a Windows helper and fail instead of reporting a change it did not make."""
+    try:
+        result = _run_cmd(args, timeout=timeout)
+    except OSError as error:
+        raise OSError(f"{action}: {error}") from error
+    if result.returncode != 0:
+        detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "").strip()
+        suffix = f": {detail}" if detail else ""
+        raise OSError(f"{action} falhou (código {result.returncode}){suffix}")
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -723,7 +737,10 @@ def _build_focus_launch_args(base_dir: Path) -> list[str]:
         base_dir.mkdir(parents=True, exist_ok=True)
         if src != dst:
             try:
-                shutil.copy2(src, dst)
+                if any(src.parent.glob("python3*.dll")):
+                    shutil.copytree(src.parent, base_dir, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(src, dst)
             except OSError:
                 dst = src
         return [str(dst), "--focus-boost", "--hidden"]
@@ -1031,6 +1048,7 @@ def inspect_windows(backup_path: Path | None = None) -> list[tuple[str, str]]:
     pstate_str = NVDRS_PSTATE_LABELS.get(pstate, f"Código {pstate}") if pstate is not None else "GPU NVIDIA não detectada / NVAPI indisponível"
 
     hvci_exists, hvci_val, _ = reg_read("HKLM", HVCI_KEY, "Enabled")
+    vbs_reg_exists, vbs_reg_val, _ = reg_read("HKLM", VBS_KEY, "EnableVirtualizationBasedSecurity")
     vbs = hw.get("vbs")
     hvci_str = ("DESLIGADO (0)" if hvci_exists and hvci_val == 0
                 else "LIGADO (1) — reduz FPS no Xeon Haswell" if hvci_exists and hvci_val == 1
@@ -1039,6 +1057,8 @@ def inspect_windows(backup_path: Path | None = None) -> list[tuple[str, str]]:
         hvci_str += " | VBS ativo nesta sessão (reinicie se já desligou)"
     elif vbs == 0:
         hvci_str += " | VBS inativo"
+    if vbs_reg_exists and vbs_reg_val == 0:
+        hvci_str += " | VBS marcado OFF no Registro (reinicialização necessária)"
 
     fso_ex, fso_val, _ = reg_read("HKLM", MEM_MGMT_KEY, "FeatureSettingsOverride")
     fsm_ex, fsm_val, _ = reg_read("HKLM", MEM_MGMT_KEY, "FeatureSettingsOverrideMask")
@@ -1125,6 +1145,7 @@ def apply_optimizations(*, disable_hvci: bool = True, disable_mitigations: bool 
         reg_targets.extend([
             ("HKLM", HVCI_KEY, "Enabled", _winreg.REG_DWORD, 0),
             ("HKLM", HVCI_KEY, "WasEnabledBy", _winreg.REG_DWORD, 0),
+            ("HKLM", VBS_KEY, "EnableVirtualizationBasedSecurity", _winreg.REG_DWORD, 0),
         ])
     if disable_mitigations:
         reg_targets.extend([
@@ -1199,24 +1220,28 @@ def apply_optimizations(*, disable_hvci: bool = True, disable_mitigations: bool 
             (SUB_PROCESSOR, CPMINCORES, "100"),
             (SUB_PCIEXPRESS, PCIE_ASPM, "0"),
         ):
-            _run_cmd(["powercfg", "/setacvalueindex", max_guid, sub, setting, val])
+            _run_checked(
+                ["powercfg", "/setacvalueindex", max_guid, sub, setting, val],
+                "powercfg não conseguiu preparar o plano de desempenho máximo",
+            )
         applied.append(f"Plano {max_name} preparado (plano atual mantido)")
 
     for root_name, subkey, name, rtype, new_val in reg_targets:
         reg_write(root_name, subkey, name, new_val, rtype)
     applied.append("AION2.exe Prioridade Alta (High), HAGS ON, Modo de Jogo ON, DVR OFF, MMCSS Games")
     if disable_hvci:
-        applied.append("Isolamento de Núcleo (HVCI): OFF")
+        applied.append("Isolamento de Núcleo (HVCI): OFF (VBS também marcado OFF)")
     if disable_mitigations:
         applied.append("Mitigações Spectre/Meltdown: OFF")
 
     if _bcd_has_useplatformclock():
-        _run_cmd(["bcdedit", "/deletevalue", "useplatformclock"])
+        _run_checked(["bcdedit", "/deletevalue", "useplatformclock"],
+                     "bcdedit não conseguiu remover useplatformclock")
         applied.append("HPET forçado removido")
 
     reboot_items = ["HAGS"]
     if disable_hvci:
-        reboot_items.append("Isolamento de Núcleo (HVCI)")
+        reboot_items.append("Isolamento de Núcleo (HVCI/VBS)")
     if disable_mitigations:
         reboot_items.append("Mitigações Spectre/Meltdown")
     reboot_note = f" Reinicie o Windows para efetivar {', '.join(reboot_items)}."
@@ -1244,18 +1269,23 @@ def revert_optimizations(backup_path: Path | None = None) -> str:
             ("pcie_aspm", SUB_PCIEXPRESS, PCIE_ASPM),
         ):
             if ps.get(key) is not None:
-                _run_cmd(["powercfg", "/setacvalueindex", target_scheme, sub, setting, str(int(ps[key]))])
+                _run_checked(
+                    ["powercfg", "/setacvalueindex", target_scheme, sub, setting, str(int(ps[key]))],
+                    "powercfg não conseguiu restaurar o plano original",
+                )
     if backup.get("power_scheme"):
-        set_active_power_scheme(backup["power_scheme"])
-    if backup.get("nvidia_pstate") is not None:
-        set_nvidia_pstate(int(backup["nvidia_pstate"]))
+        if not set_active_power_scheme(backup["power_scheme"]):
+            raise OSError("Não foi possível restaurar o plano de energia original.")
+    if backup.get("nvidia_pstate") is not None and not set_nvidia_pstate(int(backup["nvidia_pstate"])):
+        raise OSError("Não foi possível restaurar o modo de energia NVIDIA.")
     for entry in backup.get("registry", []):
         if entry.get("existed"):
             reg_write(entry["root"], entry["subkey"], entry["name"], entry["value"], int(entry["type"]))
         else:
             reg_delete(entry["root"], entry["subkey"], entry["name"])
     if backup.get("had_useplatformclock"):
-        _run_cmd(["bcdedit", "/set", "useplatformclock", "true"])
+        _run_checked(["bcdedit", "/set", "useplatformclock", "true"],
+                     "bcdedit não conseguiu restaurar useplatformclock")
 
     bpath.unlink(missing_ok=True)
     return "Configurações originais do Windows restauradas com sucesso. Reinicie o Windows para efetivar HVCI/HAGS."

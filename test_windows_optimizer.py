@@ -171,6 +171,7 @@ class WindowsApplyRevertTests(unittest.TestCase):
     def test_apply_and_revert_disables_hvci_by_default_and_restores_backup(self) -> None:
         fake_reg: dict[tuple[str, str, str], tuple[object, int]] = {
             ("HKLM", wo.HVCI_KEY, "Enabled"): (1, 4),
+            ("HKLM", wo.VBS_KEY, "EnableVirtualizationBasedSecurity"): (1, 4),
             ("HKLM", wo.HAGS_KEY, "HwSchMode"): (1, 4),
             ("HKLM", wo.MMCSS_KEY, "SystemResponsiveness"): (20, 4),
         }
@@ -197,6 +198,11 @@ class WindowsApplyRevertTests(unittest.TestCase):
             REG_DWORD = 4
             REG_SZ = 1
 
+        class CommandResult:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
         with tempfile.TemporaryDirectory() as td:
             bpath = Path(td) / "backup.json"
             with (
@@ -214,7 +220,8 @@ class WindowsApplyRevertTests(unittest.TestCase):
                 patch.object(wo, "_query_power_ac_value", side_effect=[5, 10, 2]),
                 patch.object(wo, "_bcd_has_useplatformclock", side_effect=lambda: fake_state["bcd_clock"]),
                 patch.object(wo, "_find_aion2_exe_path", return_value=None),
-                patch.object(wo, "_run_cmd", side_effect=lambda args, **kw: cmds.append(args)),
+                patch.object(wo, "_run_cmd",
+                             side_effect=lambda args, **kw: (cmds.append(args) or CommandResult())),
             ):
                 msg = wo.apply_optimizations(disable_hvci=True, disable_mitigations=True, backup_path=bpath)
                 self.assertIn("Isolamento de Núcleo (HVCI): OFF", msg)
@@ -222,6 +229,7 @@ class WindowsApplyRevertTests(unittest.TestCase):
                 self.assertIn("plano atual mantido", msg)
                 self.assertTrue(bpath.is_file())
                 self.assertEqual((0, 4), fake_reg[("HKLM", wo.HVCI_KEY, "Enabled")])
+                self.assertEqual((0, 4), fake_reg[("HKLM", wo.VBS_KEY, "EnableVirtualizationBasedSecurity")])
                 self.assertEqual((3, 4), fake_reg[("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverride")])
                 self.assertEqual((3, 4), fake_reg[("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverrideMask")])
                 self.assertEqual((3, 4), fake_reg[("HKLM", wo.IFEO_AION2_KEY, "CpuPriorityClass")])
@@ -238,6 +246,7 @@ class WindowsApplyRevertTests(unittest.TestCase):
                 self.assertIn("restauradas", rev_msg)
                 self.assertFalse(bpath.is_file())
                 self.assertEqual((1, 4), fake_reg[("HKLM", wo.HVCI_KEY, "Enabled")])
+                self.assertEqual((1, 4), fake_reg[("HKLM", wo.VBS_KEY, "EnableVirtualizationBasedSecurity")])
                 self.assertNotIn(("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverride"), fake_reg)
                 self.assertNotIn(("HKLM", wo.MEM_MGMT_KEY, "FeatureSettingsOverrideMask"), fake_reg)
                 self.assertNotIn(("HKLM", wo.IFEO_AION2_KEY, "CpuPriorityClass"), fake_reg)
@@ -250,6 +259,36 @@ class WindowsApplyRevertTests(unittest.TestCase):
                 self.assertIn(["powercfg", "/setacvalueindex", wo.ULTIMATE_PERF_GUID, wo.SUB_PROCESSOR, wo.PROCTHROTTLEMIN, "5"], cmds)
                 self.assertIn(["powercfg", "/setacvalueindex", wo.ULTIMATE_PERF_GUID, wo.SUB_PROCESSOR, wo.CPMINCORES, "10"], cmds)
                 self.assertIn(["powercfg", "/setacvalueindex", wo.ULTIMATE_PERF_GUID, wo.SUB_PCIEXPRESS, wo.PCIE_ASPM, "2"], cmds)
+
+    def test_apply_fails_loudly_when_powercfg_command_fails(self) -> None:
+        class DummyWinreg:
+            REG_DWORD = 4
+            REG_SZ = 1
+
+        class Result:
+            returncode = 1
+            stdout = ""
+            stderr = "Access is denied"
+
+        with tempfile.TemporaryDirectory() as td:
+            bpath = Path(td) / "backup.json"
+            with (
+                patch.object(wo.sys, "platform", "win32"),
+                patch.object(wo, "_winreg", DummyWinreg),
+                patch.object(wo, "is_admin", return_value=True),
+                patch.object(wo, "reg_read", return_value=(False, None, None)),
+                patch.object(wo, "reg_write"),
+                patch.object(wo, "ensure_max_power_scheme",
+                             return_value=(wo.ULTIMATE_PERF_GUID, "Desempenho Máximo")),
+                patch.object(wo, "get_active_power_scheme", return_value=wo.BALANCED_GUID),
+                patch.object(wo, "get_nvidia_pstate", return_value=None),
+                patch.object(wo, "_query_power_ac_value", return_value=5),
+                patch.object(wo, "_bcd_has_useplatformclock", return_value=False),
+                patch.object(wo, "_run_cmd", return_value=Result()),
+            ):
+                with self.assertRaisesRegex(OSError, "powercfg"):
+                    wo.apply_optimizations(backup_path=bpath)
+            self.assertTrue(bpath.exists())
 
 
 if __name__ == "__main__":
