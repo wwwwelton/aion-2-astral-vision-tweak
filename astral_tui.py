@@ -33,6 +33,7 @@ from textual.widgets.selection_list import Selection
 import astral_vision as core
 import dlss_profiles
 import dlss_swapper
+import fsr_swapper
 import live_flow
 import nvidia_drs
 import sibling_ini
@@ -66,6 +67,7 @@ DLSS_SWAP_BASE_CHOICES = [
     ("Manter atual (não trocar DLL)", "keep"),
     ("Mais recente (manifesto oficial)", "latest"),
 ]
+FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
 DRV_NR_CHOICES = [(label, code) for code, label in nvidia_drs.NR_PRESET_LABELS.items()]
@@ -394,6 +396,7 @@ class AstralApp(App[None]):
         self._available_update: updater.ReleaseInfo | None = None
         self._update_busy: bool = False
         self._show_advanced_options: bool = False
+        self._stop_lf_on_exit: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -493,12 +496,21 @@ class AstralApp(App[None]):
                                     yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="warning")
                                     yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
                                 yield Static(Text("DLLs no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
+                                yield Static("AMD FSR 4.x oficial (GPUOpen signedbin — em GPU NVIDIA faz fallback analítico)", classes="field-label")
+                                yield Select(FSR_SWAP_CHOICES, value="v2.4.0", id="fsr-sdk-version", allow_blank=False)
+                                with Horizontal(classes="toolbar"):
+                                    yield Button("Atualizar DLLs FSR", id="fsr-swap-apply", compact=True, variant="warning")
+                                    yield Button("Restaurar FSR original", id="fsr-swap-restore", compact=True)
+                                yield Static(Text("FSR no jogo: abra esta aba para consultar.", style=MUTED), id="fsr-swap-status")
                             yield Static("4. Live Flow (overlay externo WGC — zero injeção no jogo)", id="lf-heading")
                             yield Input(placeholder="Opcional: caminho local para nvngx_dlssnr.dll (não incluso)", id="lf-dlssnr-path")
                             with Horizontal(classes="toolbar"):
                                 yield Button("Iniciar Live Flow", id="lf-start", compact=True, variant="primary")
                                 yield Button("Parar", id="lf-stop", compact=True, variant="error")
                                 yield Button("Testar GPU/WGC", id="lf-test", compact=True)
+                            with Horizontal(classes="switch-row"):
+                                yield Switch(value=False, id="lf-stop-on-exit")
+                                yield Static("Encerrar Live Flow ao fechar o Astral")
                             yield Static(Text(live_flow.status_text(), style=MUTED), id="lf-status")
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         yield Static("Somente leitura: mostra DLLs carregadas (com o jogo aberto) e busca chaves nos .ini.", classes="tab-hint")
@@ -1054,8 +1066,13 @@ class AstralApp(App[None]):
                     summary += f"\nAviso Win64: sobras detectadas ({', '.join(leftovers[:3])})."
             drv_state = nvidia_drs.get_aion2_dlss_profile()
             drv_summary = nvidia_drs.format_profile(drv_state)
+            fsr_installed = fsr_swapper.scan_installed_dlls()
+            fsr_summary = fsr_swapper.summarize_installed(fsr_installed)
+            lf_status = live_flow.status_text()
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
+            self.call_from_thread(self._set_fsr_swap_status, fsr_summary, TEAL if fsr_installed else MUTED)
             self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
+            self.call_from_thread(self._set_lf_status, lf_status, GREEN if live_flow.is_running() else MUTED)
             auto_nr = live_flow.find_user_dlssnr()
             if auto_nr is not None:
                 self.call_from_thread(self._autofill_dlssnr_path, str(auto_nr))
@@ -1079,6 +1096,101 @@ class AstralApp(App[None]):
 
     def _set_drv_status(self, message: str, style: str = MUTED) -> None:
         self.query_one("#drv-status", Static).update(Text(message, style=style))
+
+    def _set_fsr_swap_status(self, message: str, style: str = MUTED) -> None:
+        self.query_one("#fsr-swap-status", Static).update(Text(message, style=style))
+
+    def _set_lf_status(self, message: str, style: str = MUTED) -> None:
+        self.query_one("#lf-status", Static).update(Text(message, style=style))
+
+    @on(Switch.Changed, "#lf-stop-on-exit")
+    def on_lf_stop_on_exit_changed(self, event: Switch.Changed) -> None:
+        self._stop_lf_on_exit = bool(event.value)
+
+    def on_unmount(self) -> None:
+        if self._stop_lf_on_exit:
+            live_flow.stop()
+
+    @on(Button.Pressed, "#fsr-swap-apply")
+    def on_fsr_swap_apply(self) -> None:
+        if not self._show_advanced_options or self._swap_busy:
+            return
+        tag = self.query_one("#fsr-sdk-version", Select).value
+        if not isinstance(tag, str):
+            return
+        warning = (
+            f"Baixar e substituir DLLs oficiais do AMD FSR ({tag}):\n"
+            "- amd_fidelityfx_upscaler_dx12.dll\n"
+            "- amd_fidelityfx_framegeneration_dx12.dll\n"
+            "Cria backup .fsrbak e valida assinatura AMD. Em GPU NVIDIA (RTX 5070), o modo ML faz fallback analítico.\n"
+            "ATENÇÃO: trocar DLLs na pasta do AION 2 pode ser bloqueado/sinalizado pelo anti-cheat NCGuard."
+        )
+        self.push_screen(
+            ConfirmScreen("AMD FSR Swapper — confirmar troca de DLLs", warning, "Atualizar FSR", "Cancelar"),
+            lambda ok: ok and self._start_fsr_swap(tag),
+        )
+
+    def _start_fsr_swap(self, tag: str) -> None:
+        try:
+            core.require_game_closed()
+        except (OSError, core.GameRunning) as error:
+            self.notify(str(error), severity="error")
+            return
+        self._set_swap_busy(True)
+        self._set_fsr_swap_status(f"Preparando download do AMD FSR SDK {tag}...", YELLOW)
+
+        def work() -> None:
+            try:
+                notes = fsr_swapper.swap_game_fsr(
+                    tag,
+                    progress=lambda msg: self.call_from_thread(self._set_fsr_swap_status, msg, YELLOW),
+                )
+                installed = fsr_swapper.scan_installed_dlls()
+                summary = fsr_swapper.summarize_installed(installed)
+                detail = "\n".join(notes) or "Nenhuma DLL FSR alterada."
+                self.call_from_thread(self._finish_fsr_swap, summary, detail, False)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.call_from_thread(self._finish_fsr_swap, f"Erro FSR: {error}", str(error), True)
+
+        self.run_worker(work, thread=True, exclusive=True)
+
+    def _finish_fsr_swap(self, status_line: str, detail: str, is_error: bool) -> None:
+        self._set_swap_busy(False)
+        self._set_fsr_swap_status(status_line, RED if is_error else GREEN)
+        self.notify(detail, severity="error" if is_error else "information")
+
+    @on(Button.Pressed, "#fsr-swap-restore")
+    def on_fsr_swap_restore(self) -> None:
+        if not self._show_advanced_options or self._swap_busy:
+            return
+
+        def do_restore(ok: bool | None) -> None:
+            if not ok:
+                return
+            try:
+                core.require_game_closed()
+            except (OSError, core.GameRunning) as error:
+                self.notify(str(error), severity="error")
+                return
+            self._set_swap_busy(True)
+            self._set_fsr_swap_status("Restaurando backups .fsrbak...", YELLOW)
+
+            def work() -> None:
+                try:
+                    notes = fsr_swapper.restore_all_backups()
+                    installed = fsr_swapper.scan_installed_dlls()
+                    summary = fsr_swapper.summarize_installed(installed)
+                    detail = "\n".join(notes) if notes else "Nenhum backup .fsrbak encontrado."
+                    self.call_from_thread(self._finish_fsr_swap, summary, detail, False)
+                except (OSError, ValueError, RuntimeError) as error:
+                    self.call_from_thread(self._finish_fsr_swap, f"Erro FSR: {error}", str(error), True)
+
+            self.run_worker(work, thread=True, exclusive=True)
+
+        self.push_screen(
+            ConfirmScreen("Restaurar FSR original", "Restaurar amd_fidelityfx_*.dll a partir dos backups .fsrbak?", "Restaurar", "Cancelar"),
+            do_restore,
+        )
 
     def _selected_driver_presets(self) -> tuple[int, int, int]:
         sr = self.query_one("#drv-sr-preset", Select).value

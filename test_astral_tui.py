@@ -26,6 +26,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(core, "require_game_closed"),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.dlss_swapper, "detect_dlss5_status", return_value={"found_root": False, "native_dlssnr": False, "leftover_mods": []}),
+            patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
+            patch.object(tui.live_flow, "find_running_pids", return_value=[]),
             patch.object(tui.live_flow, "find_user_dlssnr", return_value=None),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
             patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 49), None)),
@@ -167,11 +169,15 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 app.query_one("#dlss-clear").scroll_visible(animate=False)
                 await pilot.pause()
 
-                # Live Flow external WGC overlay controls are mounted cleanly
+                # Live Flow external WGC overlay controls + FSR swapper controls are mounted cleanly
                 self.assertIsNotNone(app.query_one("#lf-start"))
                 self.assertIsNotNone(app.query_one("#lf-stop"))
                 self.assertIsNotNone(app.query_one("#lf-test"))
                 self.assertIsNotNone(app.query_one("#lf-dlssnr-path"))
+                self.assertFalse(app.query_one("#lf-stop-on-exit").value)
+                self.assertEqual("v2.4.0", app.query_one("#fsr-sdk-version").value)
+                self.assertIsNotNone(app.query_one("#fsr-swap-apply"))
+                self.assertIsNotNone(app.query_one("#fsr-swap-restore"))
 
                 await pilot.click("#dlss-clear")
                 await pilot.pause()

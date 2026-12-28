@@ -125,13 +125,48 @@ def find_user_dlssnr(search_roots: list[Path] | None = None) -> Path | None:
     return None
 
 
+def _run_ps(script: str, timeout: int = 10) -> subprocess.CompletedProcess[str]:
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    ps = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return subprocess.run(
+        [str(ps) if ps.is_file() else "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, stdin=subprocess.DEVNULL, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW,
+    )
+
+
+def find_running_pids() -> list[int]:
+    """Detecta PIDs do AstralLiveFlow.exe mesmo após fechar e reabrir o Astral."""
+    pids: list[int] = []
+    if _active_proc is not None and _active_proc.poll() is None:
+        pids.append(int(_active_proc.pid))
+    if sys.platform == "win32":
+        try:
+            res = _run_ps(
+                "Get-Process -Name AstralLiveFlow -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id",
+                timeout=8,
+            )
+            if res.returncode == 0:
+                for line in (res.stdout or "").splitlines():
+                    token = line.strip()
+                    if token.isdigit():
+                        pid = int(token)
+                        if pid not in pids:
+                            pids.append(pid)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return sorted(pids)
+
+
 def is_running() -> bool:
-    return _active_proc is not None and _active_proc.poll() is None
+    return bool(find_running_pids())
 
 
 def status_text() -> str:
-    if is_running():
-        return f"Live Flow: ATIVO (PID {_active_proc.pid}, overlay externo WGC click-through)."
+    pids = find_running_pids()
+    if pids:
+        label = f"PID {pids[0]}" if len(pids) == 1 else "PIDs " + ", ".join(str(p) for p in pids)
+        return f"Live Flow: ATIVO ({label}, overlay externo WGC click-through)."
     exe = find_worker_exe()
     if exe is None:
         return "Live Flow: worker AstralLiveFlow.exe não encontrado."
@@ -143,8 +178,10 @@ def start(*, process_name: str = "AION2.exe", dlssnr_path: str = "",
     global _active_proc
     if sys.platform != "win32":
         raise RuntimeError("Live Flow Overlay está disponível apenas no Windows.")
-    if is_running():
-        return f"Live Flow já está ativo (PID {_active_proc.pid})."
+    existing = find_running_pids()
+    if existing:
+        label = f"PID {existing[0]}" if len(existing) == 1 else "PIDs " + ", ".join(str(p) for p in existing)
+        return f"Live Flow já está ativo ({label})."
     exe = worker or find_worker_exe()
     if exe is None:
         raise FileNotFoundError("AstralLiveFlow.exe não encontrado.")
@@ -168,16 +205,25 @@ def start(*, process_name: str = "AION2.exe", dlssnr_path: str = "",
 
 def stop() -> str:
     global _active_proc
-    if not is_running():
-        _active_proc = None
-        return "Live Flow já estava parado."
     proc = _active_proc
     _active_proc = None
-    try:
-        proc.terminate()
-        proc.wait(timeout=3)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-    except OSError:
-        pass
-    return "Live Flow encerrado."
+    stopped_any = False
+    if proc is not None and proc.poll() is None:
+        stopped_any = True
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        except OSError:
+            pass
+    remaining = find_running_pids()
+    if remaining and sys.platform == "win32":
+        id_list = ", ".join(str(p) for p in remaining)
+        try:
+            res = _run_ps(f"Stop-Process -Id {id_list} -Force -ErrorAction SilentlyContinue", timeout=8)
+            if res.returncode == 0:
+                stopped_any = True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "Live Flow encerrado." if stopped_any else "Live Flow já estava parado."

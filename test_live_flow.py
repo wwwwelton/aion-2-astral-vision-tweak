@@ -30,19 +30,36 @@ class LiveFlowTests(unittest.TestCase):
             worker = Path(tmp) / "AstralLiveFlow.exe"
             worker.write_bytes(b"MZ")
             with patch.object(lf.sys, "platform", "win32"):
-                with self.assertRaises(FileNotFoundError):
-                    lf.start(dlssnr_path=str(Path(tmp) / "missing.dll"), worker=worker)
+                with patch.object(lf, "find_running_pids", return_value=[]):
+                    with self.assertRaises(FileNotFoundError):
+                        lf.start(dlssnr_path=str(Path(tmp) / "missing.dll"), worker=worker)
                 fake_proc = MagicMock(pid=9999)
                 fake_proc.poll.return_value = None
-                with patch("subprocess.Popen", return_value=fake_proc) as popen_mock:
+                with (
+                    patch.object(lf, "find_running_pids", side_effect=[[], [9999], []]),
+                    patch("subprocess.Popen", return_value=fake_proc) as popen_mock,
+                ):
                     msg = lf.start(process_name="AION2.exe", opacity=200, worker=worker)
-                self.assertIn("9999", msg)
-                self.assertTrue(lf.is_running())
-                args = popen_mock.call_args.args[0]
-                self.assertEqual([str(worker), "--process", "AION2.exe", "--opacity", "200"], args)
-                stop_msg = lf.stop()
+                    self.assertIn("9999", msg)
+                    self.assertTrue(lf.is_running())
+                    args = popen_mock.call_args.args[0]
+                    self.assertEqual([str(worker), "--process", "AION2.exe", "--opacity", "200"], args)
+                    stop_msg = lf.stop()
                 self.assertIn("encerrado", stop_msg)
                 fake_proc.terminate.assert_called_once()
+
+    def test_stop_kills_orphaned_pid_after_reopen(self):
+        fake_ps = MagicMock(returncode=0, stdout="4242\n", stderr="")
+        with (
+            patch.object(lf, "_active_proc", None),
+            patch.object(lf.sys, "platform", "win32"),
+            patch.object(lf, "_run_ps", return_value=fake_ps) as ps_mock,
+        ):
+            self.assertEqual([4242], lf.find_running_pids())
+            self.assertIn("PID 4242", lf.status_text())
+            msg = lf.stop()
+            self.assertIn("encerrado", msg)
+            self.assertTrue(any("Stop-Process -Id 4242" in c.args[0] for c in ps_mock.call_args_list))
 
     def test_find_user_dlssnr_discovers_nested_dll(self):
         with tempfile.TemporaryDirectory() as tmp:
