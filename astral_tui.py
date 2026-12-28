@@ -66,6 +66,11 @@ DLSS_SWAP_BASE_CHOICES = [
     ("Manter atual (não trocar DLL)", "keep"),
     ("Mais recente (manifesto oficial)", "latest"),
 ]
+DLSS_SWAP_SCOPE_CHOICES = [
+    ("Upscaler + Frame Generation", "all"),
+    ("Somente Upscaler (nvngx_dlss / dlssd)", "sr"),
+    ("Somente Frame Generation (nvngx_dlssg)", "fg"),
+]
 FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
@@ -328,7 +333,11 @@ class AstralApp(App[None]):
     #drv-status { color: $foreground-muted; margin-top: 0; }
     #dlss-swap-heading, #fsr-swap-heading { margin-top: 1; color: $warning; text-style: bold; }
     #dlss-swap-status, #fsr-swap-status { color: $foreground-muted; margin-top: 0; }
-    #dlss-swap-box { height: auto; }
+    #dlss-swap-box {
+        height: auto; padding: 0 1; margin-top: 1;
+        border: solid $warning 50%;
+    }
+    #dlss-swap-hint { color: $foreground-muted; margin-bottom: 1; }
     #fsr-swap-box { height: auto; display: none; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
@@ -493,19 +502,26 @@ class AstralApp(App[None]):
                                 yield Static(Text("Driver NVIDIA (aion2.exe): abra esta aba para consultar.", style=MUTED), id="drv-status")
                             with Vertical(id="dlss-swap-box"):
                                 yield Static("3. DLSS 4.5+ Swapper — In-Game Replace (DLL oficial, com backup)", id="dlss-swap-heading")
+                                yield Static(
+                                    "Troca somente DLLs oficiais do AION 2. O jogo precisa estar fechado; cada troca cria um backup .dlsss.",
+                                    id="dlss-swap-hint",
+                                )
                                 with Horizontal(classes="dlss-row"):
                                     with Vertical(classes="dlss-col"):
-                                        yield Static("DLL Upscaler (nvngx_dlss / dlssd)", classes="field-label")
+                                        yield Static("Escopo da troca", classes="field-label")
+                                        yield Select(DLSS_SWAP_SCOPE_CHOICES, value="all", id="dlss-swap-scope", allow_blank=False)
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Upscaler (nvngx_dlss / dlssd)", classes="field-label")
                                         yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-dll-version", allow_blank=False)
                                     with Vertical(classes="dlss-col"):
-                                        yield Static("DLL Frame Gen (nvngx_dlssg)", classes="field-label")
+                                        yield Static("Frame Gen (nvngx_dlssg)", classes="field-label")
                                         yield Select(DLSS_SWAP_BASE_CHOICES, value="keep", id="dlss-fg-dll-version", allow_blank=False)
                                 with Horizontal(classes="toolbar"):
-                                    yield Button("Replace Última 4.5+", id="dlss-swap-latest", compact=True, variant="warning")
+                                    yield Button("Replace última oficial", id="dlss-swap-latest", compact=True, variant="warning")
                                     yield Button("Carregar versões", id="dlss-swap-load", compact=True)
-                                    yield Button("Baixar e trocar DLLs", id="dlss-swap-apply", compact=True, variant="primary")
-                                    yield Button("Restaurar originais", id="dlss-swap-restore", compact=True)
-                                yield Static(Text("DLLs DLSS no jogo: abra esta aba ou clique em Carregar versões.", style=MUTED), id="dlss-swap-status")
+                                    yield Button("Replace selecionado", id="dlss-swap-apply", compact=True, variant="primary")
+                                    yield Button("Restaurar .dlsss", id="dlss-swap-restore", compact=True)
+                                yield Static(Text("Abra a aba para ler DLLs instaladas; Carregar versões consulta o manifesto oficial.", style=MUTED), id="dlss-swap-status")
                             with Vertical(id="fsr-swap-box"):
                                 yield Static("AMD FSR 4.x Swapper oficial (GPUOpen signedbin | cuidado com NCGuard)", id="fsr-swap-heading")
                                 yield Select(FSR_SWAP_CHOICES, value="v2.4.0", id="fsr-sdk-version", allow_blank=False)
@@ -1280,26 +1296,45 @@ class AstralApp(App[None]):
 
         self.run_worker(work, thread=True)
 
+    def _selected_swap_scope(self) -> str:
+        value = self.query_one("#dlss-swap-scope", Select).value
+        return value if value in {"all", "sr", "fg"} else "all"
+
+    @staticmethod
+    def _swap_scope_label(scope: str) -> str:
+        return {
+            "all": "Upscaler + Frame Generation",
+            "sr": "somente Upscaler",
+            "fg": "somente Frame Generation",
+        }.get(scope, "Upscaler + Frame Generation")
+
     def _selected_swap_versions(self) -> dict[str, str]:
+        scope = self._selected_swap_scope()
         sr = self.query_one("#dlss-dll-version", Select).value
         fg = self.query_one("#dlss-fg-dll-version", Select).value
         targets: dict[str, str] = {}
-        if isinstance(sr, str) and sr != "keep":
+        if scope in {"all", "sr"} and isinstance(sr, str) and sr != "keep":
             targets["dlss"] = sr
             targets["dlss_d"] = sr
-        if isinstance(fg, str) and fg != "keep":
+        if scope in {"all", "fg"} and isinstance(fg, str) and fg != "keep":
             targets["dlss_g"] = fg
         return targets
 
     @on(Button.Pressed, "#dlss-swap-latest")
     def on_dlss_swap_latest(self) -> None:
-        for sel_id in ("#dlss-dll-version", "#dlss-fg-dll-version"):
-            sel = self.query_one(sel_id, Select)
-            with sel.prevent(Select.Changed):
-                sel.value = "latest"
-        self._confirm_and_swap_dlls({"dlss": "latest", "dlss_d": "latest", "dlss_g": "latest"})
+        scope = self._selected_swap_scope()
+        targets: dict[str, str] = {}
+        if scope in {"all", "sr"}:
+            with self.query_one("#dlss-dll-version", Select).prevent(Select.Changed):
+                self.query_one("#dlss-dll-version", Select).value = "latest"
+            targets.update({"dlss": "latest", "dlss_d": "latest"})
+        if scope in {"all", "fg"}:
+            with self.query_one("#dlss-fg-dll-version", Select).prevent(Select.Changed):
+                self.query_one("#dlss-fg-dll-version", Select).value = "latest"
+            targets["dlss_g"] = "latest"
+        self._confirm_and_swap_dlls(targets, scope)
 
-    def _confirm_and_swap_dlls(self, targets: dict[str, str]) -> None:
+    def _confirm_and_swap_dlls(self, targets: dict[str, str], scope: str | None = None) -> None:
         if self._swap_busy:
             self.notify("Aguarde a operação do DLSS Swapper terminar.", severity="warning")
             return
@@ -1310,13 +1345,15 @@ class AstralApp(App[None]):
         if "dlss_g" in targets:
             v = targets["dlss_g"]
             lines.append(f"- Frame Gen (dlssg): {'mais recente' if v == 'latest' else f'v{v}'}")
+        selected_scope = scope or self._selected_swap_scope()
         warning = (
+            f"Escopo: {self._swap_scope_label(selected_scope)}\n"
             "Baixar e substituir:\n" + "\n".join(lines) + "\n"
-            "Cria backup .dlsss (não sobrescreve backup existente) e valida MD5 + assinatura NVIDIA.\n"
-            "ATENÇÃO: trocar DLLs na pasta do AION 2 pode ser bloqueado/sinalizado pelo anti-cheat NCGuard."
+            "Jogo fechado. Cria backup .dlsss e valida MD5 + assinatura NVIDIA.\n"
+            "NCGuard pode bloquear ou sinalizar a troca; nenhuma proteção do Windows é desativada."
         )
         self.push_screen(
-            ConfirmScreen("DLSS Swapper — confirmar troca de DLLs", warning, "Baixar e trocar", "Cancelar"),
+            ConfirmScreen("DLSS Swapper — confirmar In-Game Replace", warning, "Baixar e trocar", "Cancelar"),
             lambda ok: ok and self._start_dlss_swap(targets),
         )
 
@@ -1396,11 +1433,15 @@ class AstralApp(App[None]):
 
     @on(Button.Pressed, "#dlss-swap-apply")
     def on_dlss_swap_apply(self) -> None:
+        scope = self._selected_swap_scope()
         targets = self._selected_swap_versions()
         if not targets:
-            self.notify("Escolha uma versão de Upscaler e/ou Frame Gen antes de trocar.", severity="warning")
+            self.notify(
+                f"Escolha a versão do escopo «{self._swap_scope_label(scope)}» antes de trocar.",
+                severity="warning",
+            )
             return
-        self._confirm_and_swap_dlls(targets)
+        self._confirm_and_swap_dlls(targets, scope)
 
     @on(Button.Pressed, "#dlss-swap-restore")
     def on_dlss_swap_restore(self) -> None:

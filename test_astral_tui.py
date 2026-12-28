@@ -109,6 +109,21 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 # DLSS 4.5+ Swapper visível por padrão + escolha explícita: Driver NVIDIA vs In-Game Replace
                 self.assertEqual("keep", app.query_one("#dlss-dll-version").value)
                 self.assertEqual("keep", app.query_one("#dlss-fg-dll-version").value)
+                self.assertEqual("all", app.query_one("#dlss-swap-scope").value)
+                app.query_one("#dlss-swap-scope").value = "sr"
+                await pilot.pause()
+                with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=[]) as latest_mock:
+                    app.query_one("#dlss-swap-latest").scroll_visible(animate=False)
+                    await pilot.pause()
+                    await pilot.click("#dlss-swap-latest")
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, tui.ConfirmScreen)
+                    self.assertEqual("latest", app.query_one("#dlss-dll-version").value)
+                    self.assertEqual("keep", app.query_one("#dlss-fg-dll-version").value)
+                    await pilot.click("#no")
+                    await pilot.pause()
+                    latest_mock.assert_not_called()
+                app.query_one("#dlss-swap-scope").value = "all"
                 app.query_one("#dlss-preset").value = "dlss310_quality_k"
                 await pilot.pause()
 
@@ -117,6 +132,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     tui.nvidia_drs, "set_aion2_dlss_profile",
                     return_value={"sr_enable": 1, "sr_preset": 11, "fg_enable": 1, "fg_preset": tui.nvidia_drs.PRESET_LATEST},
                 ) as auto_drv_mock:
+                    app.query_one("#dlss-apply-driver").scroll_visible(animate=False)
+                    await pilot.pause()
                     await pilot.click("#dlss-apply-driver")
                     await pilot.pause()
                     self.assertEqual("dlss310_quality_k", mgr.state["dlss"]["profile"])
@@ -124,6 +141,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
 
                 # 2) Escolha: Aplicar In-Game Replace (#dlss-apply-replace -> última versão DLSS 4.5+)
                 with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlss.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
+                    app.query_one("#dlss-apply-replace").scroll_visible(animate=False)
+                    await pilot.pause()
                     await pilot.click("#dlss-apply-replace")
                     await pilot.pause()
                     self.assertIsInstance(app.screen, tui.ConfirmScreen)
