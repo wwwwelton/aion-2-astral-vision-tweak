@@ -48,6 +48,12 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 - **Driver NVIDIA:** usa NVAPI/DRS no perfil oficial `aion2.exe`, sem substituir DLLs do jogo.
 - **Plugin Unreal:** não há plugin oficial seguro embutido neste projeto. O instalador não injeta DLLs, não cria `d3d12.dll` e não contorna anti-cheat.
 
+### Release e OTA
+
+A release oficial publica dois assets equivalentes: o `AstralVision.exe` avulso e o `AstralVision.zip`. Ambos contêm o mesmo executável onefile assinado; o ZIP acrescenta apenas `INSTALL-WINDOWS.txt`. O botão **Atualizar (OTA)** prefere o ZIP, valida o hash e a assinatura, extrai o binário e copia para uma pasta estável antes de reiniciar.
+
+Use sempre os links de **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)** ou `latest/download`. Não use DLLs, patches ou arquivos baixados de mirrors para contornar SmartScreen ou o anti-cheat.
+
 #### Opção B — Executar diretamente via código-fonte (Python)
 
 ```powershell
