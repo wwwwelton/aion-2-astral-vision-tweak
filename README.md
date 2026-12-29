@@ -32,8 +32,7 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 **[Baixar a versão mais recente (AstralVision.zip)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.zip)**
 
-- O ZIP contém um único `AstralVision.exe` assinado e as instruções de instalação. Perfis, DLSS Swapper, driver NVIDIA e opções UE 5.3 ficam embutidos no executável; o OTA extrai e copia o binário para uma pasta `AstralVision` estável.
-- Também há um [executável avulso](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe) para quem preferir. Ambos não precisam instalar Python.
+- O ZIP contém a pasta portátil **standalone** (`AstralVision.exe` assinado + `python314.dll` + módulos nativos + `profiles/` + instruções), sem empacotador autoextraível `onefile` (evitando falsos-positivos heurísticos do Windows Defender e abrindo instantaneamente sem descompactar em `%TEMP%`). Não precisa instalar Python.
 - Todas as versões e notas de lançamento ficam em **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)**.
 - Para conferir a autenticidade antes de abrir:
   ```powershell
@@ -50,7 +49,7 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 ### Release e OTA
 
-A release oficial publica dois assets equivalentes: o `AstralVision.exe` avulso e o `AstralVision.zip`. Ambos contêm o mesmo executável onefile assinado; o ZIP acrescenta apenas `INSTALL-WINDOWS.txt`. O botão **Atualizar (OTA)** prefere o ZIP, valida o hash e a assinatura, extrai o binário e copia para uma pasta estável antes de reiniciar.
+A release oficial publica o pacote `AstralVision.zip` compilado em modo **Nuitka standalone** (sem empacotador autoextraível `onefile`), com `AstralVision.exe` assinado + `INSTALL-WINDOWS.txt`. O botão **Atualizar (OTA)** baixa o `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra Zip Slip, confere o certificado oficial no `AstralVision.exe` e copia todo o conteúdo para a pasta `AstralVision` estável antes de reiniciar.
 
 Use sempre os links de **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)** ou `latest/download`. Não use DLLs, patches ou arquivos baixados de mirrors para contornar SmartScreen ou o anti-cheat.
 
@@ -517,7 +516,7 @@ Requisitos: Windows, Python 3.14, PowerShell 7 (`pwsh`) e Visual Studio Build To
 ./build.ps1
 ```
 
-O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild` (pulando `pip install` quando `.deps.stamp` já confere), embute todas as pastas `[0-9W]-*` (incluindo os bundles `GameUserSettings.ini`/`Scalability.ini` de `7-` e `W-`), os arquivos `.txt` de opção e o certificado público, compila com Nuitka em modo `--onefile` e assina o `AstralVision.exe`. Pushes na branch `main` geram automaticamente releases `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml).
+O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild` (pulando `pip install` quando `.deps.stamp` já confere), embute todas as pastas `[0-9W]-*` (incluindo os bundles `GameUserSettings.ini`/`Scalability.ini` de `7-` e `W-`), os arquivos `.txt` de opção, compila com Nuitka em modo `--mode=standalone`, assina o `AstralVision.exe` e gera `AstralVision.zip`. Pushes na branch `main` geram automaticamente releases `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml).
 
 ---
 

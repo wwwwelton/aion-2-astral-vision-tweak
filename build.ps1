@@ -114,12 +114,12 @@ if ($Stage -ne "Sign") {
     foreach ($Mod in $WidgetModules) {
         $IncludeArgs += "--include-module=$Mod"
     }
-    $OneFile = Join-Path $Output $ExeName
-    if (Test-Path -LiteralPath $OneFile) {
-        Remove-Item -LiteralPath $OneFile -Force
+    $DistDir = Join-Path $Output "astral_vision.dist"
+    if (Test-Path -LiteralPath $DistDir) {
+        Remove-Item -LiteralPath $DistDir -Recurse -Force
     }
     & $VenvPython -m nuitka `
-        --mode=onefile `
+        --mode=standalone `
         --msvc=latest `
         --assume-yes-for-downloads `
         --windows-console-mode=force `
@@ -187,8 +187,9 @@ if ($CertThumbprint) {
     }
 }
 
-# --- Assinatura do único executável; o ZIP contém apenas o binário e as instruções
-$Built = Join-Path $Output $ExeName
+# --- Assinatura na pasta standalone (sem stub empacotador onefile) e geração do AstralVision.zip oficial
+$DistDir = Join-Path $Output "astral_vision.dist"
+$Built = Join-Path $DistDir $ExeName
 if (-not (Test-Path -LiteralPath $Built)) {
     throw "Executável compilado não encontrado em: $Built"
 }
@@ -206,25 +207,16 @@ if (-not $Signature.TimeStamperCertificate) {
 }
 
 $InstallNotes = @(
-    "Astral Vision - pacote Windows oficial",
+    "Astral Vision - pacote Windows oficial (standalone)",
+    "Extraia todos os arquivos desta pasta juntos antes de abrir AstralVision.exe.",
     "Verifique a assinatura antes de executar:",
     "  Get-AuthenticodeSignature .\AstralVision.exe | Format-List Status,SignerCertificate",
-    "O assinante oficial deve ser CN=Astral Vision - Release.",
-    "Se o SmartScreen bloquear, use Mais informações > Executar assim mesmo somente após conferir a origem e a assinatura.",
+    "O assinante oficial das releases deve ser CN=Astral Vision - Release.",
+    "Se o SmartScreen avisar sobre certificado autoassinado, confira o thumbprint oficial antes de executar.",
     "Não desative SmartScreen, Defender ou políticas do Windows para instalar este pacote.",
-    "O OTA extrai este ZIP e copia o conteúdo para uma pasta AstralVision estável; não substitui DLLs do sistema."
+    "O OTA extrai este ZIP e copia o conteúdo completo para a pasta AstralVision estável."
 )
-$PackageDir = Join-Path $BuildDir "AstralVision-package"
-if (Test-Path -LiteralPath $PackageDir) {
-    Remove-Item -LiteralPath $PackageDir -Recurse -Force
-}
-$null = New-Item -ItemType Directory -Path $PackageDir
-$InstallNotes | Set-Content -LiteralPath (Join-Path $PackageDir "INSTALL-WINDOWS.txt") -Encoding utf8
-$ExePackagePath = Join-Path $PackageDir $ExeName
-Copy-Item -LiteralPath $Built -Destination $ExePackagePath -Force
-
-$ReleaseExePath = Join-Path $PSScriptRoot $ExeName
-Copy-Item -LiteralPath $Built -Destination $ReleaseExePath -Force
+$InstallNotes | Set-Content -LiteralPath (Join-Path $DistDir "INSTALL-WINDOWS.txt") -Encoding utf8
 
 $ZipPath = Join-Path $PSScriptRoot "AstralVision.zip"
 if (Test-Path -LiteralPath $ZipPath) {
@@ -232,14 +224,13 @@ if (Test-Path -LiteralPath $ZipPath) {
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
-    $PackageDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false
+    $DistDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false
 )
 
 [pscustomobject]@{
     PacoteZip  = $ZipPath
     TamanhoMB  = [math]::Round((Get-Item $ZipPath).Length / 1MB, 1)
     Executavel = $Built
-    ExecutavelRelease = $ReleaseExePath
     Assinante  = $Cert.Subject
     Thumbprint = $Cert.Thumbprint
     Carimbo    = $Signature.TimeStamperCertificate.Subject
