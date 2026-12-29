@@ -2,7 +2,7 @@
 
 Instalador gráfico de terminal (**TUI moderna em Textual**) para aplicar perfis de desempenho, PvP massivo e qualidade máxima (baseados no [Astral Vision](https://www.nexusmods.com/aion2/mods/3), presets `PerfMod` e configurações extraídas dos pacotes do cliente UE `5.3.0`) no **AION 2 Global da Steam**.
 
-Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7` e `W`), oferece camada independente de **DLSS / Multi Frame Generation (`8.6.0-NGX310.6.0`)**, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback.
+Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7`, `W`, `LI` e `R5`), oferece camada independente em **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`) com escolha entre **Aplicar INI**, **No Driver NVIDIA** e **In-Game Replace 4.5+**, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback e **auto-updater OTA via ZIP**.
 
 ---
 
@@ -11,10 +11,10 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 - [Tutorial: como baixar e instalar](#tutorial-como-baixar-e-instalar)
 - [Como usar a interface (atalhos e abas)](#como-usar-a-interface-atalhos-e-abas)
 - [Guia rápido: qual perfil escolher?](#guia-rápido-qual-perfil-escolher)
-- [Definições de cada perfil (`0` a `7` e `W`)](#definições-de-cada-perfil-0-a-7-e-w)
+- [Definições de cada perfil (`0` a `7`, `R5`, `LI`, `PT` e `W`)](#definições-de-cada-perfil-0-a-7-r5-li-pt-e-w)
 - [Guia das variantes (`TSR`/`TAA`, sombras, nuvens e Lumen)](#guia-das-variantes-tsrtaa-sombras-nuvens-e-lumen)
 - [Opções extras (`Opções [F1]`)](#opções-extras-opções-f1)
-- [DLSS 5, plugin embutido (`8.6.0-NGX310.6.0`) e camada DLSS (`DLSS [F2]`)](#dlss-5-plugin-embutido-860-ngx31060-e-camada-dlss-dlss-f2)
+- [DLSS 4.5, DLSS Clássico, FSR e Swapper (`DLSS / DLSS 4.5 / FSR [F2]`)](#dlss-45-dlss-clássico-fsr-e-swapper-dlss--dlss-45--fsr-f2)
 - [Steam Launch Options (`Dicas [F6]`)](#steam-launch-options-dicas-f6)
 - [Memória da GPU e tecla `N`](#memória-da-gpu-e-tecla-n)
 - [Backups, somente leitura e outros `.ini`](#backups-somente-leitura-e-outros-ini)
@@ -40,16 +40,16 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
   ```
   O assinante oficial deve ser `CN=Astral Vision - Release` com thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`. Se o SmartScreen bloquear, confirme a assinatura e a origem; não desative SmartScreen/Defender nem use patches para contornar a proteção.
 
-### Modos DLSS / Unreal Engine 5.3
+### Modos de Upscaler / Unreal Engine 5.3 (`DLSS / DLSS 4.5 / FSR [F2]`)
 
-- **Engine.ini / UE 5.3:** `Aplicar INI` grava apenas configurações suportadas no `Engine.ini`; não injeta plugin nem altera o executável do jogo.
-- **In-Game Replace:** o DLSS Swapper baixa DLLs oficiais do manifesto, verifica MD5 e assinatura NVIDIA, cria `.dlsss` e exige o jogo fechado. O NCGuard pode bloquear ou sinalizar a troca.
-- **Driver NVIDIA:** usa NVAPI/DRS no perfil oficial `aion2.exe`, sem substituir DLLs do jogo.
-- **Plugin Unreal:** não há plugin oficial seguro embutido neste projeto. O instalador não injeta DLLs, não cria `d3d12.dll` e não contorna anti-cheat.
+- **`Aplicar INI` (Engine.ini / UE 5.3):** grava apenas CVars suportadas no `Engine.ini` (`[SystemSettings]`, `[ConsoleVariables]`, `[StreamingSettings]` e DX12); não injeta plugins nem altera binários do jogo.
+- **`No Driver NVIDIA` (NVAPI / DRS):** aplica o perfil `Engine.ini` e configura as predefinições de **Super Resolution (`A`–`O` / Mais recente)** e **Frame Generation (`A`/`B`/`C` / Mais recente)** diretamente no perfil oficial `aion2.exe` do driver NVIDIA, sem substituir DLLs do jogo (recomendado com NCGuard).
+- **`In-Game Replace 4.5+` (DLSS Swapper integrado):** visível por padrão em `[F2]`, permite escolher o escopo (`Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`), baixa DLLs oficiais do manifesto `beeradmoore/dlss-swapper`, valida **MD5** e **assinatura Authenticode da NVIDIA**, cria backup `.dlsss` e exige o jogo fechado. *(Opcionalmente, com o switch de opções avançadas ativo em `Opções [F1]`, exibe também o **AMD FSR 4.x Swapper** oficial `GPUOpen FidelityFX-SDK v2.4.0` com validação Authenticode AMD e backup `.fsrbak`.)* **Aviso:** o NCGuard pode bloquear ou sinalizar trocas de DLL na pasta do jogo.
+- **Sem hooks / overlays / DLSS 5 falso:** não há DLSS 5 neste cliente UE 5.3.0; o instalador não injeta DLLs (`dxgi.dll`/`d3d12.dll`), não roda overlays e não contorna o anti-cheat.
 
 ### Release e OTA
 
-A release oficial publica o pacote `AstralVision.zip` compilado em modo **Nuitka standalone** (sem empacotador autoextraível `onefile`), com `AstralVision.exe` assinado + `INSTALL-WINDOWS.txt`. O botão **Atualizar (OTA)** baixa o `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra Zip Slip, confere o certificado oficial no `AstralVision.exe` e copia todo o conteúdo para a pasta `AstralVision` estável antes de reiniciar.
+A release oficial publica o pacote `AstralVision.zip` compilado em modo **Nuitka standalone** (sem empacotador autoextraível `onefile`), contendo `AstralVision.exe` assinado, runtime Python/módulos nativos, `profiles/` e `INSTALL-WINDOWS.txt`. O botão **Atualizar** abre uma barra de progresso em tempo real, baixa o `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra *Zip Slip*, confere o certificado oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`) no `AstralVision.exe`, aguarda o encerramento completo do processo e sincroniza toda a pasta `AstralVision` estável (criando atalho `AstralVision.lnk` quando necessário) antes de reabrir automaticamente.
 
 Use sempre os links de **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)** ou `latest/download`. Não use DLLs, patches ou arquivos baixados de mirrors para contornar SmartScreen ou o anti-cheat.
 
@@ -74,7 +74,7 @@ python astral_vision.py
    - Isso acontece porque o executável usa um certificado autoassinado fixo (veja [Assinatura digital](#assinatura-digital)).
 4. **Backup inicial e certificado:**
    - Ao abrir com o jogo fechado, o instalador cria automaticamente o arquivo `Engine.ini.original.bak` ao lado do `Engine.ini` original.
-   - Se desejar remover futuros avisos do SmartScreen neste usuário Windows, aceite instalar o certificado público no aviso inicial (ou depois na aba **Assinatura**). Se preferir, escolha **Mais tarde** — todas as funções funcionam normalmente sem instalar o certificado.
+   - Se desejar remover futuros avisos do SmartScreen neste usuário Windows, aceite instalar o certificado público no aviso inicial (ou depois na aba **Segurança**). Se preferir, escolha **Mais tarde** — todas as funções funcionam normalmente sem instalar o certificado.
 5. **Escolha e instale um perfil:**
    - No painel esquerdo **Perfis (0-7, W)**, os perfis já aparecem organizados e expandidos em 3 grupos:
      - **Desempenho & PvP:** `0- PerfMod` (4 tiers), `PT- Potato Mode` (3 variantes), `W- Mass PvP Max Vision` e `LI- CPU Low IPC Tunning`
@@ -84,7 +84,7 @@ python astral_vision.py
    - Clique em **Instalar [I]** ou pressione a tecla **`I`**. Só um perfil fica ativo por vez: instalar outro substitui o anterior limpo a partir do backup original.
 6. **Ajustes finais opcionais e inicialização:**
    - Marque opções extras na aba **Opções [F1]** (se necessário).
-   - Se usar GPU NVIDIA RTX, configure ou deixe padrão em **DLSS [F2]**.
+   - Se usar GPU NVIDIA RTX ou AMD Radeon, configure Upscaler e Frame Generation separados em **DLSS / DLSS 4.5 / FSR [F2]** (escolhendo entre `Aplicar INI`, `No Driver NVIDIA` ou `In-Game Replace 4.5+`).
    - Na aba **Dicas [F6] → Steam Launch Options**, escolha o preset do seu processador, clique em **Copiar** e cole em **Steam > AION 2 > Propriedades > Geral > Opções de inicialização**.
    - Inicie o jogo normalmente pela Steam.
 
@@ -96,17 +96,17 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 
 | Tecla / Aba | Ação |
 |---|---|
-| `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis (0-7, W)** e expande variantes |
+| `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis** (`Desempenho & PvP`, `Qualidade & Realismo`, `Perfis Clássicos (1-5)`) e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
-| `F1` | Aba **Opções**: ativa/desativa ajustes extras (`A`, `L`, `G`, `F`, `DL`, `S`, `@C`, `CPU`, `H`, `J`, `K`, `O`, `T`, `X`, `Y`, `Z`, `M`, `N`) fora dos perfis ou combinados a eles |
-| `F2` | Aba **DLSS / FSR**: seleciona Upscaler, escala, modelo, distância e Frame Generation; no **DLSS 4.5+ Replace** define o escopo `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`, carrega versões do manifesto e restaura backups `.dlsss` |
-| `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
-| `F4` | Aba **Outros INIs**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
-| `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e `-auto`), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
+| `F1` | Aba **Opções**: ativa/desativa ajustes extras fora dos perfis ou combinados a eles; possui switch *Mostrar opções duplicadas / experimentais* (que também libera o **AMD FSR 4.x Swapper** em `F2`) |
+| `F2` | Aba **DLSS / DLSS 4.5 / FSR**: filtra por família (`Todos` \| `DLSS 4.5` \| `DLSS` \| `FSR`), separa Upscaler e Frame Generation (`Off` / `DLSS FG 2x–6x` / `FSR FI 2x`) e permite aplicar via **Aplicar INI**, **No Driver NVIDIA** (NVAPI/DRS `aion2.exe`) ou **In-Game Replace 4.5+** (DLSS Swapper com escopo `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`, manifesto oficial e restauração `.dlsss`) |
+| `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*`/`amd_fidelityfx*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
+| `F4` | Aba **Avançado**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
+| `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e até 10 `-auto` recentes), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
 | `F6` | Aba **Dicas**: lê os guias do app e copia **Steam Launch Options** ou textos inteiros para a área de transferência |
-| `F7` | Aba **Windows**: ativa o **Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do sistema e aplica/reverte otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` para abrir sempre em prioridade **Alta/High** via IFEO, ativa HAGS, MMCSS Games; HVCI/VBS e mitigações Spectre/Meltdown só são desligados se os switches forem marcados, com UAC e reinicialização) |
-| Aba **Assinatura** | Exibe status da assinatura do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
-| **Atualizar (OTA)** | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): verifica a release mais recente, prefere `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra Zip Slip e confere o thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`). Copia o único `AstralVision.exe` para uma pasta estável e reinicia; usa o EXE avulso como fallback. Não desativa SmartScreen/Defender. Também disponível via `--check-update` e `--update`. |
+| `F7` | Aba **Windows**: ativa o **Modo Turbo / Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do PC e aplica/desfaz otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` em prioridade **Alta/High** via IFEO, ativa HAGS e MMCSS Games; switches de **HVCI/Isolamento de Núcleo** e **mitigações Spectre/Meltdown** são opt-in/desmarcados por padrão) |
+| Aba **Segurança** | Exibe status da assinatura digital do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
+| **Atualizar** (OTA) | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): exibe barra de progresso ao vivo, baixa `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra *Zip Slip*, confere o thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`), sincroniza toda a pasta standalone `AstralVision` (com fallback para `.exe` avulso em releases antigas) e reabre o app automaticamente. Também disponível via `--check-update` e `--update`. |
 | `P` | Alterna `Engine.ini` como **somente leitura** |
 | `B` | Cria um backup manual com timestamp do `Engine.ini` |
 | `R` | Restaura o backup selecionado na aba **Backups [F5]** |
@@ -129,12 +129,13 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | **PvP massivo / cercos com visão máxima (`10x`)** | `W- Mass PvP Max Vision` | Visão `10x` e máximo de jogadores visíveis (sem limite `MeshVisible`), animações paralelas (`a.ParallelAnim*=1`), sem sombras/Lumen/nuvens e preservando efeitos de combate |
 | **Modularidade clássica** (escolher Lumen, sombras e nuvens à mão) | `3- Normal`, `4- High` ou `5- Very High` | Permite combinar `Lumen ON/OFF`, `Astral/Default Shadows`, `Astral/Volumetric Clouds` e `TSR/TAA` |
 | **Só limpar efeitos borrados do visual padrão** | `6- Clear Visuals` | Mantém iluminação e sombras originais do jogo; desliga apenas DoF, Motion Blur, granulação e aberração cromática |
-| **RTX 5070 12 GB — máxima qualidade + fluido sem stutter + visão máx.** | `R5- RTX 5070 Ultra Smooth` | Lumen GI/Reflections + VSM otimizados p/ 12 GB VRAM, **DLSS 4.5 (310.6, Modelo M) + Ray Reconstruction + FG 2x + Reflex ON**, anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima de mobs/NPCs/players (`6000/140/-1`) |
+| **RTX 5070 12 GB — máxima qualidade + fluido sem stutter + visão máx.** | `R5- RTX 5070 Ultra Smooth` | Lumen GI/Reflections + VSM otimizados p/ 12 GB VRAM, **DLSS 4.5 (310.6+, Modelo M) + FG 2x + Reflex ON**, anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima de mobs/NPCs/players (`6000/140/-1`) |
+| **Xeon E5-2699 v3 / X99 (muitos núcleos, baixo IPC)** | `LI- CPU Low IPC Tunning` | Anti-stutter dedicado p/ PCIe 3.0/DDR4-2133 (streaming amortizado, PSO async, GC paralelo nos 18 núcleos), trava `Scalability.ini` contra pets/IK/ragdoll e preserva visão máxima de players (`6000/140/-1`) |
 | **Qualidade fotográfica / capturas / PC topo de linha** | `7- Ultra Realistic` (+ `Ultra Realistic DLSS (310.6)` em `F2` ou `[DL]` em `F1`, modelo `M`) | Aplica configurações `@Cine` da UE 5.3 + cliente AION 2 (`MaterialQualityLevel=4`, `AIS`, `FluidFlux`, `HairStrands.DeepShadow=1`, Lumen Cinematic); alto custo de GPU |
 
 ---
 
-## Definições de cada perfil (`0` a `7` e `W`)
+## Definições de cada perfil (`0` a `7`, `R5`, `LI`, `PT` e `W`)
 
 | Perfil | Tipo | Arquivos modificados | Resumo técnico |
 |---|---|---|---|
@@ -146,6 +147,8 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | **5. Very High** | 8 variantes combináveis | `Engine.ini` | **Lumen + Nanite ativos**, controle de cabelo/sombras de contato devolvido ao jogo e reflexos até roughness `0,4` |
 | **6. Clear Visuals** | Único | `Engine.ini` | Remove apenas Depth of Field, Motion Blur, granulação e aberração cromática, com ajuste de pools |
 | **7. Ultra Realistic** | Bundle `@Cine` completo | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Lumen Cinematic, VSM 8/8, `MaterialQualityLevel=4`, vegetação/grama densas, AIS 1024 px, FluidFlux, TSR + FG 3x |
+| **R5. RTX 5070 Ultra Smooth** | Bundle 12 GB Blackwell | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Texturas `@Cine` (pool até 8 GB), Lumen + VSM 2048, DLSS 4.5 Modelo M + FG 2x, anti-stutter e visão máxima (`6000/140/-1`) |
+| **LI. CPU Low IPC Tunning** | Bundle Xeon / X99 anti-stutter | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Streaming amortizado, PSO async, GC paralelo, trava de `Scalability.ini` e visão máxima de players sem sobrecarga de CPU |
 | **PT. Potato Mode** | 3 variantes (`Potato Mode`, `Semi-Potato`, `Potato-Massive`) | `Engine.ini` | Base comunitária do Reddit `r/Aion2` sem sombras/AO/efeitos/AA (`Semi-Potato` melhora texturas; `Potato-Massive` adiciona Mass Combat `10x` + corte de rigs/CPU para multidões) |
 | **W. Mass PvP Max Vision** | Bundle PvP UE 5.3 + AION 2 | `Engine.ini`, `GameUserSettings.ini`, `Scalability.ini` | Visão `10x`, máximo de players, `a.ParallelAnim*=1`, PSO fix e corte de rigs/sombras/Lumen para 1% lows altos |
 
@@ -325,7 +328,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `X` | [Experimental.txt](Experimental.txt) | Menos travadas e nitidez extra (`CreateShadersOnLoad=1`, `KeepLowLevel=1`, `gc=120s`, `MaxAnisotropy=16`) — use com 8 GB+ VRAM |
 | `Y` | [Experimental UE5.txt](Experimental%20UE5.txt) | Teste A/B UE 5.3: `r.PSOPrecache.Resources=1`, `r.Lumen.AsyncCompute=1`, `r.Lumen.Reflections.RadianceCache=1` |
 | `Z` | [Experimental Shader Compile.txt](Experimental%20Shader%20Compile.txt) | Pré-compilação / lotes agressivos de PSO e threads em `[SystemSettings]` (pode elevar CPU, RAM e tempo de carga) |
-| `M` | [Experimental Movement.txt](Experimental%20Movement.txt) | Movimentação / latência / desativa smoothing/acessibilidade de teclado da aplicação (6 chaves de cast não confirmadas no AION 2) |
+| `M` | [Experimental Movement.txt](Experimental%20Movement.txt) | Movimentação / latência / desativa smoothing/acessibilidade de teclado da aplicação (somente chaves reais da UE 5.3) |
 
 ### Detalhes e compatibilidade dos extras
 
@@ -353,33 +356,37 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 
 ---
 
-## DLSS 5, plugin embutido (`8.6.0-NGX310.6.0`) e camada DLSS (`DLSS [F2]`)
+## DLSS 4.5, DLSS Clássico, FSR e Swapper (`DLSS / DLSS 4.5 / FSR [F2]`)
 
-A [NVIDIA anunciou o AION 2 entre os jogos previstos para DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/), e na [entrevista de setembro de 2026](https://wccftech.com/aion-2-qa-dlss-5-console-cross-play/) o diretor confirmou que a integração ainda estava em desenvolvimento. Os arquivos do cliente Steam atual embarcam **UE `5.3.0`** com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1`): `nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction) e `nvngx_dlssg.dll` v`310.6.0.0` (DLSS 4.5 + Multi Frame Generation).
+O cliente Steam atual do AION 2 embarca **UE `5.3.0`** com o plugin NVIDIA **`8.6.0-NGX310.6.0`** (`Streamline 2.11.1` — `nvngx_dlss.dll`, `nvngx_dlssd.dll` e `nvngx_dlssg.dll` `v310.6.0.0`, DLSS 4.5 + Multi Frame Generation) e o plugin AMD FidelityFX (`amd_fidelityfx_upscaler_dx12.dll` `4.0.3.604` + `amd_fidelityfx_framegeneration_dx12.dll` `4.0.0.604`). *(A NVIDIA listou o AION 2 entre títulos futuros de DLSS 5, mas o cliente atual não possui DLSS 5 e todas as opções experimentais de DLSS 5 / overlays foram removidas para manter compatibilidade e segurança com o NCGuard.)*
 
-- **Sem necessidade de Steam Launch Options:** ao aplicar qualquer preset em **`DLSS / FSR [F2]`** (ou menu **`8`**), o Astral Vision grava as CVars diretamente em `[SystemSettings]` **e** `[ConsoleVariables]` do `Engine.ini`, além de `DefaultGraphicsRHI=DefaultGraphicsRHI_DX12` e `s.AsyncLoadingThreadEnabled=True` / `s.EventDrivenLoaderEnabled=True` / `s.UseBackgroundLevelStreaming=True` em `[/Script/Engine.StreamingSettings]` — sem precisar colar `-dpcvars` na Steam.
-- **Sem DLSS 5 por INI; troca de DLLs apenas opcional (DLSS Swapper):** por padrão, o instalador não altera nenhum binário do jogo. Na aba **`DLSS / FSR [F2]`**, você pode opcionalmente carregar o manifesto oficial do **`beeradmoore/dlss-swapper`** (`Carregar versões`), escolher **separadamente** a versão do **Upscaler** (`nvngx_dlss.dll` / `nvngx_dlssd.dll`) e do **Frame Generation** (`nvngx_dlssg.dll`) — ex.: `Mais recente` ou qualquer `310.x` — e baixar/substituir com verificação de **MD5** (ZIP e DLL), **assinatura Authenticode da NVIDIA** e backup **`.dlsss`** (compatível com o app DLSS Swapper, sem sobrescrever backup existente), além de botão **Restaurar (`.dlsss`)**. O menu mostra o escopo da operação: `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`; `Replace última oficial` altera apenas o escopo selecionado. **Aviso:** trocar DLLs na pasta do AION 2 pode ser bloqueado ou sinalizado pelo anti-cheat (NCGuard/`bb64.dll`); use por sua conta e risco.
-- **Camada independente (`DLSS [F2]`) ou extra (`[DL]` em `Opções [F1]`):** você pode aplicar `Ultra Realistic DLSS (310.6)` diretamente na aba **Opções [F1]** (`DL`) — inclusive **sem escolher um perfil gráfico** ou combinando com `@C` / `0`–`7` / `W` — ou escolher qualquer preset/customização na aba **DLSS [F2]** (ou menu `8` no fallback). Ao ativar, desmarca `G`, desliga FSR FI / FSR SR / XeSS SR e solicita Reflex ON (`1`) + VSync OFF.
+- **Separação por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`):** os botões no topo da aba **`DLSS / DLSS 4.5 / FSR [F2]`** filtram automaticamente os presets e modelos correspondentes:
+  - **`DLSS 4.5`:** presets Transformer de 2ª geração (`J`, `K`, `L`, `M`), overrides no driver NVIDIA e **DLSS 4.5+ Swapper (`310.9.x+`)**.
+  - **`DLSS`:** presets clássicos CNN (`A`–`F`, incluindo `DLSS Clássico (CNN): DLAA` e `Quality`) e perfis gerais do jogo (`PvP`, `Equilíbrio`, `PvE`, `Mass Combat`, `High Astral + Mass`).
+  - **`FSR`:** presets **AMD FSR 3.1/4** (`Native AA`, `Quality`, `Balanced`, `Performance`, `Ultra Performance`), **FSR 4 (`r.FidelityFX.FSR4.Enabled=1`)**, **FSR FI 2x** e modo híbrido **FSR Upscaler + DLSS FG `2x–6x`**.
+- **Sem necessidade de Steam Launch Options:** ao clicar em **`Aplicar INI`**, **`No Driver NVIDIA`** ou **`In-Game Replace 4.5+`**, o Astral Vision grava as CVars diretamente em `[SystemSettings]` **e** `[ConsoleVariables]` do `Engine.ini`, além de `DefaultGraphicsRHI=DefaultGraphicsRHI_DX12` e `s.AsyncLoadingThreadEnabled=True` / `s.EventDrivenLoaderEnabled=True` / `s.UseBackgroundLevelStreaming=True` em `[/Script/Engine.StreamingSettings]` — sem precisar colar `-dpcvars` na Steam.
+- **Três modos de aplicação em `[F2]` (usuário escolhe entre Driver NVIDIA ou Replace in-game):**
+  1. **`Aplicar INI`:** grava apenas o `Engine.ini` (100% fora da pasta de binários do jogo).
+  2. **`No Driver NVIDIA`:** aplica o `Engine.ini` e grava no perfil oficial `aion2.exe` do driver NVIDIA (via `nvapi64.dll` DRS) o modelo de **Super Resolution** e **Frame Generation (`A`/`B`/`C` / Mais recente)** — **sem tocar nas DLLs do jogo e seguro com NCGuard**.
+  3. **`In-Game Replace 4.5+` (DLSS Swapper integrado, visível por padrão):** permite definir o **Escopo da troca** (`Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`), consultar o manifesto oficial `beeradmoore/dlss-swapper` (`Carregar versões`) ou usar **`Replace última oficial`**, validando **MD5** (ZIP e DLL) + **assinatura Authenticode da NVIDIA**, salvando backup **`.dlsss`** (compatível com o DLSS Swapper e restaurável pelo botão **`Restaurar .dlsss`**). **Aviso:** substituir DLLs na pasta do AION 2 pode ser bloqueado ou sinalizado pelo NCGuard (`bb64.dll`); use por sua conta e risco.
+- **AMD FSR 4.x Swapper oficial opcional (`fsr_swapper.py`):** ao ativar *Mostrar opções duplicadas / experimentais* em **`Opções [F1]`**, a aba `[F2]` (em `Todos` ou `FSR`) exibe também o atualizador oficial das DLLs `amd_fidelityfx_*_dx12.dll` a partir do repositório oficial `GPUOpen-LibrariesAndSDKs/FidelityFX-SDK` (`v2.4.0` — FSR `4.1.2` / FG `4.0.0`), com validação de **assinatura Authenticode da AMD** e backup **`.fsrbak`**.
+- **Camada independente (`[F2]`) ou extra (`[DL]` em `Opções [F1]`):** você pode aplicar `Ultra Realistic DLSS (310.6)` diretamente na aba **Opções [F1]** (`DL`) — inclusive **sem escolher um perfil gráfico** ou combinando com `@C` / `0`–`7` / `R5` / `LI` / `W` — ou escolher qualquer preset/customização na aba **`DLSS / DLSS 4.5 / FSR [F2]`** (ou menu `8` no fallback). Ao ativar, desmarca `G`, desliga geradores concorrentes e solicita Reflex ON (`1`) + VSync OFF.
 
-| Preset DLSS | Super Resolution | Modelo SR | Frame Generation | Distância |
-|---|---|---|---|---|
-| **PvP** | Pelo jogo | NVIDIA App / jogo | Desligado | Sem override |
-| **Equilíbrio** | Pelo jogo | NVIDIA App / jogo | 2x (`Frames=1`) | Sem override |
-| **PvE** | Pelo jogo | NVIDIA App / jogo | 4x (`Frames=3`) | Sem override |
-| **Mass Combat** | Pelo jogo | NVIDIA App / jogo | Desligado | `2x` |
-| **High Astral + Mass Combat** | Pelo jogo | NVIDIA App / jogo | Até 6x (`Frames=5`) | `10x` (aplica base High Astral + vegetação 2x + SMRT 8/4) |
-| **Ultra Realistic DLSS (310.6)** | Quality (`66,67%`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
-| **DLSS 4.5 (310.6) DLAA** | DLAA (`100%`) | `K` (`11`) + OTA | Desligado | Sem override |
-| **DLSS 4.5 (310.6) Quality (K)** | Quality (`66,67%`) | `K` (`11`) + OTA | 2x (`Frames=1`) | Sem override |
-| **DLSS 4.5 (310.6) Balanced (M)** | Balanced (`58%`) | `M` (`13`) + OTA | 2x (`Frames=1`) | Sem override |
-| **DLSS 4.5 (310.6) Performance (M)** | Performance (`50%`) | `M` (`13`) + OTA | 3x (`Frames=2`) | Sem override |
-| **DLSS 4.5 (310.6) Ultra Perf (L)** | Ultra Performance (`33,33%`) | `L` (`12`) + OTA | 4x (`Frames=3`) | Sem override |
-| **FSR 3.1/4 Native AA / Quality** | Native AA (`100%`) ou Quality (`66,67%`) + RCAS (`CAS=0`, `Tonemapper.Sharpen=0`) + Reactive Mask completo | AMD FSR | Desligado (`FI=0`) | Sem override |
-| **FSR 3.1/4 Quality / Balanced / Perf / Ultra + FG** | `66,67%` / `58%` / `50%` / `33,33%` + RCAS + Reactive Mask completo | AMD FSR | **FSR FI 2x** (`FI=1`, `UIMode=1`, síncrono) | Sem override |
-| **FSR 4 (4.0.3 do cliente) Native AA / Quality / Quality + FG** | `100%` ou `66,67%` + `r.FidelityFX.FSR4.Enabled=1`, `HistoryFormat=0`, `AutoExposure=0`, `Sharpness` | AMD FSR 4 (fallback 3.1 se GPU não suportada) | OFF ou **FI 2x** (`UIMode=1`) | Sem override |
-| **FSR 3.1/4 Quality + DLSS FG 2x–6x** | `66,67%` + RCAS + Reactive Mask completo (`DLSS SR=0`) | AMD FSR (upscaler) | **DLSS FG `2x–6x`** (`Frames=1..5`, `Reflex=1`, `OTA=True`, `FI=0`) | Sem override |
+| Preset (`[F2]`) | Família | Super Resolution | Modelo SR | Frame Generation | Distância |
+|---|---|---|---|---|---|
+| **PvP / Equilíbrio / PvE** | DLSS | Pelo jogo | NVIDIA App / jogo | OFF / 2x / 4x | Sem override |
+| **Mass Combat / High Astral + Mass** | DLSS | Pelo jogo | NVIDIA App / jogo | OFF / até 6x | `2x` / `10x` |
+| **DLSS Clássico (CNN) DLAA / Quality** | DLSS | DLAA (`100%`) / Quality (`66,67%`) | `F` / `E` (CNN) | OFF | Sem override |
+| **Ultra Realistic DLSS (310.6)** | DLSS 4.5 | Quality (`66,67%`) | `M` (`13`) + `bAllowOTAUpdate=True` | 3x (`Frames=2`) | Sem override |
+| **DLSS 4.5 (310.6) DLAA / Quality (K)** | DLSS 4.5 | DLAA (`100%`) / Quality (`66,67%`) | `K` (`11`) + OTA | OFF / 2x (`Frames=1`) | Sem override |
+| **DLSS 4.5 (310.6) Balanced / Perf (M)** | DLSS 4.5 | Balanced (`58%`) / Perf (`50%`) | `M` (`13`) + OTA | 2x / 3x | Sem override |
+| **DLSS 4.5 (310.6) Ultra Perf (L)** | DLSS 4.5 | Ultra Performance (`33,33%`) | `L` (`12`) + OTA | 4x (`Frames=3`) | Sem override |
+| **FSR 3.1/4 Native AA / Quality** | FSR | `100%` / `66,67%` + RCAS + Reactive Mask | AMD FSR | OFF (`FI=0`) | Sem override |
+| **FSR 3.1/4 Quality..Ultra + FG 2x** | FSR | `66,67%`..`33,33%` + RCAS + Reactive Mask | AMD FSR | **FSR FI 2x** (`FI=1`, `UIMode=1`) | Sem override |
+| **FSR 4 Native AA / Quality / Balanced / Perf** | FSR | `100%`..`50%` + `r.FidelityFX.FSR4.Enabled=1` | AMD FSR 4 (fallback 3.1) | OFF ou **FI 2x** | Sem override |
+| **FSR 3.1/4 Quality + DLSS FG 2x–6x** | FSR | `66,67%` + RCAS (`DLSS SR=0`) | AMD FSR (upscaler) | **DLSS FG `2x–6x`** (`Reflex=1`) | Sem override |
 
-> **Nota sobre FSR 4.1.2:** o cliente Steam atual embarca **`amd_fidelityfx_upscaler_dx12.dll` `4.0.3.604`** e **`amd_fidelityfx_framegeneration_dx12.dll` `4.0.0.604`** (não há FSR `4.1.2` na build nem chave `.ini` que atualize a DLL). Não trocamos DLLs por risco com o anti-cheat (NCGuard). Em GPUs NVIDIA (como a RTX 5070), o caminho ML do FSR 4 normalmente cai para o fallback analítico FSR 3.1 — prefira **DLSS 4.5 (`310.6`)** para máxima qualidade.
+> **Nota sobre FSR 4 em GPUs NVIDIA vs Radeon:** o cliente Steam embarca `amd_fidelityfx_upscaler_dx12.dll` `4.0.3.604` (atualizável opcionalmente para `4.1.2` via **AMD FSR 4.x Swapper** em `[F2]`). Em GPUs NVIDIA (como a RTX 5070), o caminho ML do FSR 4 normalmente cai para o fallback analítico FSR 3.1 — em RTX prefira **DLSS 4.5 (`J`/`K`/`L`/`M`)**.
 
 - **Personalização em `DLSS [F2]`:**
   - **Escala:** Pelo jogo, `DLAA / nativo (100%)`, `Quality (66,67%)`, `Balanced (58%)`, `Performance (50%)` ou `Ultra Performance (33,33%)`.
@@ -472,14 +479,14 @@ Todos os arquivos de configuração do jogo ficam em `%LOCALAPPDATA%\AION2\Saved
 | `Engine.ini.original.bak` | Cópia do arquivo original feita na primeira execução (base de cada instalação) |
 | `Engine.ini.backup-*` | Backups manuais (`B`) ou automáticos (`-auto`) quando o arquivo muda fora do instalador |
 | `Engine.ini.astralvision.json` | Estado atual (perfil, opções extras, camada DLSS, assinatura e upscaler capturado) |
-| `GameUserSettings.ini` / `Scalability.ini` | Configurações complementares aplicadas pelos perfis **`7`** e **`W`** |
-| `*.astral-ultra-backup-*` | Backups dos INIs complementares salvos antes de aplicar `7` ou `W` |
+| `GameUserSettings.ini` / `Scalability.ini` | Configurações complementares aplicadas pelos perfis **`7`**, **`R5`**, **`LI`** e **`W`** |
+| `*.astral-ultra-backup-*` | Backups dos INIs complementares salvos antes de aplicar `7`, `R5`, `LI` ou `W` |
 | `Engine.ini.astral-ultra.json` / `*.pending.json` | Registro de overrides e diário de recuperação atômica (não editar) |
 | `.astralvision.lock` | Bloqueio do sistema operacional por pasta para evitar gravações simultâneas |
 
 - **Preservação de upscaler do jogo:** alterações de ativação/qualidade/escala em `[/Script/Engine.RendererSettings]` feitas dentro do jogo são capturadas automaticamente na próxima aplicação.
 - **Somente leitura (`P`):** impede o jogo de sobrescrever o `Engine.ini`; caso precise mudar upscaler ou Frame Generation pelo menu do jogo, desmarque `P`, altere no jogo, feche o jogo e marque novamente.
-- **Outros INIs (`Outros INIs [F4]`):** lista arquivos `.ini` reais na mesma pasta do `Engine.ini` (sem subpastas ou symlinks), permite editar chaves escalares existentes preservando codificação/quebras de linha e cria backups individuais (`<arquivo>.astral-backup-*`).
+- **Outros INIs (`Avançado [F4]`):** lista arquivos `.ini` reais na mesma pasta do `Engine.ini` (sem subpastas ou symlinks), permite editar chaves escalares existentes preservando codificação/quebras de linha e cria backups individuais (`<arquivo>.astral-backup-*`).
 
 ---
 
@@ -487,7 +494,7 @@ Todos os arquivos de configuração do jogo ficam em `%LOCALAPPDATA%\AION2\Saved
 
 Cada release oficial é compilada no GitHub Actions e assinada com o mesmo certificado autoassinado fixo (`CN=Astral Vision - Release`, thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`) e carimbo de tempo oficial da DigiCert (`http://timestamp.digicert.com`).
 
-O certificado público vai embutido no `.exe`, enquanto a chave privada permanece isolada nos Secrets do repositório (`SIGNING_PFX_BASE64`). Ao instalar uma única vez no usuário atual (pelo diálogo inicial ou pela aba **Assinatura**), o Windows reconhece todas as releases oficiais sem alertas do SmartScreen.
+O certificado público vai embutido no `.exe`, enquanto a chave privada permanece isolada nos Secrets do repositório (`SIGNING_PFX_BASE64`). Ao instalar uma única vez no usuário atual (pelo diálogo inicial ou pela aba **Segurança**), o Windows reconhece todas as releases oficiais sem alertas do SmartScreen.
 
 ---
 
@@ -495,9 +502,12 @@ O certificado público vai embutido no `.exe`, enquanto a chave privada permanec
 
 ```text
 AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA]
+AstralVision.exe --check-update | --update
 AstralVision.exe --focus-boost
 AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | --win-revert
 ```
+
+- `--check-update` / `--update`: consulta a última release oficial no GitHub (`AstralVision.zip`), valida SHA-256 + assinatura Authenticode e aplica a atualização OTA.
 
 - `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar.
 - `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
@@ -516,11 +526,11 @@ Requisitos: Windows, Python 3.14, PowerShell 7 (`pwsh`) e Visual Studio Build To
 ./build.ps1
 ```
 
-O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild` (pulando `pip install` quando `.deps.stamp` já confere), embute todas as pastas `[0-9W]-*` (incluindo os bundles `GameUserSettings.ini`/`Scalability.ini` de `7-` e `W-`), os arquivos `.txt` de opção, compila com Nuitka em modo `--mode=standalone`, assina o `AstralVision.exe` e gera `AstralVision.zip`. Pushes na branch `main` geram automaticamente releases `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml).
+O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild` (pulando `pip install` quando `.deps.stamp` já confere), embute todas as pastas `0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-` (incluindo os bundles `GameUserSettings.ini`/`Scalability.ini`), os arquivos `.txt` de opção, compila com Nuitka em modo `--mode=standalone` (evitando o empacotador autoextraível `onefile` e falsos-positivos do Windows Defender), assina o `AstralVision.exe` com carimbo de tempo DigiCert e gera `AstralVision.zip`. Pushes na branch `main` executam a suíte de testes e publicam automaticamente releases `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml).
 
 ---
 
 ## Avisos
 
-- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a camada `DLSS [F2]`, a interface Textual e os extras (`DL`, `@C`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
+- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, o auto-updater OTA via ZIP, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.

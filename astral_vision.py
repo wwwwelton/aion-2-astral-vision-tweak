@@ -1473,11 +1473,14 @@ Reaplique o perfil para remover overrides antigos; atualizar o executável não 
 NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
 O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
 nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
-Não há DLSS 5 neste cliente, nem botão INI que o desbloqueie. Use 'Ultra Realistic DLSS (310.6)'
-na aba DLSS [F2] / menu 8 (ou [DL] em Opções [F1]) para Preset M e OTAUpdate=True.
-Nota: Ray Reconstruction = Não compatível no AION 2; modelo FG (A/B/C) = NVIDIA App.
-Por padrão nada é gravado na pasta do jogo. A troca de DLLs (DLSS Swapper) é opcional, fica oculta
-até ligar as opções avançadas e tem risco com o anti-cheat (NCGuard/bb64.dll): prefira o driver NVIDIA.
+Não há DLSS 5 neste cliente (opções experimentais de DLSS 5 foram removidas). Na aba
+DLSS / DLSS 4.5 / FSR [F2], filtre por família (Todos | DLSS 4.5 | DLSS | FSR) e escolha entre:
+- Aplicar INI: grava apenas o Engine.ini (sem tocar na pasta do jogo).
+- No Driver NVIDIA: aplica via NVAPI/DRS no perfil oficial aion2.exe (seguro com NCGuard).
+- In-Game Replace 4.5+: DLSS Swapper visível em [F2] com escopo (Upscaler / Frame Gen / Ambos),
+  validação MD5 + assinatura NVIDIA e backup .dlsss (risco de bloqueio/sinalização pelo NCGuard).
+Com opções avançadas ligadas em [F1], [F2] também oferece o AMD FSR 4.x Swapper oficial (.fsrbak).
+Nota: Ray Reconstruction = Não compatível no AION 2; modelo FG (A/B/C) = Driver NVIDIA / NVIDIA App.
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/
 wccftech.com/aion-2-qa-dlss-5-console-cross-play/""",
     "Perfis DLSS do documento (8)": """\
@@ -1530,10 +1533,10 @@ Na aba Windows [F7] (ou item WIN no menu legado), o Astral Vision integra:
      (via registro oficial IFEO PerfOptions\\CpuPriorityClass=3, sem wrapper)
    - HAGS ON (obrigatório p/ DLSS FG 2x/3x na RTX 5070), Modo de Jogo ON, DVR OFF
    - MMCSS Games otimizado e remoção de HPET forçado (useplatformclock)
-   - Segurança do Windows > Isolamento de Núcleo (HVCI): desligado por padrão
-     (+8% a +20% em Xeon Haswell sem MBEC; exige reiniciar e pode ser revertido).
-   - Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): desligadas por
-     padrão (+5% a +12% de IPC/syscalls em Haswell; exige reiniciar e é reversível).""",
+   - Segurança do Windows > Isolamento de Núcleo (HVCI): opt-in na TUI (desmarcado
+     por padrão; +8% a +20% em Xeon Haswell sem MBEC, exige reiniciar e é reversível).
+   - Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): opt-in na TUI
+     (desmarcado por padrão; +5% a +12% em Haswell, exige reiniciar e é reversível).""",
     "Steam Launch Options": f"""\
 Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 

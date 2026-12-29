@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
-    Compila astral_vision.py em um único AstralVision.exe (Nuitka onefile), assina o executável
-    e gera o pacote oficial AstralVision.zip para distribuição e auto-update OTA.
+    Compila astral_vision.py em modo Nuitka standalone (AstralVision.exe + dependências),
+    assina o executável e gera o pacote oficial AstralVision.zip para distribuição e auto-update OTA.
 .DESCRIPTION
     Build local: assina com certificado de assinatura de código deste PC com carimbo de tempo da DigiCert.
     Build de release (-Release): assina com o certificado fixo das releases vindo dos Secrets do repositório

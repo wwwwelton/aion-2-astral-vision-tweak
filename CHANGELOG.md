@@ -1,6 +1,57 @@
 # Changelog
 
-## Revisão de segurança e dos perfis (27/12/2026)
+## v1.0.64 (29/12/2026)
+
+### Documentação e sincronização
+
+- **`README.md`, `CHANGELOG.md` e dicas internas (`TIPS`):** documentação atualizada de ponta a ponta para refletir o empacotamento oficial `AstralVision.zip` em modo **Nuitka `--mode=standalone`**, o fluxo de **auto-update OTA via ZIP** com barra de progresso, a aba **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`), o **DLSS 4.5+ Swapper** visível por padrão (`Aplicar INI` vs `No Driver NVIDIA` vs `In-Game Replace 4.5+` com escopo) e o **AMD FSR 4.x Swapper** oficial opcional (`fsr_swapper.py`).
+- **`updater.py` e `build.ps1`:** atualizados `DEFAULT_VERSION` (`1.0.64`) e cabeçalhos técnicos do build standalone.
+
+---
+
+## v1.0.63 (29/12/2026)
+
+### Build, distribuição e segurança Windows
+
+- **Migração de `--mode=onefile` para `--mode=standalone` em `AstralVision.zip`:** `build.ps1` e `.github/workflows/release.yml` passaram a empacotar a pasta `astral_vision.dist` assinada dentro de `AstralVision.zip` (publicando apenas o `.zip` na release), eliminando o stub autoextraível `%TEMP%\onefile_*` que causava falso-positivo heurístico (`Trojan:Win32/Wacatac.C!ml`) no Windows Defender e acelerando a inicialização do app sem alterar nenhuma política do Windows Security.
+
+---
+
+## v1.0.60 – v1.0.62 (29/12/2026)
+
+### OTA via ZIP e DLSS 4.5+ Swapper
+
+- **Auto-update OTA por pacote `.zip` (`updater.py`):** preferência automática pelo asset `AstralVision.zip`, validação `SHA-256`, extração protegida contra *Zip Slip*, conferência da assinatura Authenticode oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`) no `AstralVision.exe`, sincronização completa para pasta estável `AstralVision` (com criação/atualização do atalho `AstralVision.lnk` quando aplicável) e reinicialização automática.
+- **DLSS 4.5+ Swapper reativado por padrão em `[F2]`:** barra principal da aba `DLSS / DLSS 4.5 / FSR [F2]` passa a oferecer escolha direta entre **`Aplicar INI`**, **`No Driver NVIDIA`** (NVAPI/DRS no perfil oficial `aion2.exe`, sem tocar nos arquivos do jogo) e **`In-Game Replace 4.5+`** (com seletor de escopo `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`, botão rápido `Replace última oficial`, validação MD5 + assinatura NVIDIA e backup `.dlsss`).
+
+---
+
+## v1.0.59 (28/12/2026)
+
+### Separação de famílias de Upscaler e limpeza
+
+- **Aba `DLSS / DLSS 4.5 / FSR [F2]` separada por família:** barra superior com filtros **`Todos` | `DLSS 4.5` | `DLSS` | `FSR`**, isolando presets/modelos **DLSS 4.5 Transformer (`J`/`K`/`L`/`M`)**, **DLSS Clássico CNN (`A`–`F`, incluindo `dlss_cnn_dlaa` e `dlss_cnn_quality`)** e **AMD FSR 3.1 / FSR 4.x (`fsr4_balanced`, `fsr4_perf`, FI 2x e híbrido FSR + DLSS FG 2x–6x)**.
+- **Remoção completa de opções experimentais de DLSS 5 / Live Flow:** removidos presets, overrides experimentais e módulos de overlay/DLSS 5, mantendo o código enxuto e focado apenas em integrações reais suportadas pela UE 5.3 / driver NVIDIA / SDKs oficiais.
+
+---
+
+## v1.0.58 (28/12/2026)
+
+### AMD FSR 4.x Swapper oficial opcional
+
+- **`fsr_swapper.py` + `test_fsr_swapper.py`:** atualização opcional das DLLs `amd_fidelityfx_upscaler_dx12.dll` e `amd_fidelityfx_framegeneration_dx12.dll` a partir dos binários assinados oficiais `GPUOpen-LibrariesAndSDKs/FidelityFX-SDK` (`v2.4.0` — FSR `4.1.2` / FG `4.0.0`), com verificação Authenticode da AMD, backup `.fsrbak` e restauração com 1 clique (exibido ao ativar *Mostrar opções duplicadas / experimentais* em `Opções [F1]`).
+
+---
+
+## v1.0.57 (28/12/2026)
+
+### Barra de progresso OTA e reinício confiável
+
+- **`UpdateProgressScreen` e `apply_update.ps1`:** tela modal com barra de progresso em tempo real durante download e verificação da release OTA, espera pelos PIDs filho e pai antes da cópia, log diagnóstico em `%LOCALAPPDATA%\AstralVision\updates\update.log` e reabertura confiável em novo console (`CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP`).
+
+---
+
+## Revisão de segurança e dos perfis — v1.0.56 (27/12/2026)
 
 Revisão feita em cima do `0498e2e` e atualizada com o `main` até `2ead09b` (DLSS 5 NR no driver e Live Flow),
 sem alterar nada dessas duas novidades. Tudo abaixo está no branch `fix/revisao-seguranca-e-perfis`.
