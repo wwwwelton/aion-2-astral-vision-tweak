@@ -226,10 +226,16 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 with (
                     patch.object(tui.dlss5_neural.dlss_swapper, "find_game_root", return_value=root),
                     patch.object(core, "running_game_process", return_value=None),
+                    patch.object(tui.dlss_swapper, "cache_dir", return_value=root),
                 ):
                     await pilot.click("#dlss5-neural-refresh")
                     await app.workers.wait_for_complete()
                     await pilot.pause()
+                    with patch.object(tui.dlss5_neural, "download_missing_runtime", return_value=root / "nvngx_dlssnr.dll") as fetch:
+                        self.assertTrue(await pilot.click("#dlss5-neural-download"))
+                        await app.workers.wait_for_complete()
+                        fetch.assert_called_once()
+                        self.assertIn("Somente cache", str(app.query_one("#dlss5-neural-result").render()))
                     app.query_one("#dlss5-neural-preset").value = "preset_b"
                     app.query_one("#dlss5-neural-method").value = "in_game"
                     await pilot.pause()

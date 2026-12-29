@@ -371,11 +371,14 @@ def set_aion2_nr_preset(drs_value: int, app_name: str = "aion2.exe") -> dict[str
         rc = api["save_settings"](sess)
         if rc != 0:
             raise OSError(f"NvAPI_DRS_SaveSettings falhou (código {rc}).")
-        return {
-            "nr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE),
-            "nr_sl_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_SL_ENABLE),
-            "nr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_NR_PRESET),
-        }
+        result = {}
+        for key, sid in zip(("nr_enable", "nr_sl_enable", "nr_preset"), NR_DRS_SETTING_IDS, strict=True):
+            try:
+                result[key] = int(_read_setting_entry(api, sess, prof, sid)["value"])
+            except OSError:
+                # A gravação já ocorreu; o chamador precisa reverter uma leitura inconclusiva.
+                result[key] = -1
+        return result
     finally:
         if sess.value:
             api["destroy_session"](sess)

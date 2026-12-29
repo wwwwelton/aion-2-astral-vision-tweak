@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.68 (29/12/2026)
+
+- Em F2, o bloco 4 mostra versões detectadas do cliente e dos componentes NVIDIA. Se faltar a DLL neural, permite baixá-la do RTX Remix para o cache, sem instalar arquivos no jogo.
+- O Astral procura primeiro o perfil NVIDIA pelo caminho do cliente e verifica os valores NGX, Streamline e preset após a gravação. Se divergirem, tenta restaurar o estado anterior.
+- F3 consulta módulos carregados em vez de listar arquivos da instalação. Sem acesso ao processo, o estado neural fica como “Não verificado”.
+
+---
+
 ## v1.0.67 (29/12/2026)
 
 ### Distribuição portátil e atualização

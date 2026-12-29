@@ -16,7 +16,11 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
+import shutil
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import urllib.request
+import zipfile
 from typing import Callable
 
 import dlss_swapper
@@ -24,6 +28,12 @@ import nvidia_drs
 from updater import sha256_file
 
 BACKUP_FILENAME = "Engine.ini.astral-dlss5-neural-backup.json"
+NR_FILENAME = "nvngx_dlssnr.dll"
+REMIX_URL = ("https://github.com/NVIDIAGameWorks/rtx-remix/releases/download/remix-1.6.1/"
+             "rtx-remix-for-x64-games-release-remix-1.6.1.zip")
+REMIX_SIZE = 557087446
+REMIX_SHA256 = "7dd1d44492a609050e44b0e3581cec31135d1ed88b4a91123b4faae91955716a"
+NR_SHA256 = "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f"
 MIN_RECOMMENDED_DRIVER_RAW = 61656  # 616.56 recomendado na documentação do SmarterGamers DLSS5 Swapper
 
 APPLICATION_METHODS: dict[str, str] = {
@@ -134,6 +144,10 @@ class NeuralEnvironment:
     drs_current: dict[str, dict[str, int | bool]] | None
     game_running_process: str | None
     dlssnr_loaded_in_process: bool | None
+    client_version: str | None
+    streamline_version: str | None
+    sr_version: str | None
+    drs_app: str
 
 
 @dataclass(frozen=True)
@@ -298,10 +312,18 @@ def inspect_environment(*,
     sl_nr_ver: str | None = None
     inter_kind: str | None = None
     inter_ini: Path | None = None
+    client_ver = streamline_ver = sr_ver = None
+    drs_app = "aion2.exe"
 
     if resolved_root is not None:
-        plugins = resolved_root / "Aion2" / "Plugins"
-        if plugins.is_dir():
+        win64 = resolved_root / "Aion2" / "Binaries" / "Win64"
+        exe = win64 / "AION2.exe"
+        if exe.is_file():
+            client_ver = dlss_swapper.read_pe_version(exe) or None
+            drs_app = str(exe.resolve())
+        for plugins in (resolved_root / "Aion2" / "Plugins", resolved_root / "Engine" / "Plugins"):
+            if not plugins.is_dir():
+                continue
             for dll in sorted(plugins.rglob("*.dll")):
                 low = dll.name.lower()
                 if low == "nvngx_dlssnr.dll" and native_path is None:
@@ -309,7 +331,10 @@ def inspect_environment(*,
                     native_ver = dlss_swapper.read_pe_version(dll) or None
                 elif low == "sl.dlss_nr.dll" and sl_nr_ver is None:
                     sl_nr_ver = dlss_swapper.read_pe_version(dll) or None
-        win64 = resolved_root / "Aion2" / "Binaries" / "Win64"
+                elif low == "sl.common.dll" and streamline_ver is None:
+                    streamline_ver = dlss_swapper.read_pe_version(dll) or None
+                elif low == "nvngx_dlss.dll" and sr_ver is None:
+                    sr_ver = dlss_swapper.read_pe_version(dll) or None
         if win64.is_dir():
             cand_nr = win64 / "nvngx_dlssnr.dll"
             if cand_nr.is_file():
@@ -328,7 +353,12 @@ def inspect_environment(*,
                             break
                         inter_kind, inter_ini = kind, ini
 
-    probe = drs_probe if drs_probe is not None else nvidia_drs.probe_nr_driver_capabilities()
+    probe = drs_probe
+    if probe is None:
+        probe = nvidia_drs.probe_nr_driver_capabilities(app_name=drs_app)
+        if drs_app != "aion2.exe" and probe.get("nvapi_available") and not probe.get("profile_found"):
+            drs_app = "aion2.exe"
+            probe = nvidia_drs.probe_nr_driver_capabilities(app_name=drs_app)
     allowed_raw = probe.get("allowed_values")
     allowed = tuple(int(v) for v in allowed_raw) if isinstance(allowed_raw, (list, tuple)) else ()
 
@@ -368,7 +398,49 @@ def inspect_environment(*,
         drs_current=probe.get("current_settings") if isinstance(probe.get("current_settings"), dict) else None,
         game_running_process=proc_name,
         dlssnr_loaded_in_process=loaded_nr,
+        client_version=client_ver,
+        streamline_version=streamline_ver,
+        sr_version=sr_ver,
+        drs_app=drs_app,
     )
+
+
+def _verify_runtime(path: Path) -> None:
+    if sha256_file(path) != NR_SHA256:
+        raise ValueError("SHA-256 inválido para nvngx_dlssnr.dll.")
+    dlss_swapper.verify_nvidia_signature(path)
+
+
+def download_missing_runtime(env: NeuralEnvironment) -> Path:
+    """Baixa somente para o cache. Não instala RTX Remix nem altera o jogo."""
+    if env.win64_dlssnr_path or env.native_dlssnr_path:
+        raise ValueError("O jogo já possui nvngx_dlssnr.dll. Nenhum arquivo substituído.")
+    if sys.platform != "win32":
+        raise OSError("A validação Authenticode requer Windows.")
+    cache = dlss_swapper.cache_dir()
+    target = cache / NR_FILENAME
+    if target.is_file() and sha256_file(target) == NR_SHA256:
+        dlss_swapper.verify_nvidia_signature(target)
+        return target
+    cache.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=cache) as tmp:
+        archive = Path(tmp) / "remix.zip"
+        dll = Path(tmp) / NR_FILENAME
+        with urllib.request.urlopen(REMIX_URL, timeout=180) as response, archive.open("wb") as out:
+            while chunk := response.read(1024 * 1024):
+                if out.tell() + len(chunk) > REMIX_SIZE:
+                    raise ValueError("Pacote RTX Remix maior que o esperado.")
+                out.write(chunk)
+        if sha256_file(archive) != REMIX_SHA256:
+            raise ValueError("SHA-256 inválido para o pacote RTX Remix.")
+        try:
+            with zipfile.ZipFile(archive) as package, package.open(NR_FILENAME) as src, dll.open("wb") as out:
+                shutil.copyfileobj(src, out, length=1024 * 1024)
+        except (KeyError, zipfile.BadZipFile) as error:
+            raise ValueError("Pacote RTX Remix inválido ou sem nvngx_dlssnr.dll.") from error
+        _verify_runtime(dll)
+        dll.replace(target)
+    return target
 
 
 def _detected_nr_dll_version(env: NeuralEnvironment) -> tuple[Path | None, str | None]:
@@ -460,9 +532,6 @@ def confirm_active_in_game(env: NeuralEnvironment) -> tuple[bool, str]:
     """Confirmação estrita de ativação em execução: nunca afirma 'Ativo no jogo' sem prova confiável."""
     if not env.game_root_found:
         return False, "Não verificado (pasta do jogo não localizada)"
-    dll_path, _ = _detected_nr_dll_version(env)
-    if dll_path is None:
-        return False, "Não verificado (nvngx_dlssnr.dll não localizada nos diretórios consultados)"
     if not env.game_running_process:
         return False, "Não verificado (jogo fechado)"
     if env.dlssnr_loaded_in_process is False:
@@ -482,13 +551,16 @@ def format_current_driver_nr(env: NeuralEnvironment) -> str:
         return "Não verificado"
     en = cur.get(f"0x{nvidia_drs.NVDRS_DLSS_NR_ENABLE:08X}", {})
     pr = cur.get(f"0x{nvidia_drs.NVDRS_DLSS_NR_PRESET:08X}", {})
-    if not en.get("present") and not pr.get("present"):
+    sl = cur.get(f"0x{nvidia_drs.NVDRS_DLSS_NR_SL_ENABLE:08X}", {})
+    if not en.get("present") and not sl.get("present") and not pr.get("present"):
         return "Padrão do driver (sem override em aion2.exe)"
+    if en.get("value") != sl.get("value"):
+        return f"Override parcial: NGX={en.get('value')}, Streamline={sl.get('value')}"
     if int(en.get("value", 0)) == 0:
         return "Override desligado (Padrão / Automático)"
     val = int(pr.get("value", 0))
     matched = next((s.label for s in NEURAL_PRESETS.values() if s.drs_value == val), f"0x{val:X}")
-    return f"Override ativo -> {matched}"
+    return f"Configurado no driver: {matched}"
 
 
 def format_compatibility_summary(env: NeuralEnvironment) -> str:
@@ -529,9 +601,12 @@ def format_compatibility_summary(env: NeuralEnvironment) -> str:
             avail_parts.append(f"{short}: Indisponível")
 
     return "\n".join([
+        f"AION2.exe: {env.client_version or 'Não verificado'} | Streamline: {env.streamline_version or '—'}"
+        f" | DLSS SR: {env.sr_version or '—'} | SL NR: {env.sl_dlssnr_version or '—'}",
         f"Jogo / Componentes: {comp_txt}",
         f"GPU: {env.gpu_compat}  |  Driver: {env.driver_compat}",
         f"Perfil DRS atual (aion2.exe): {format_current_driver_nr(env)}",
+        f"Estado no jogo: {confirm_active_in_game(env)[1]}",
         "Disponibilidade por preset: " + " · ".join(avail_parts),
     ])
 
@@ -597,10 +672,10 @@ def apply_neural_preset(preset_key: str,
                         *,
                         backup_path: Path,
                         env: NeuralEnvironment | None = None,
-                        require_game_closed_fn: Callable[[], None] | None = None,
-                        app_name: str = "aion2.exe") -> NeuralApplyResult:
+                        require_game_closed_fn: Callable[[], None] | None = None) -> NeuralApplyResult:
     """Aplica o preset neural DLSS 5 somente pelos métodos comprovadamente suportados, salvando backup."""
     current_env = env if env is not None else inspect_environment()
+    app_name = current_env.drs_app
     supported, reason = evaluate_method_support(preset_key, method, current_env)
     if not supported:
         raise ValueError(reason)
@@ -622,6 +697,8 @@ def apply_neural_preset(preset_key: str,
             raise OSError("Não foi possível ler o estado anterior do perfil DRS para backup seguro.")
         if bdata.get("driver_baseline") is None:
             bdata["driver_baseline"] = {"app_name": app_name, "settings": snap}
+        elif str(bdata["driver_baseline"].get("app_name", "")).casefold() != app_name.casefold():
+            raise ValueError("O perfil DRS mudou. Restaure o backup anterior antes de aplicar.")
 
     if want_game:
         ini_path = current_env.intermediate_ini
@@ -645,8 +722,13 @@ def apply_neural_preset(preset_key: str,
         if want_driver:
             drs_res = nvidia_drs.set_aion2_nr_preset(spec.drs_value, app_name=app_name)
             driver_applied = True
+            enabled = int(spec.drs_value != nvidia_drs.PRESET_APP_DEFAULT)
+            if (drs_res["nr_enable"], drs_res["nr_sl_enable"], drs_res["nr_preset"]) != (
+                enabled, enabled, spec.drs_value
+            ):
+                raise OSError("O driver não confirmou os valores NGX, Streamline e preset solicitados.")
             applied_targets.append(
-                f"Driver NVIDIA ({app_name}: Enable={drs_res['nr_enable']}, "
+                f"Driver NVIDIA ({Path(app_name).name}: Enable={drs_res['nr_enable']}, "
                 f"SL={drs_res['nr_sl_enable']}, Preset=0x{drs_res['nr_preset']:X})"
             )
         if want_game:
@@ -665,7 +747,7 @@ def apply_neural_preset(preset_key: str,
             try:
                 nvidia_drs.restore_aion2_nr_snapshot(snap, app_name=app_name)
             except (OSError, ValueError) as rollback:
-                raise OSError(f"Falha local: {error}. Falha ao reverter o driver: {rollback}. Backup preservado.") from error
+                raise OSError(f"Falha: {error}. Falha ao reverter o driver: {rollback}. Backup preservado.") from error
         raise
 
     active_ok, active_txt = confirm_active_in_game(current_env)

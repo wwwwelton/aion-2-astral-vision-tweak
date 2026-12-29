@@ -1,6 +1,10 @@
 """Testes unitários do seletor e motor de Presets Neurais do DLSS 5 (dlss5_neural)."""
+import hashlib
+import io
+import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +30,41 @@ def _sample_drs_probe(*, supported: bool = True, profile_found: bool = True, ver
 
 
 class Dlss5NeuralTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Download requer Authenticode")
+    def test_download_verifies_archive_and_dll_before_replacing_cache(self):
+        payload = b"runtime"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr(nr.NR_FILENAME, payload)
+            archive.writestr("other.dll", b"not requested")
+        package = buf.getvalue()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(nr.dlss_swapper, "cache_dir", return_value=Path(tmp)),
+            patch.object(nr.dlss_swapper, "verify_nvidia_signature") as verify,
+            patch.object(nr.urllib.request, "urlopen", side_effect=lambda *a, **kw: io.BytesIO(package)) as fetch,
+            patch.object(nr, "REMIX_SHA256", hashlib.sha256(package).hexdigest()),
+            patch.object(nr, "NR_SHA256", hashlib.sha256(payload).hexdigest()),
+        ):
+            root = Path(tmp)
+            env = nr.inspect_environment(game_root=root, drs_probe=_sample_drs_probe())
+            target = root / nr.NR_FILENAME
+            target.write_bytes(b"old")
+            for field in ("REMIX_SHA256", "NR_SHA256"):
+                with patch.object(nr, field, "bad"), self.assertRaises(ValueError):
+                    nr.download_missing_runtime(env)
+                self.assertEqual(b"old", target.read_bytes())
+            verify.side_effect = ValueError("assinatura")
+            with self.assertRaisesRegex(ValueError, "assinatura"):
+                nr.download_missing_runtime(env)
+            self.assertEqual(b"old", target.read_bytes())
+            verify.side_effect = None
+            self.assertEqual(payload, nr.download_missing_runtime(env).read_bytes())
+            self.assertEqual([target], list(root.iterdir()))
+            fetch.reset_mock()
+            self.assertEqual(target, nr.download_missing_runtime(env))
+            fetch.assert_not_called()
+
     def test_missing_driver_snapshot_blocks_write_without_creating_backup(self):
         probe = {**_sample_drs_probe(), "current_settings": None}
         with (
@@ -148,6 +187,41 @@ class Dlss5NeuralTests(unittest.TestCase):
                     app_name="aion2.exe",
                 )
 
+    def test_client_profile_and_partial_driver_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Aion2/Plugins").mkdir(parents=True)
+            exe = root / "Aion2/Binaries/Win64/AION2.exe"
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            plugin = root / "Engine/Plugins/NVIDIA/sl.common.dll"
+            plugin.parent.mkdir(parents=True)
+            plugin.touch()
+            versions = {exe: "5.3.2.0", plugin: "2.11.1.0"}
+            with (
+                patch.object(nr.dlss_swapper, "read_pe_version", side_effect=versions.get),
+                patch.object(drs, "probe_nr_driver_capabilities", side_effect=[
+                    _sample_drs_probe(), _sample_drs_probe(profile_found=False), _sample_drs_probe()
+                ]),
+            ):
+                env = nr.inspect_environment(game_root=root, gpu_name="RTX 5070")
+                fallback = nr.inspect_environment(game_root=root, gpu_name="RTX 5070")
+            self.assertEqual("aion2.exe", fallback.drs_app)
+            summary = nr.format_compatibility_summary(env)
+            self.assertIn("5.3.2.0", summary)
+            self.assertIn("2.11.1.0", summary)
+            backup = root / nr.BACKUP_FILENAME
+            with (
+                patch.object(drs, "set_aion2_nr_preset", return_value={
+                    "nr_enable": 1, "nr_sl_enable": 0, "nr_preset": 2,
+                }),
+                patch.object(drs, "restore_aion2_nr_snapshot") as restore,
+                self.assertRaisesRegex(OSError, "Streamline"),
+            ):
+                nr.apply_neural_preset("preset_b", "driver", backup_path=backup, env=env)
+            restore.assert_called_once_with(env.drs_current, app_name=str(exe.resolve()))
+            self.assertTrue(nr.has_backup(backup))
+
     def test_invalid_backup_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(drs, "set_aion2_nr_preset") as apply:
             root = Path(tmp)
@@ -221,6 +295,9 @@ class Dlss5NeuralTests(unittest.TestCase):
                     drs_probe=_sample_drs_probe(),
                 )
             self.assertTrue(nr.evaluate_method_support("preset_a", "in_game", env_3108)[0])
+            with patch.object(nr.urllib.request, "urlopen") as fetch, self.assertRaisesRegex(ValueError, "já possui"):
+                nr.download_missing_runtime(env_3108)
+            fetch.assert_not_called()
             ok_b_old, why_b_old = nr.evaluate_method_support("preset_b", "in_game", env_3108)
             self.assertFalse(ok_b_old)
             self.assertIn("310.9.16.0", why_b_old)

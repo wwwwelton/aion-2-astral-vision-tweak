@@ -582,7 +582,9 @@ class AstralApp(App[None]):
                                         variant="warning",
                                         disabled=True,
                                     )
+                                with Horizontal(classes="toolbar"):
                                     yield Button("Verificar compatibilidade", id="dlss5-neural-refresh", compact=True)
+                                    yield Button("Baixar DLL (531 MiB)", id="dlss5-neural-download", compact=True)
                                 yield Static(id="dlss5-neural-compat")
                                 yield Static(
                                     Text(
@@ -1248,6 +1250,12 @@ class AstralApp(App[None]):
         restore_btn.disabled = self._neural_busy or not dlss5_neural.has_backup(self._neural_backup_path())
 
         env = self._neural_env
+        download = self.query_one("#dlss5-neural-download", Button)
+        download.display = bool(env and not env.native_dlssnr_path and not env.win64_dlssnr_path)
+        download.disabled = self._neural_busy
+        if download.display:
+            cached = (dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME).is_file()
+            download.label = "Verificar DLL em cache" if cached else "Baixar DLL (531 MiB)"
         if env is None:
             self.query_one("#dlss5-neural-method-hint", Static).update(
                 Text("Compatibilidade dos métodos: Não verificado (consulte ao abrir [F2]).", style=MUTED)
@@ -1300,6 +1308,31 @@ class AstralApp(App[None]):
         def work() -> None:
             env = self._inspect_neural_env_sync()
             self.call_from_thread(self._set_neural_env, env)
+
+        self.run_worker(work, thread=True)
+
+    @on(Button.Pressed, "#dlss5-neural-download")
+    def on_neural_download(self) -> None:
+        if self._neural_busy or self._neural_env is None:
+            return
+        self._neural_busy = True
+        self._refresh_neural_ui()
+        self.query_one("#dlss5-neural-result", Static).update(
+            Text("Verificando cache ou baixando NVIDIA RTX Remix (531 MiB)...", style=YELLOW)
+        )
+
+        def work() -> None:
+            env = self._inspect_neural_env_sync()
+            try:
+                path = dlss5_neural.download_missing_runtime(env)
+            except (OSError, ValueError) as error:
+                message = f"Falha no download neural: {error}"
+                failed = True
+            else:
+                message = f"DLL NVIDIA 310.9.16.0 verificada: {path}\nSomente cache. Não instalada nem ativada no jogo."
+                failed = False
+            if self.is_running:
+                self.call_from_thread(self._finish_neural_action, env, message, failed)
 
         self.run_worker(work, thread=True)
 

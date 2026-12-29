@@ -1471,9 +1471,9 @@ Sombras pixeladas: experimente Default Shadows primeiro. N permite testar a mem�
 Reaplique o perfil para remover overrides antigos; atualizar o executável não muda o INI sozinho.""",
     "DLSS 5 e qualidade de imagem": """\
 NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
-O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
-nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
-Não há nvngx_dlssnr.dll nem CVar nativa do DLSS 5 neste cliente. Na aba [F2]:
+Na aba [F2], confira as versões detectadas de AION2.exe, Streamline e DLSS.
+O runtime neural em cache não é um plugin da Unreal Engine 5.3. Baixá-lo não ativa DLSS 5.
+A aba [F3] consulta módulos carregados pelo jogo, não os arquivos em disco.
 - Upscaler SR (A–M) e Frame Gen (A–C) são configurados separadamente em Aplicar INI / Driver / Replace.
 - O seletor 'Preset neural DLSS 5' (NGX Feature 18, separado de SR/RR/FG) permite configurar
   Padrão/Automático, A, B, C, D e Mais recente, conforme os valores disponíveis no
@@ -1846,16 +1846,14 @@ def first_run_signature(mgr: Manager) -> str:
 
 
 DLSS_DLL_SCRIPT = r"""
-$game = Get-Process |
-    Where-Object ProcessName -Like "Aion2*" |
-    Where-Object Path -Match "steamapps\\common\\AION2\\" |
+$game = Get-Process -Name AION2 -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -match '\\Aion2\\Binaries\\Win64\\AION2\.exe$' } |
     Select-Object -First 1
-if (-not $game) { throw "Abra o AION 2 Steam para consultar as DLLs; nenhuma DLL será alterada." }
-$root = $game.Path -replace '(?i)(\\steamapps\\common\\AION2)\\.*$', '$1'
-Get-ChildItem $root -Recurse -File |
-    Where-Object { $_.Name -match '^(nvngx|sl\.).*\.dll$' } |
-    Select-Object Name, @{N="Version";E={$_.VersionInfo.FileVersion}}, FullName |
-    Format-Table -AutoSize -Wrap | Out-String -Width 160
+if (-not $game) { throw "Não foi possível identificar a janela do AION 2." }
+$modules = @(Get-Process -Id $game.Id -Module -ErrorAction Stop)
+if (-not $modules.Count) { throw "Não foi possível consultar os módulos do AION 2." }
+$modules | Where-Object { $_.ModuleName -match '^(nvngx|sl\.).*\.dll$' } |
+    ForEach-Object { "$($_.ModuleName)  |  $($_.FileVersionInfo.FileVersion)  $($_.FileName)" }
 """
 
 
