@@ -1473,12 +1473,11 @@ Reaplique o perfil para remover overrides antigos; atualizar o executável não 
 NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
 O cliente Steam atual embarca UE 5.3.0 + plugin NVIDIA 8.6.0-NGX310.6.0 (Streamline 2.11.1):
 nvngx_dlss.dll, nvngx_dlssd.dll (Ray Reconstruction) e nvngx_dlssg.dll v310.6.0.0 (DLSS 4.5 + MFG).
-Não há DLSS 5 neste cliente (opções experimentais de DLSS 5 foram removidas). Na aba
-DLSS / DLSS 4.5 / FSR [F2], filtre por família (Todos | DLSS 4.5 | DLSS | FSR) e escolha entre:
-- Aplicar INI: grava apenas o Engine.ini (sem tocar na pasta do jogo).
-- No Driver NVIDIA: aplica via NVAPI/DRS no perfil oficial aion2.exe (seguro com NCGuard).
-- In-Game Replace 4.5+: DLSS Swapper visível em [F2] com escopo (Upscaler / Frame Gen / Ambos),
-  validação MD5 + assinatura NVIDIA e backup .dlsss (risco de bloqueio/sinalização pelo NCGuard).
+Não há nvngx_dlssnr.dll nem CVar nativa do DLSS 5 neste cliente. Na aba [F2]:
+- Upscaler SR (A–M) e Frame Gen (A–C) são configurados separadamente em Aplicar INI / Driver / Replace.
+- O seletor 'Preset neural DLSS 5' (NGX Feature 18, separado de SR/RR/FG) permite configurar
+  Padrão/Automático, A, B, C, D e Mais recente, conforme os valores disponíveis no
+  perfil DRS do driver NVIDIA (0x10E41DF8), com backup/restauração e sem simular suporte 'No jogo'.
 Com opções avançadas ligadas em [F1], [F2] também oferece o AMD FSR 4.x Swapper oficial (.fsrbak).
 Nota: Ray Reconstruction = Não compatível no AION 2; modelo FG (A/B/C) = Driver NVIDIA / NVIDIA App.
 Fontes: nvidia.com/en-us/geforce/news/dlss5-breakthrough-in-visual-fidelity-for-games/

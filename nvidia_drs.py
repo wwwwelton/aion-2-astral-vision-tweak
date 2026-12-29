@@ -3,6 +3,8 @@
 Permite ajustar diretamente no driver NVIDIA (sem modificar arquivos do jogo e sem risco ao NCGuard):
 - Super Resolution Override (`0x10E41E01`) + Predefinição SR (`0x10E41DF3`, A-O ou Mais recente)
 - Frame Generation Override (`0x10E41E03`) + Predefinição FG (`0x10E41DF1`, A/B/C ou Mais recente)
+- DLSS 5 Neural Rendering Override (`0x10E41E04` + SL `0x10E41E05`) + Preset neural (`0x10E41DF8`),
+  com detecção dos valores suportados pelo driver e snapshot/restauração do estado anterior.
 """
 from __future__ import annotations
 
@@ -11,11 +13,21 @@ import sys
 
 import windows_optimizer as wo
 
-# IDs oficiais verificados via NvAPI_DRS_GetSetting / EnumAvailableSettingValues no driver NVIDIA
+# IDs oficiais verificados via NvAPI_DRS_GetSettingNameFromId / EnumAvailableSettingValues no driver NVIDIA
 NVDRS_DLSS_SR_ENABLE = 0x10E41E01
 NVDRS_DLSS_SR_PRESET = 0x10E41DF3
 NVDRS_DLSS_FG_ENABLE = 0x10E41E03
 NVDRS_DLSS_FG_PRESET = 0x10E41DF1
+
+# IDs oficiais verificados para DLSS 5 Neural Rendering (separados de SR 0x10E41DF3, RR 0x10E41DF7 e FG 0x10E41DF1)
+NVDRS_DLSS_NR_ENABLE = 0x10E41E04      # "Enable DLSS NR override" (vals: 0, 1)
+NVDRS_DLSS_NR_SL_ENABLE = 0x10E41E05   # "Enable DLSS NR SL override" (vals: 0, 1)
+NVDRS_DLSS_NR_PRESET = 0x10E41DF8      # "Override DLSS NR presets" (vals: 0, 1, 2, 3, 4, 0x00FFFFFF)
+NR_DRS_SETTING_IDS = (
+    NVDRS_DLSS_NR_ENABLE,
+    NVDRS_DLSS_NR_SL_ENABLE,
+    NVDRS_DLSS_NR_PRESET,
+)
 
 PRESET_APP_DEFAULT = 0
 PRESET_LATEST = 0x00FFFFFF
@@ -52,6 +64,13 @@ FG_PRESET_LABELS: dict[int, str] = {
 }
 
 _FIND_APP_BY_NAME_QID = 0xEEE566B2
+_GET_DRIVER_AND_BRANCH_QID = 0x2926AAAD
+_ENUM_AVAILABLE_VALUES_QID = 0x2EC39F90
+_DELETE_PROFILE_SETTING_QID = 0xE4A26362
+_RESTORE_PROFILE_DEFAULT_QID = 0x53F0381E
+_NVAPI_SETTING_NOT_FOUND = -163
+
+NR_VALID_DRS_VALUES = frozenset({PRESET_APP_DEFAULT, 1, 2, 3, 4, PRESET_LATEST})
 
 
 class _NVDRS_APPLICATION_V1(ctypes.Structure):
@@ -64,7 +83,18 @@ class _NVDRS_APPLICATION_V1(ctypes.Structure):
     ]
 
 
+class _NVDRS_SETTING_VALUES_V1(ctypes.Structure):
+    _fields_ = [
+        ("version", ctypes.c_uint32),
+        ("numSettingValues", ctypes.c_uint32),
+        ("settingType", ctypes.c_uint32),
+        ("defaultValue", ctypes.c_ubyte * 4100),
+        ("settingValues", (ctypes.c_ubyte * 4100) * 100),
+    ]
+
+
 _NVDRS_APPLICATION_VER1 = ctypes.sizeof(_NVDRS_APPLICATION_V1) | (1 << 16)
+_NVDRS_SETTING_VALUES_VER1 = ctypes.sizeof(_NVDRS_SETTING_VALUES_V1) | (1 << 16)
 
 
 def _load_drs_api():
@@ -84,7 +114,21 @@ def _load_drs_api():
     find_app = ctypes.CFUNCTYPE(
         ctypes.c_int32, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p
     )(ptr)
-    return {**api, "find_app": find_app}
+
+    def _opt_fn(qid: int, *argtypes):
+        fn_ptr = qi(qid)
+        return ctypes.CFUNCTYPE(ctypes.c_int32, *argtypes)(fn_ptr) if fn_ptr else None
+
+    return {
+        **api,
+        "find_app": find_app,
+        "get_driver_version": _opt_fn(_GET_DRIVER_AND_BRANCH_QID, ctypes.POINTER(ctypes.c_uint32), ctypes.c_char_p),
+        "enum_values": _opt_fn(
+            _ENUM_AVAILABLE_VALUES_QID, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p
+        ),
+        "delete_setting": _opt_fn(_DELETE_PROFILE_SETTING_QID, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32),
+        "restore_default": _opt_fn(_RESTORE_PROFILE_DEFAULT_QID, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32),
+    }
 
 
 def build_setting_updates(*, sr_preset: int | None = None,
@@ -201,3 +245,185 @@ def format_profile(state: dict[str, int] | None) -> str:
     sr_txt = sr_lbl if sr_on else "Pelo jogo (App 3D)"
     fg_txt = fg_lbl if fg_on else "Pelo jogo (App 3D)"
     return f"Driver NVIDIA (aion2.exe): SR={sr_txt} | FG={fg_txt}"
+
+
+def build_nr_setting_updates(drs_value: int) -> list[tuple[int, int]]:
+    """Calcula os pares (settingId, value) para o preset neural DLSS 5 no perfil DRS."""
+    if not isinstance(drs_value, int) or isinstance(drs_value, bool) or drs_value not in NR_VALID_DRS_VALUES:
+        raise ValueError(f"Preset neural DLSS 5 inválido para DRS: {drs_value}")
+    enabled = 0 if drs_value == PRESET_APP_DEFAULT else 1
+    return [
+        (NVDRS_DLSS_NR_ENABLE, enabled),
+        (NVDRS_DLSS_NR_SL_ENABLE, enabled),
+        (NVDRS_DLSS_NR_PRESET, drs_value),
+    ]
+
+
+def _read_setting_entry(api, sess, prof, setting_id: int) -> dict[str, int | bool]:
+    s = wo._NVDRS_SETTING_V1()
+    s.version = wo._NVDRS_SETTING_VER1
+    rc = api["get_setting"](sess, prof, setting_id, ctypes.byref(s))
+    if rc == _NVAPI_SETTING_NOT_FOUND:
+        return {"present": False, "value": 0}
+    if rc != 0:
+        raise OSError(f"Leitura DRS 0x{setting_id:08X} falhou ({rc}).")
+    in_current_profile = (int(s.settingLocation) == 0 and int(s.isCurrentPredefined) == 0)
+    return {"present": in_current_profile, "value": int(s.currentValue.u32Value)}
+
+
+def _enum_u32_values(api, setting_id: int) -> list[int] | None:
+    enum_fn = api.get("enum_values")
+    if not enum_fn:
+        return None
+    sv = _NVDRS_SETTING_VALUES_V1()
+    sv.version = _NVDRS_SETTING_VALUES_VER1
+    count = ctypes.c_uint32(100)
+    rc = enum_fn(setting_id, ctypes.byref(count), ctypes.byref(sv))
+    if rc != 0 or int(sv.settingType) != 0:
+        return None
+    limit = min(int(sv.numSettingValues), 100)
+    return [int.from_bytes(bytes(sv.settingValues[i][:4]), "little") for i in range(limit)]
+
+
+def probe_nr_driver_capabilities(app_name: str = "aion2.exe") -> dict[str, object]:
+    """Inspeciona versão do driver NVIDIA, suporte real a 0x10E41DF8 e estado atual de `aion2.exe`."""
+    base = {
+        "nvapi_available": False,
+        "driver_version_raw": None,
+        "driver_version": None,
+        "driver_branch": None,
+        "profile_found": False,
+        "nr_setting_supported": False,
+        "allowed_values": [],
+        "current_settings": None,
+    }
+    if sys.platform != "win32":
+        return base
+    api = _load_drs_api()
+    if not api or api["init"]() != 0:
+        return base
+    sess = ctypes.c_void_p()
+    try:
+        base["nvapi_available"] = True
+        ver_fn = api.get("get_driver_version")
+        if ver_fn:
+            raw_ver = ctypes.c_uint32()
+            branch = ctypes.create_string_buffer(64)
+            if ver_fn(ctypes.byref(raw_ver), branch) == 0 and raw_ver.value > 0:
+                base["driver_version_raw"] = int(raw_ver.value)
+                base["driver_version"] = f"{raw_ver.value // 100}.{raw_ver.value % 100:02d}"
+                base["driver_branch"] = branch.value.decode("ascii", "ignore") or None
+        if api["create_session"](ctypes.byref(sess)) != 0:
+            return base
+        if api["load_settings"](sess) != 0:
+            return base
+        allowed = _enum_u32_values(api, NVDRS_DLSS_NR_PRESET)
+        enable_vals = _enum_u32_values(api, NVDRS_DLSS_NR_ENABLE)
+        sl_vals = _enum_u32_values(api, NVDRS_DLSS_NR_SL_ENABLE)
+        if allowed and all(vals and {0, 1}.issubset(vals) for vals in (enable_vals, sl_vals)):
+            base["nr_setting_supported"] = True
+            base["allowed_values"] = allowed
+        prof = ctypes.c_void_p()
+        app = _NVDRS_APPLICATION_V1()
+        app.version = _NVDRS_APPLICATION_VER1
+        if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) == 0 and prof.value:
+            base["profile_found"] = True
+            try:
+                base["current_settings"] = {
+                    f"0x{sid:08X}": _read_setting_entry(api, sess, prof, sid)
+                    for sid in NR_DRS_SETTING_IDS
+                }
+            except OSError:
+                base["nr_setting_supported"] = False
+        return base
+    finally:
+        if sess.value:
+            api["destroy_session"](sess)
+        api["unload"]()
+
+
+def set_aion2_nr_preset(drs_value: int, app_name: str = "aion2.exe") -> dict[str, int]:
+    """Grava apenas as chaves DRS do preset neural DLSS 5 no perfil `aion2.exe`."""
+    updates = build_nr_setting_updates(drs_value)
+    if sys.platform != "win32":
+        raise RuntimeError("Alteração do perfil NVIDIA DRS disponível apenas no Windows.")
+    api = _load_drs_api()
+    if not api or api["init"]() != 0:
+        raise OSError("NVAPI indisponível: verifique se há GPU NVIDIA e driver instalado.")
+    sess = ctypes.c_void_p()
+    try:
+        if api["create_session"](ctypes.byref(sess)) != 0:
+            raise OSError("Falha ao criar sessão NVIDIA DRS.")
+        if api["load_settings"](sess) != 0:
+            raise OSError("Falha ao carregar perfis NVIDIA DRS.")
+        allowed = _enum_u32_values(api, NVDRS_DLSS_NR_PRESET)
+        if not allowed or drs_value not in allowed:
+            raise ValueError(
+                f"O driver NVIDIA atual não suporta o valor 0x{drs_value:X} em 0x{NVDRS_DLSS_NR_PRESET:08X}."
+            )
+        prof = ctypes.c_void_p()
+        app = _NVDRS_APPLICATION_V1()
+        app.version = _NVDRS_APPLICATION_VER1
+        if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) != 0 or not prof.value:
+            raise OSError(f"Perfil NVIDIA para '{app_name}' não encontrado no driver.")
+        for setting_id, value in updates:
+            _write_u32(api, sess, prof, setting_id, value)
+        rc = api["save_settings"](sess)
+        if rc != 0:
+            raise OSError(f"NvAPI_DRS_SaveSettings falhou (código {rc}).")
+        return {
+            "nr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE),
+            "nr_sl_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_SL_ENABLE),
+            "nr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_NR_PRESET),
+        }
+    finally:
+        if sess.value:
+            api["destroy_session"](sess)
+        api["unload"]()
+
+
+def restore_aion2_nr_snapshot(snapshot: dict[str, dict[str, int | bool]],
+                              app_name: str = "aion2.exe") -> dict[str, int]:
+    """Restaura exatamente o estado DRS anterior dos settings neurais DLSS 5 de `aion2.exe`."""
+    if sys.platform != "win32":
+        raise RuntimeError("Restauração do perfil NVIDIA DRS disponível apenas no Windows.")
+    api = _load_drs_api()
+    if not api or api["init"]() != 0:
+        raise OSError("NVAPI indisponível: verifique se há GPU NVIDIA e driver instalado.")
+    sess = ctypes.c_void_p()
+    try:
+        if api["create_session"](ctypes.byref(sess)) != 0:
+            raise OSError("Falha ao criar sessão NVIDIA DRS.")
+        if api["load_settings"](sess) != 0:
+            raise OSError("Falha ao carregar perfis NVIDIA DRS.")
+        prof = ctypes.c_void_p()
+        app = _NVDRS_APPLICATION_V1()
+        app.version = _NVDRS_APPLICATION_VER1
+        if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) != 0 or not prof.value:
+            raise OSError(f"Perfil NVIDIA para '{app_name}' não encontrado no driver.")
+        del_fn = api.get("delete_setting")
+        rst_fn = api.get("restore_default")
+        for sid in NR_DRS_SETTING_IDS:
+            entry = snapshot.get(f"0x{sid:08X}") or {"present": False, "value": 0}
+            if bool(entry.get("present")):
+                _write_u32(api, sess, prof, sid, int(entry.get("value", 0)))
+            else:
+                rc = -1
+                if rst_fn is not None:
+                    rc = rst_fn(sess, prof, sid)
+                if rc not in (0, _NVAPI_SETTING_NOT_FOUND) and del_fn is not None:
+                    rc = del_fn(sess, prof, sid)
+                if rc not in (0, _NVAPI_SETTING_NOT_FOUND):
+                    raise OSError(f"Falha ao restaurar a herança DRS 0x{sid:08X} ({rc}).")
+        rc = api["save_settings"](sess)
+        if rc != 0:
+            raise OSError(f"NvAPI_DRS_SaveSettings falhou (código {rc}).")
+        return {
+            "nr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE),
+            "nr_sl_enable": _read_u32(api, sess, prof, NVDRS_DLSS_NR_SL_ENABLE),
+            "nr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_NR_PRESET),
+        }
+    finally:
+        if sess.value:
+            api["destroy_session"](sess)
+        api["unload"]()

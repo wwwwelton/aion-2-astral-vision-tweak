@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.65 (29/12/2026)
+
+### Presets neurais do DLSS 5
+
+- Em `[F2]`, o filtro `DLSS 5 Neural` separa a escolha do preset neural das opções de Super Resolution, Ray Reconstruction e Frame Generation.
+- A interface indica quais métodos podem gravar a configuração e mostra `Não verificado` quando não há evidência suficiente. Gravar um preset não confirma sua ativação no AION 2.
+- A restauração preserva o backup se não puder concluir. Se a gravação local falhar em `Ambos`, o Astral tenta reverter o perfil NVIDIA ao estado anterior à operação.
+
+---
+
 ## v1.0.64 (29/12/2026)
 
 ### Documentação e sincronização

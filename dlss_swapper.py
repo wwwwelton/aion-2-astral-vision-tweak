@@ -210,6 +210,34 @@ $items | ConvertTo-Json -Compress
         return {}
 
 
+def read_pe_version(path: Path) -> str:
+    """Lê a FileVersion de uma DLL/EXE PE no Windows (retorna '' quando indisponível/ilegível)."""
+    if sys.platform != "win32" or not path.is_file():
+        return ""
+    try:
+        import ctypes
+        ver_dll = ctypes.WinDLL("version")
+        p_str = str(path)
+        dummy = ctypes.c_uint32(0)
+        size = ver_dll.GetFileVersionInfoSizeW(ctypes.c_wchar_p(p_str), ctypes.byref(dummy))
+        if size > 0:
+            buf = ctypes.create_string_buffer(size)
+            if ver_dll.GetFileVersionInfoW(ctypes.c_wchar_p(p_str), 0, size, buf):
+                ptr = ctypes.c_void_p()
+                ulen = ctypes.c_uint32(0)
+                if ver_dll.VerQueryValueW(buf, ctypes.c_wchar_p("\\"), ctypes.byref(ptr), ctypes.byref(ulen)) and ulen.value >= 16:
+                    words = (ctypes.c_uint32 * 4).from_address(ptr.value)
+                    if words[0] == 0xFEEF04BD:
+                        ms, ls = int(words[2]), int(words[3])
+                        return f"{(ms >> 16) & 0xFFFF}.{ms & 0xFFFF}.{(ls >> 16) & 0xFFFF}.{ls & 0xFFFF}"
+    except OSError:
+        pass
+    info = _read_dll_versions_win([path]).get(str(path).lower())
+    if info and info[0] and info[0] != "?":
+        return info[0]
+    return ""
+
+
 def verify_nvidia_signature(path: Path) -> None:
     if sys.platform != "win32":
         return

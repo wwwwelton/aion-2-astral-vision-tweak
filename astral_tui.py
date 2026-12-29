@@ -31,6 +31,7 @@ from textual.widgets import (
 from textual.widgets.selection_list import Selection
 
 import astral_vision as core
+import dlss5_neural
 import dlss_profiles
 import dlss_swapper
 import fsr_swapper
@@ -74,6 +75,8 @@ DLSS_SWAP_SCOPE_CHOICES = [
 FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
+DLSS5_NEURAL_PRESET_CHOICES = [(spec.label, key) for key, spec in dlss5_neural.NEURAL_PRESETS.items()]
+DLSS5_NEURAL_METHOD_CHOICES = [(label, key) for key, label in dlss5_neural.APPLICATION_METHODS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
 # Presets exibidos por padrão (sem duplicatas _fg / fsr_dlssfg_2x..6x; Frame Gen é escolhido separado).
@@ -339,6 +342,14 @@ class AstralApp(App[None]):
     }
     #dlss-swap-hint { color: $foreground-muted; margin-bottom: 1; }
     #fsr-swap-box { height: auto; display: none; }
+    #box-dlss5-neural {
+        height: auto; padding: 0 1; margin-top: 1;
+        border: solid $secondary 50%;
+    }
+    #dlss5-neural-heading { margin-top: 0; color: $secondary; text-style: bold; }
+    #dlss5-neural-desc, #dlss5-neural-compat { color: $foreground-muted; margin-top: 0; }
+    #dlss5-neural-method-hint { margin-top: 0; margin-bottom: 0; }
+    #dlss5-neural-result { margin-top: 0; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
     #box-engine-upscaler, #box-drv-dlss45 { height: auto; }
@@ -411,6 +422,8 @@ class AstralApp(App[None]):
         self._update_busy: bool = False
         self._show_advanced_options: bool = False
         self._upscaler_family: str = "all"
+        self._neural_env: dlss5_neural.NeuralEnvironment | None = None
+        self._neural_busy: bool = False
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -458,6 +471,7 @@ class AstralApp(App[None]):
                                 yield Button("DLSS 4.5", id="fam-dlss45", compact=True)
                                 yield Button("DLSS", id="fam-dlss", compact=True)
                                 yield Button("FSR", id="fam-fsr", compact=True)
+                                yield Button("DLSS 5 Neural", id="fam-dlss5-neural", compact=True)
                             with Vertical(id="box-engine-upscaler"):
                                 yield Static("1. Upscaler & Frame Generation no Jogo (Engine.ini / UE 5.3; sem injeção)", id="engine-upscaler-heading", classes="section-heading")
                                 with Horizontal(classes="dlss-row"):
@@ -529,6 +543,54 @@ class AstralApp(App[None]):
                                     yield Button("Atualizar DLLs FSR", id="fsr-swap-apply", compact=True, variant="warning")
                                     yield Button("Restaurar FSR original", id="fsr-swap-restore", compact=True)
                                 yield Static(Text("FSR no jogo: abra esta aba para consultar.", style=MUTED), id="fsr-swap-status")
+                            with Vertical(id="box-dlss5-neural"):
+                                yield Static(
+                                    "4. Preset neural DLSS 5 (NGX Feature 18 — separado de Super Resolution A–M, Ray Reconstruction e Frame Generation)",
+                                    id="dlss5-neural-heading",
+                                )
+                                with Horizontal(classes="dlss-row"):
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Preset neural DLSS 5", classes="field-label")
+                                        yield Select(
+                                            DLSS5_NEURAL_PRESET_CHOICES,
+                                            value="auto",
+                                            id="dlss5-neural-preset",
+                                            allow_blank=False,
+                                        )
+                                    with Vertical(classes="dlss-col"):
+                                        yield Static("Método de aplicação", classes="field-label")
+                                        yield Select(
+                                            DLSS5_NEURAL_METHOD_CHOICES,
+                                            value="driver",
+                                            id="dlss5-neural-method",
+                                            allow_blank=False,
+                                        )
+                                yield Static(id="dlss5-neural-desc")
+                                yield Static(id="dlss5-neural-method-hint")
+                                with Horizontal(classes="toolbar"):
+                                    yield Button(
+                                        "Aplicar preset neural",
+                                        id="dlss5-neural-apply",
+                                        compact=True,
+                                        variant="primary",
+                                        disabled=True,
+                                    )
+                                    yield Button(
+                                        "Restaurar anterior",
+                                        id="dlss5-neural-restore",
+                                        compact=True,
+                                        variant="warning",
+                                        disabled=True,
+                                    )
+                                    yield Button("Verificar compatibilidade", id="dlss5-neural-refresh", compact=True)
+                                yield Static(id="dlss5-neural-compat")
+                                yield Static(
+                                    Text(
+                                        "Preset solicitado: nenhum nesta sessão | Estado no jogo: Não verificado",
+                                        style=MUTED,
+                                    ),
+                                    id="dlss5-neural-result",
+                                )
                     with TabPane("Diagnóstico [F3]", id="tab-diag"):
                         yield Static("Somente leitura: mostra DLLs carregadas (com o jogo aberto) e busca chaves nos .ini.", classes="tab-hint")
                         with Horizontal(classes="toolbar"):
@@ -606,6 +668,7 @@ class AstralApp(App[None]):
         self._populate_options()
         self._populate_tips()
         self._sync_dlss_controls(self.mgr.state["dlss"] or dlss_profiles.defaults("balanced"))
+        self._refresh_neural_ui()
         self._update_focus_boost_ui()
         self.set_interval(2.0, self._update_focus_boost_ui)
         self._refresh(refresh_heavy=True)
@@ -739,15 +802,19 @@ class AstralApp(App[None]):
 
     def _apply_family_visibility(self) -> None:
         fam = self._upscaler_family
+        only_neural = (fam == "dlss5_neural")
         show_dlss_tools = fam in ("all", "dlss45", "dlss")
         show_fsr_swap = self._show_advanced_options and fam in ("all", "fsr")
-        self.query_one("#box-engine-upscaler").display = True
-        self.query_one("#dlss-model-col").display = fam != "fsr"
-        self.query_one("#dlss-apply-driver").display = fam != "fsr"
-        self.query_one("#dlss-apply-replace").display = fam != "fsr"
+        show_neural_box = fam in ("all", "dlss5_neural")
+        self.query_one("#box-engine-upscaler").display = not only_neural
+        self.query_one("#dlss-info").display = not only_neural
+        self.query_one("#dlss-model-col").display = fam not in ("fsr", "dlss5_neural")
+        self.query_one("#dlss-apply-driver").display = fam not in ("fsr", "dlss5_neural")
+        self.query_one("#dlss-apply-replace").display = fam not in ("fsr", "dlss5_neural")
         self.query_one("#box-drv-dlss45").display = show_dlss_tools
         self.query_one("#dlss-swap-box").display = show_dlss_tools
         self.query_one("#fsr-swap-box").display = show_fsr_swap
+        self.query_one("#box-dlss5-neural").display = show_neural_box
         headings = {
             "all": "1. Upscaler & Frame Generation no Jogo (Engine.ini / UE 5.3; sem injeção)",
             "dlss45": "DLSS 4.5 Transformer (310.9.x — Modelos J / K / L / M; swapper oficial)",
@@ -761,6 +828,7 @@ class AstralApp(App[None]):
             ("dlss45", "#fam-dlss45"),
             ("dlss", "#fam-dlss"),
             ("fsr", "#fam-fsr"),
+            ("dlss5_neural", "#fam-dlss5-neural"),
         ):
             btn = self.query_one(btn_id, Button)
             btn.variant = "primary" if fam == key else "default"
@@ -798,6 +866,10 @@ class AstralApp(App[None]):
     @on(Button.Pressed, "#fam-fsr")
     def on_fam_fsr(self) -> None:
         self._set_upscaler_family("fsr")
+
+    @on(Button.Pressed, "#fam-dlss5-neural")
+    def on_fam_dlss5_neural(self) -> None:
+        self._set_upscaler_family("dlss5_neural")
 
     def _sync_options(self, opts: list[str]) -> None:
         opt_list = self.query_one("#options", SelectionList)
@@ -1148,6 +1220,168 @@ class AstralApp(App[None]):
         for btn_id in ("#dlss-swap-latest", "#dlss-swap-load", "#dlss-swap-apply", "#dlss-swap-restore"):
             self.query_one(btn_id, Button).disabled = busy
 
+    def _neural_backup_path(self) -> Path:
+        return self.mgr.ini.with_name(dlss5_neural.BACKUP_FILENAME)
+
+    def _inspect_neural_env_sync(self) -> dlss5_neural.NeuralEnvironment:
+        gpu_name = self.mgr.gpu.name if self.mgr.gpu else None
+        return dlss5_neural.inspect_environment(
+            gpu_name=gpu_name,
+            running_process_fn=core.running_game_process,
+            loaded_dlls_fn=core.find_dlss_dlls,
+        )
+
+    def _set_neural_env(self, env: dlss5_neural.NeuralEnvironment) -> None:
+        self._neural_env = env
+        self._refresh_neural_ui()
+
+    def _refresh_neural_ui(self) -> None:
+        preset_sel = self.query_one("#dlss5-neural-preset", Select)
+        method_sel = self.query_one("#dlss5-neural-method", Select)
+        preset_key = str(preset_sel.value) if preset_sel.value in dlss5_neural.NEURAL_PRESETS else "auto"
+        method = str(method_sel.value) if method_sel.value in dlss5_neural.APPLICATION_METHODS else "driver"
+        spec = dlss5_neural.NEURAL_PRESETS[preset_key]
+        self.query_one("#dlss5-neural-desc", Static).update(
+            Text(spec.description, style=MUTED)
+        )
+        restore_btn = self.query_one("#dlss5-neural-restore", Button)
+        restore_btn.disabled = self._neural_busy or not dlss5_neural.has_backup(self._neural_backup_path())
+
+        env = self._neural_env
+        if env is None:
+            self.query_one("#dlss5-neural-method-hint", Static).update(
+                Text("Compatibilidade dos métodos: Não verificado (consulte ao abrir [F2]).", style=MUTED)
+            )
+            self.query_one("#dlss5-neural-compat", Static).update(
+                Text(
+                    "Jogo / Componentes: Não verificado\n"
+                    "GPU / Driver: Não verificado\n"
+                    "Disponibilidade por preset: Não verificado",
+                    style=MUTED,
+                )
+            )
+            self.query_one("#dlss5-neural-apply", Button).disabled = True
+            return
+
+        method_choices: list[tuple[str, str]] = []
+        for m_key, m_lbl in dlss5_neural.APPLICATION_METHODS.items():
+            m_ok, reason = dlss5_neural.evaluate_method_support(preset_key, m_key, env)
+            suffix = "" if m_ok else (" (Não verificado)" if "Não verificado" in reason else " (Indisponível)")
+            method_choices.append((f"{m_lbl}{suffix}", m_key))
+        with method_sel.prevent(Select.Changed):
+            method_sel.set_options(method_choices)
+            method_sel.value = method
+
+        ok, reason = dlss5_neural.evaluate_method_support(preset_key, method, env)
+        self.query_one("#dlss5-neural-method-hint", Static).update(
+            Text(reason, style=TEAL if ok else YELLOW)
+        )
+        self.query_one("#dlss5-neural-apply", Button).disabled = (self._neural_busy or not ok)
+        self.query_one("#dlss5-neural-compat", Static).update(
+            Text(dlss5_neural.format_compatibility_summary(env), style=INK)
+        )
+
+    @on(Select.Changed, "#dlss5-neural-preset")
+    def on_dlss5_neural_preset_changed(self) -> None:
+        self._refresh_neural_ui()
+
+    @on(Select.Changed, "#dlss5-neural-method")
+    def on_dlss5_neural_method_changed(self) -> None:
+        self._refresh_neural_ui()
+
+    @on(Button.Pressed, "#dlss5-neural-refresh")
+    def on_dlss5_neural_refresh(self) -> None:
+        if self._neural_busy:
+            return
+        self.query_one("#dlss5-neural-compat", Static).update(
+            Text("Verificando compatibilidade do jogo, GPU, driver e componentes...", style=YELLOW)
+        )
+
+        def work() -> None:
+            env = self._inspect_neural_env_sync()
+            self.call_from_thread(self._set_neural_env, env)
+
+        self.run_worker(work, thread=True)
+
+    @on(Button.Pressed, "#dlss5-neural-apply")
+    def on_dlss5_neural_apply(self) -> None:
+        if self._neural_busy or self._neural_env is None:
+            return
+        preset_key = str(self.query_one("#dlss5-neural-preset", Select).value)
+        method = str(self.query_one("#dlss5-neural-method", Select).value)
+        ok, reason = dlss5_neural.evaluate_method_support(preset_key, method, self._neural_env)
+        if not ok:
+            self.notify(reason, severity="warning")
+            self._refresh_neural_ui()
+            return
+        self._neural_busy = True
+        self._refresh_neural_ui()
+        self.query_one("#dlss5-neural-result", Static).update(
+            Text("Aplicando preset neural DLSS 5...", style=YELLOW)
+        )
+
+        def work() -> None:
+            try:
+                res = dlss5_neural.apply_neural_preset(
+                    preset_key,
+                    method,
+                    backup_path=self._neural_backup_path(),
+                    env=self._inspect_neural_env_sync(),
+                    require_game_closed_fn=core.require_game_closed,
+                )
+                new_env = self._inspect_neural_env_sync()
+                self.call_from_thread(self._finish_neural_action, new_env, res.summary, False)
+            except (OSError, ValueError, RuntimeError, core.GameRunning) as error:
+                new_env = self._inspect_neural_env_sync()
+                self.call_from_thread(
+                    self._finish_neural_action,
+                    new_env,
+                    f"Erro ao aplicar preset neural: {error}",
+                    True,
+                )
+
+        self.run_worker(work, thread=True)
+
+    @on(Button.Pressed, "#dlss5-neural-restore")
+    def on_dlss5_neural_restore(self) -> None:
+        if self._neural_busy or not dlss5_neural.has_backup(self._neural_backup_path()):
+            return
+        self._neural_busy = True
+        self._refresh_neural_ui()
+        self.query_one("#dlss5-neural-result", Static).update(
+            Text("Restaurando configurações anteriores do preset neural DLSS 5...", style=YELLOW)
+        )
+
+        def work() -> None:
+            try:
+                msg = dlss5_neural.restore_previous_settings(
+                    backup_path=self._neural_backup_path(),
+                    require_game_closed_fn=core.require_game_closed,
+                )
+                new_env = self._inspect_neural_env_sync()
+                _, active_txt = dlss5_neural.confirm_active_in_game(new_env)
+                full = f"{msg}\nEstado no jogo: {active_txt}"
+                self.call_from_thread(self._finish_neural_action, new_env, full, False)
+            except (OSError, ValueError, RuntimeError, core.GameRunning) as error:
+                new_env = self._inspect_neural_env_sync()
+                self.call_from_thread(
+                    self._finish_neural_action,
+                    new_env,
+                    f"Erro ao restaurar preset neural: {error}",
+                    True,
+                )
+
+        self.run_worker(work, thread=True)
+
+    def _finish_neural_action(self, env: dlss5_neural.NeuralEnvironment, message: str, is_error: bool) -> None:
+        self._neural_busy = False
+        self._neural_env = env
+        self._refresh_neural_ui()
+        self.query_one("#dlss5-neural-result", Static).update(
+            Text(message, style=RED if is_error else GREEN)
+        )
+        self.notify(message.splitlines()[0], severity="error" if is_error else "information")
+
     def _start_swap_scan(self) -> None:
         self._swap_scanned = True
 
@@ -1158,9 +1392,11 @@ class AstralApp(App[None]):
             drv_summary = nvidia_drs.format_profile(drv_state)
             fsr_installed = fsr_swapper.scan_installed_dlls()
             fsr_summary = fsr_swapper.summarize_installed(fsr_installed)
+            neural_env = self._inspect_neural_env_sync()
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
             self.call_from_thread(self._set_fsr_swap_status, fsr_summary, TEAL if fsr_installed else MUTED)
             self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
+            self.call_from_thread(self._set_neural_env, neural_env)
 
         self.run_worker(work, thread=True)
 

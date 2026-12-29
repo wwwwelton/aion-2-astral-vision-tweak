@@ -5,6 +5,10 @@ import nvidia_drs as drs
 
 
 class NvidiaDrsTests(unittest.TestCase):
+    def test_failed_snapshot_read_is_not_an_absent_override(self):
+        with self.assertRaises(OSError):
+            drs._read_setting_entry({"get_setting": lambda *_: -1}, None, None, drs.NVDRS_DLSS_NR_PRESET)
+
     def test_build_setting_updates_enable_and_disable_overrides(self):
         self.assertEqual([], drs.build_setting_updates(sr_preset=-1, fg_preset=-1))
         self.assertEqual(
@@ -41,6 +45,30 @@ class NvidiaDrsTests(unittest.TestCase):
             "Driver NVIDIA (aion2.exe): SR=Pelo jogo (App 3D) | FG=Pelo jogo (App 3D)",
             drs.format_profile({"sr_enable": 0, "sr_preset": 12, "fg_enable": 0, "fg_preset": 2}),
         )
+
+    def test_build_nr_setting_updates_separate_from_sr_and_fg(self):
+        self.assertNotEqual(drs.NVDRS_DLSS_NR_PRESET, drs.NVDRS_DLSS_SR_PRESET)
+        self.assertNotEqual(drs.NVDRS_DLSS_NR_PRESET, drs.NVDRS_DLSS_FG_PRESET)
+        self.assertEqual(
+            [
+                (drs.NVDRS_DLSS_NR_ENABLE, 0),
+                (drs.NVDRS_DLSS_NR_SL_ENABLE, 0),
+                (drs.NVDRS_DLSS_NR_PRESET, 0),
+            ],
+            drs.build_nr_setting_updates(0),
+        )
+        for val in (1, 2, 3, 4, drs.PRESET_LATEST):
+            self.assertEqual(
+                [
+                    (drs.NVDRS_DLSS_NR_ENABLE, 1),
+                    (drs.NVDRS_DLSS_NR_SL_ENABLE, 1),
+                    (drs.NVDRS_DLSS_NR_PRESET, val),
+                ],
+                drs.build_nr_setting_updates(val),
+            )
+        for bad in (-1, 5, 13, True):
+            with self.assertRaises(ValueError):
+                drs.build_nr_setting_updates(bad)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

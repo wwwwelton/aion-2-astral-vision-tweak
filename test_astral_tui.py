@@ -27,6 +27,20 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.nvidia_drs, "probe_nr_driver_capabilities", return_value={
+                "nvapi_available": True,
+                "driver_version_raw": 62147,
+                "driver_version": "621.47",
+                "driver_branch": "r621_44",
+                "profile_found": True,
+                "nr_setting_supported": True,
+                "allowed_values": [0, 1, 2, 3, 4, tui.nvidia_drs.PRESET_LATEST],
+                "current_settings": {
+                    "0x10E41E04": {"present": False, "value": 0},
+                    "0x10E41E05": {"present": False, "value": 0},
+                    "0x10E41DF8": {"present": False, "value": 0},
+                },
+            }),
             patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 49), None)),
             patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
                 "installed": False, "startup_cmd": None, "running": False,
@@ -197,10 +211,76 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.query_one("#dlss-swap-box").display)
                 self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["dlss"])
 
-                await pilot.click("#fam-all")
+                await pilot.click("#fam-dlss5-neural")
+                await pilot.pause()
+                self.assertFalse(app.query_one("#box-engine-upscaler").display)
+                self.assertFalse(app.query_one("#box-drv-dlss45").display)
+                self.assertTrue(app.query_one("#box-dlss5-neural").display)
+
+                # Seletor dedicado "Preset neural DLSS 5": Padrão/Automático, Preset A e Preset B separados de SR/RR/FG
+                self.assertEqual("auto", app.query_one("#dlss5-neural-preset").value)
+                self.assertEqual("driver", app.query_one("#dlss5-neural-method").value)
+                self.assertTrue(app.query_one("#dlss5-neural-restore").disabled)
+
+                # No AION 2 sem componente intermediário, "No jogo" e "Ambos" ficam indisponíveis (sem simular)
+                with (
+                    patch.object(tui.dlss5_neural.dlss_swapper, "find_game_root", return_value=root),
+                    patch.object(core, "running_game_process", return_value=None),
+                ):
+                    await pilot.click("#dlss5-neural-refresh")
+                    await app.workers.wait_for_complete()
+                    await pilot.pause()
+                    app.query_one("#dlss5-neural-preset").value = "preset_b"
+                    app.query_one("#dlss5-neural-method").value = "in_game"
+                    await pilot.pause()
+                    self.assertTrue(app.query_one("#dlss5-neural-apply").disabled)
+                    self.assertIn("indisponível", str(app.query_one("#dlss5-neural-method-hint").render()).lower())
+                    self.assertIn(
+                        tui.dlss5_neural.NEURAL_PRESETS["preset_b"].description,
+                        str(app.query_one("#dlss5-neural-desc").render()),
+                    )
+                    self.assertTrue(app.query_one("#dlss5-neural-restore").disabled)
+
+                    app.query_one("#dlss5-neural-method").value = "both"
+                    await pilot.pause()
+                    self.assertTrue(app.query_one("#dlss5-neural-apply").disabled)
+
+                    # "No driver" aplica no perfil DRS com backup e habilita restauração, sem afirmar ativo no jogo
+                    app.query_one("#dlss5-neural-method").value = "driver"
+                    await pilot.pause()
+                    self.assertFalse(app.query_one("#dlss5-neural-apply").disabled)
+                    with (
+                        patch.object(
+                            tui.nvidia_drs, "set_aion2_nr_preset",
+                            return_value={"nr_enable": 1, "nr_sl_enable": 1, "nr_preset": 2},
+                        ) as nr_set_mock,
+                        patch.object(
+                            tui.nvidia_drs, "restore_aion2_nr_snapshot",
+                            return_value={"nr_enable": 0, "nr_sl_enable": 0, "nr_preset": 0},
+                        ) as nr_rst_mock,
+                    ):
+                        await pilot.click("#dlss5-neural-apply")
+                        await app.workers.wait_for_complete()
+                        await pilot.pause()
+                        nr_set_mock.assert_called_once_with(2, app_name="aion2.exe")
+                        res_txt = str(app.query_one("#dlss5-neural-result").render())
+                        self.assertIn("Preset B", res_txt)
+                        self.assertIn("Não verificado", res_txt)
+                        self.assertFalse(app.query_one("#dlss5-neural-restore").disabled)
+
+                        await pilot.click("#dlss5-neural-restore")
+                        await app.workers.wait_for_complete()
+                        await pilot.pause()
+                        nr_rst_mock.assert_called_once()
+                        self.assertTrue(app.query_one("#dlss5-neural-restore").disabled)
+
+                app.query_one("#fam-all").scroll_visible(animate=False)
+                await pilot.pause()
+                self.assertTrue(await pilot.click("#fam-all"))
                 await pilot.pause()
                 self.assertTrue(app.query_one("#box-engine-upscaler").display)
                 self.assertTrue(app.query_one("#box-drv-dlss45").display)
+                self.assertTrue(app.query_one("#box-dlss5-neural").display)
 
                 app.query_one("#dlss-clear").scroll_visible(animate=False)
                 await pilot.pause()

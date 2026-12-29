@@ -1,0 +1,716 @@
+"""Seleção, verificação de compatibilidade, aplicação e restauração dos Presets Neurais do DLSS 5.
+
+Este módulo trata EXCLUSIVAMENTE dos presets de renderização neural do DLSS 5
+(NGX Feature 18 / `nvngx_dlssnr.dll` / `DLSSNR.Hint.Render.Preset` / DRS `0x10E41DF8`),
+separados de:
+- Super Resolution (`nvngx_dlss.dll`, presets A–M/O, `r.NGX.DLSS.Preset` / DRS `0x10E41DF3`)
+- Ray Reconstruction (`nvngx_dlssd.dll`, DRS `0x10E41DF7`)
+- Frame Generation (`nvngx_dlssg.dll`, presets A–C, DRS `0x10E41DF1`)
+
+O perfil DRS e os INIs registram pedidos, não comprovam qual modelo o jogo executa.
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from typing import Callable
+
+import dlss_swapper
+import nvidia_drs
+from updater import sha256_file
+
+BACKUP_FILENAME = "Engine.ini.astral-dlss5-neural-backup.json"
+MIN_RECOMMENDED_DRIVER_RAW = 61656  # 616.56 recomendado na documentação do SmarterGamers DLSS5 Swapper
+
+APPLICATION_METHODS: dict[str, str] = {
+    "driver": "No driver",
+    "in_game": "No jogo",
+    "both": "Ambos",
+}
+
+
+@dataclass(frozen=True)
+class NeuralPresetSpec:
+    key: str
+    label: str
+    drs_value: int
+    ngx_hint_value: int | None
+    optiscaler_value: str | None
+    renodx_value: str | None
+    min_dlssnr_version: tuple[int, ...] | None
+    description: str
+
+
+NEURAL_PRESETS: dict[str, NeuralPresetSpec] = {
+    "auto": NeuralPresetSpec(
+        key="auto",
+        label="Padrão / Automático",
+        drs_value=nvidia_drs.PRESET_APP_DEFAULT,
+        ngx_hint_value=0,
+        optiscaler_value="0",
+        renodx_value="0",
+        min_dlssnr_version=(310, 8, 0, 0),
+        description="Desativa o override no driver ou solicita o padrão do componente local (0).",
+    ),
+    "preset_a": NeuralPresetSpec(
+        key="preset_a",
+        label="Preset A",
+        drs_value=1,
+        ngx_hint_value=1,
+        optiscaler_value="1",
+        renodx_value="1",
+        min_dlssnr_version=(310, 8, 0, 0),
+        description="Solicita o preset neural A (1). O modelo efetivo depende do runtime.",
+    ),
+    "preset_b": NeuralPresetSpec(
+        key="preset_b",
+        label="Preset B",
+        drs_value=2,
+        ngx_hint_value=2,
+        optiscaler_value="2",
+        renodx_value="2",
+        min_dlssnr_version=(310, 9, 16, 0),
+        description="Solicita o preset neural B (2). O modelo efetivo depende do runtime.",
+    ),
+    "preset_c": NeuralPresetSpec(
+        key="preset_c",
+        label="Preset C (driver)",
+        drs_value=3,
+        ngx_hint_value=None,
+        optiscaler_value=None,
+        renodx_value=None,
+        min_dlssnr_version=None,
+        description="Solicita o ID 3 no perfil DRS. Modelo local não verificado.",
+    ),
+    "preset_d": NeuralPresetSpec(
+        key="preset_d",
+        label="Preset D (ID 4 — somente Driver DRS)",
+        drs_value=4,
+        ngx_hint_value=None,
+        optiscaler_value=None,
+        renodx_value=None,
+        min_dlssnr_version=None,
+        description="Solicita o ID 4 no perfil DRS. Modelo local não verificado.",
+    ),
+    "driver_latest": NeuralPresetSpec(
+        key="driver_latest",
+        label="Mais recente do driver (0xFFFFFF — somente Driver DRS)",
+        drs_value=nvidia_drs.PRESET_LATEST,
+        ngx_hint_value=None,
+        optiscaler_value=None,
+        renodx_value=None,
+        min_dlssnr_version=None,
+        description=(
+            "Valor oficial 0x00FFFFFF confirmado em Override DLSS NR presets (0x10E41DF8) do driver NVIDIA "
+            "para solicitar o preset neural mais recente recomendado pelo perfil do driver."
+        ),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class NeuralEnvironment:
+    game_root_found: bool
+    game_root: Path | None
+    native_dlssnr_path: Path | None
+    native_dlssnr_version: str | None
+    win64_dlssnr_path: Path | None
+    win64_dlssnr_version: str | None
+    sl_dlssnr_version: str | None
+    intermediate_kind: str | None
+    intermediate_ini: Path | None
+    gpu_name: str | None
+    gpu_compat: str
+    driver_version: str | None
+    driver_version_raw: int | None
+    driver_compat: str
+    drs_supported: bool
+    drs_profile_found: bool
+    drs_allowed_values: tuple[int, ...]
+    drs_current: dict[str, dict[str, int | bool]] | None
+    game_running_process: str | None
+    dlssnr_loaded_in_process: bool | None
+
+
+@dataclass(frozen=True)
+class NeuralApplyResult:
+    preset_key: str
+    preset_label: str
+    method: str
+    method_label: str
+    applied_targets: tuple[str, ...]
+    active_confirmed: bool
+    active_status: str
+    summary: str
+
+
+_VER_NUM_RE = re.compile(r"\d+")
+_BLACKWELL_RE = re.compile(r"\b(?:RTX\s*50\d{2}|RTX\s*PRO\b.*BLACKWELL|BLACKWELL)\b", re.IGNORECASE)
+_OLDER_NVIDIA_RE = re.compile(r"\b(?:RTX\s*[234]0\d{2}|GTX\s*\d+|TITAN|QUADRO)\b", re.IGNORECASE)
+_NON_NVIDIA_RE = re.compile(r"\b(?:RADEON|AMD|RX\s*\d{3,4}|INTEL|ARC\s*[AB]\d{3}|UHD|IRIS)\b", re.IGNORECASE)
+
+
+def _parse_ver(raw: str | None) -> tuple[int, ...]:
+    if not raw:
+        return ()
+    return tuple(int(m) for m in _VER_NUM_RE.findall(raw))
+
+
+def _fmt_ver(ver: tuple[int, ...]) -> str:
+    return ".".join(str(x) for x in ver)
+
+
+def classify_gpu_compatibility(gpu_name: str | None) -> str:
+    """Classifica compatibilidade da GPU com o runtime oficial `nvngx_dlssnr.dll` da NVIDIA."""
+    if not gpu_name or not gpu_name.strip():
+        return "Não verificado"
+    text = gpu_name.strip()
+    if _BLACKWELL_RE.search(text):
+        return f"Compatível com runtime oficial ({text} — arquitetura Blackwell)"
+    if _NON_NVIDIA_RE.search(text) and "nvidia" not in text.lower() and "geforce" not in text.lower():
+        return f"Indisponível ({text} — requer GPU NVIDIA)"
+    if _OLDER_NVIDIA_RE.search(text):
+        return (
+            f"Restrito ({text} — o runtime oficial nvngx_dlssnr.dll da NVIDIA exige RTX série 50 / Blackwell)"
+        )
+    return f"Não verificado ({text})"
+
+
+def classify_driver_compatibility(probe: dict[str, object]) -> str:
+    if not probe.get("nvapi_available"):
+        return "Não verificado (NVAPI indisponível)"
+    ver_str = probe.get("driver_version")
+    ver_raw = probe.get("driver_version_raw")
+    nr_ok = bool(probe.get("nr_setting_supported"))
+    prof_ok = bool(probe.get("profile_found"))
+    if not nr_ok or not probe.get("allowed_values"):
+        return "Não verificado (consulta dos presets DRS inconclusiva)"
+    if not prof_ok:
+        return "Não verificado (perfil aion2.exe não localizado)"
+    if isinstance(ver_raw, int):
+        if ver_raw >= MIN_RECOMMENDED_DRIVER_RAW:
+            return f"Disponível no DRS (driver {ver_str} >= 616.56; perfil aion2.exe ativo)"
+        return f"Disponível no DRS com ressalva (driver {ver_str} < 616.56 recomendado pelo SmarterGamers)"
+    return "Disponível no DRS (versão do driver: Não verificado)"
+
+
+def _read_ini_value(text: str, section: str, key: str) -> str | None:
+    lines = text.lstrip("\ufeff").splitlines()
+    in_sec = False
+    target_sec = f"[{section}]".lower()
+    target_key = key.lower()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_sec = (stripped.lower() == target_sec)
+            continue
+        if not in_sec or not stripped or stripped.startswith((";", "#")) or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip().lower() == target_key:
+            return v.strip()
+    return None
+
+
+def _set_ini_value(text: str, section: str, key: str, value: str) -> str:
+    newline = "\r\n" if "\r\n" in text else ("\n" if "\n" in text else "\r\n")
+    has_bom = text.startswith("\ufeff")
+    clean = text[1:] if has_bom else text
+    lines = clean.splitlines()
+    target_sec = f"[{section}]".lower()
+    target_key = key.lower()
+    sec_start = -1
+    sec_end = len(lines)
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if sec_start == -1 and stripped.lower() == target_sec:
+                sec_start = idx
+            elif sec_start != -1:
+                sec_end = idx
+                break
+    if sec_start == -1:
+        if lines and lines[-1].strip() != "":
+            lines.append("")
+        lines.append(f"[{section}]")
+        lines.append(f"{key}={value}")
+    else:
+        replaced = False
+        for idx in range(sec_start + 1, sec_end):
+            raw = lines[idx]
+            stripped = raw.strip()
+            if not stripped or stripped.startswith((";", "#")) or "=" not in raw:
+                continue
+            k, _ = raw.split("=", 1)
+            if k.strip().lower() == target_key:
+                prefix = raw[: raw.index("=") + 1]
+                lines[idx] = f"{prefix}{value}"
+                replaced = True
+                break
+        if not replaced:
+            lines.insert(sec_end, f"{key}={value}")
+    out = newline.join(lines) + newline
+    return ("\ufeff" + out) if has_bom else out
+
+
+# SmarterGamers src/core/{optiscaler,renodx-release}.js. OptiScaler 0.2.0-patch1:
+# hashes dos dois arquivos extraídos do ZIP 5db54721…8bb9561; RenoDX 6.5.3: hash do addon.
+_OPTISCALER = "114a1d18e79d90a011406b9467b4b6dc4d4948487c4b30289311def311174bce"
+_FORWARDER = "17cf51d25d142d0be15fcac945cc928c37849a1cb61011cb9c742d72df86647c"
+_RENODX = "342341f669f1d64e0c70c8593a07a2fab5075e073dfae97c331c9a6776260a0a"
+
+
+def _component_verified(ini: Path) -> bool:
+    folder = ini.parent
+    try:
+        text = ini.read_text(encoding="utf-8", errors="surrogateescape")
+        if ini.name == "OptiScaler.ini":
+            return (
+                (_read_ini_value(text, "DlssNr", "Enabled") or "").lower() in ("true", "1")
+                and sha256_file(folder / "nvngx.dll_dlssnr.dll") == _FORWARDER
+                and any(p.is_file() and sha256_file(p) == _OPTISCALER
+                        for p in (folder / "dxgi.dll", folder / "winmm.dll", folder / "OptiScaler.dll"))
+            )
+        return (
+            _read_ini_value(text, "RenoDX.DLSS5", "NRPreset") is not None
+            and sha256_file(folder / "renodx-dlss5.addon64") == _RENODX
+        )
+    except OSError:
+        return False
+
+
+def inspect_environment(*,
+                        game_root: Path | None = None,
+                        gpu_name: str | None = None,
+                        drs_probe: dict[str, object] | None = None,
+                        running_process_fn: Callable[[], str | None] | None = None,
+                        loaded_dlls_fn: Callable[[], list[str]] | None = None) -> NeuralEnvironment:
+    """Inspeciona (somente leitura) jogo, componentes DLSS-NR, GPU, driver NVIDIA e processo."""
+    resolved_root = dlss_swapper.find_game_root(game_root)
+    native_path: Path | None = None
+    native_ver: str | None = None
+    win64_nr_path: Path | None = None
+    win64_nr_ver: str | None = None
+    sl_nr_ver: str | None = None
+    inter_kind: str | None = None
+    inter_ini: Path | None = None
+
+    if resolved_root is not None:
+        plugins = resolved_root / "Aion2" / "Plugins"
+        if plugins.is_dir():
+            for dll in sorted(plugins.rglob("*.dll")):
+                low = dll.name.lower()
+                if low == "nvngx_dlssnr.dll" and native_path is None:
+                    native_path = dll
+                    native_ver = dlss_swapper.read_pe_version(dll) or None
+                elif low == "sl.dlss_nr.dll" and sl_nr_ver is None:
+                    sl_nr_ver = dlss_swapper.read_pe_version(dll) or None
+        win64 = resolved_root / "Aion2" / "Binaries" / "Win64"
+        if win64.is_dir():
+            cand_nr = win64 / "nvngx_dlssnr.dll"
+            if cand_nr.is_file():
+                win64_nr_path = cand_nr
+                win64_nr_ver = dlss_swapper.read_pe_version(cand_nr) or None
+            cand_sl_nr = win64 / "sl.dlss_nr.dll"
+            if sl_nr_ver is None and cand_sl_nr.is_file():
+                sl_nr_ver = dlss_swapper.read_pe_version(cand_sl_nr) or None
+            opti_ini = win64 / "OptiScaler.ini"
+            reshade_ini = win64 / "ReShade.ini"
+            if win64_nr_path:
+                for ini, kind in ((opti_ini, "optiscaler"), (reshade_ini, "renodx")):
+                    if ini.is_file() and _component_verified(ini):
+                        if inter_ini is not None:
+                            inter_kind = inter_ini = None
+                            break
+                        inter_kind, inter_ini = kind, ini
+
+    probe = drs_probe if drs_probe is not None else nvidia_drs.probe_nr_driver_capabilities()
+    allowed_raw = probe.get("allowed_values")
+    allowed = tuple(int(v) for v in allowed_raw) if isinstance(allowed_raw, (list, tuple)) else ()
+
+    proc_name: str | None = None
+    if running_process_fn is not None:
+        try:
+            proc_name = running_process_fn()
+        except OSError:
+            proc_name = None
+
+    loaded_nr: bool | None = None
+    if proc_name and loaded_dlls_fn is not None:
+        try:
+            rows = loaded_dlls_fn()
+            loaded_nr = any("nvngx_dlssnr.dll" in r.lower() for r in rows)
+        except OSError:
+            loaded_nr = None
+
+    return NeuralEnvironment(
+        game_root_found=(resolved_root is not None),
+        game_root=resolved_root,
+        native_dlssnr_path=native_path,
+        native_dlssnr_version=native_ver,
+        win64_dlssnr_path=win64_nr_path,
+        win64_dlssnr_version=win64_nr_ver,
+        sl_dlssnr_version=sl_nr_ver,
+        intermediate_kind=inter_kind,
+        intermediate_ini=inter_ini,
+        gpu_name=gpu_name,
+        gpu_compat=classify_gpu_compatibility(gpu_name),
+        driver_version=probe.get("driver_version") if isinstance(probe.get("driver_version"), str) else None,
+        driver_version_raw=probe.get("driver_version_raw") if isinstance(probe.get("driver_version_raw"), int) else None,
+        driver_compat=classify_driver_compatibility(probe),
+        drs_supported=bool(probe.get("nvapi_available") and probe.get("nr_setting_supported")),
+        drs_profile_found=bool(probe.get("profile_found")),
+        drs_allowed_values=allowed,
+        drs_current=probe.get("current_settings") if isinstance(probe.get("current_settings"), dict) else None,
+        game_running_process=proc_name,
+        dlssnr_loaded_in_process=loaded_nr,
+    )
+
+
+def _detected_nr_dll_version(env: NeuralEnvironment) -> tuple[Path | None, str | None]:
+    if env.win64_dlssnr_path is not None:
+        return env.win64_dlssnr_path, env.win64_dlssnr_version
+    if env.native_dlssnr_path is not None:
+        return env.native_dlssnr_path, env.native_dlssnr_version
+    return None, None
+
+
+def preset_availability(preset_key: str, env: NeuralEnvironment) -> dict[str, str]:
+    status = {}
+    for method in ("driver", "in_game"):
+        ok, reason = evaluate_method_support(preset_key, method, env)
+        status[method] = "Disponível" if ok else (
+            "Não verificado" if "Não verificado" in reason else "Indisponível"
+        )
+    return status
+
+
+def evaluate_method_support(preset_key: str, method: str, env: NeuralEnvironment) -> tuple[bool, str]:
+    """Verifica se o método ('driver', 'in_game', 'both') é comprovadamente suportado para o preset."""
+    if preset_key not in NEURAL_PRESETS:
+        raise ValueError(f"Preset neural desconhecido: {preset_key}")
+    if method not in APPLICATION_METHODS:
+        raise ValueError(f"Método de aplicação desconhecido: {method}")
+    spec = NEURAL_PRESETS[preset_key]
+
+    if not env.gpu_name or not _BLACKWELL_RE.search(env.gpu_name):
+        return False, f"GPU: {env.gpu_compat}"
+    if not env.drs_supported or not env.drs_allowed_values:
+        return False, "Não verificado: consulta dos presets do driver inconclusiva."
+
+    def _check_driver() -> tuple[bool, str]:
+        if not env.drs_profile_found:
+            return False, "Não verificado: perfil aion2.exe não localizado no DRS."
+        if spec.drs_value not in env.drs_allowed_values:
+            return (
+                False,
+                f"O driver instalado não lista o valor 0x{spec.drs_value:X} em Override DLSS NR presets (0x10E41DF8).",
+            )
+        return (
+            True,
+            f"Grava no perfil oficial 'aion2.exe' do driver NVIDIA (0x10E41E04, 0x10E41E05 e 0x10E41DF8=0x{spec.drs_value:X}) "
+            "sem modificar arquivos do jogo.",
+        )
+
+    def _check_in_game() -> tuple[bool, str]:
+        if not env.game_root_found:
+            return False, "Não verificado: pasta do AION 2 não localizada."
+        if not env.win64_dlssnr_path:
+            return False, "Falta nvngx_dlssnr.dll junto ao componente local em Win64."
+        if not env.intermediate_ini or not env.intermediate_kind:
+            return False, "Não verificado: necessário um único intermediário reconhecido e configurado (OptiScaler NR 0.2.0-patch1 ou RenoDX 6.5.3)."
+        dll_ver = env.win64_dlssnr_version
+        if not dll_ver or not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", dll_ver):
+            return False, "Não verificado: versão de nvngx_dlssnr.dll ilegível."
+        if spec.min_dlssnr_version is None:
+            return False, "Preset exclusivo do driver; suporte local não verificado."
+        if _parse_ver(dll_ver) < spec.min_dlssnr_version:
+            return False, f"Limite local para {spec.label}: nvngx_dlssnr.dll >= {_fmt_ver(spec.min_dlssnr_version)}."
+        sec_key = "[DlssNr] Preset" if env.intermediate_kind == "optiscaler" else "[RenoDX.DLSS5] NRPreset"
+        val = spec.optiscaler_value if env.intermediate_kind == "optiscaler" else spec.renodx_value
+        return (
+            True,
+            f"Grava {sec_key}={val} no componente intermediário existente ({env.intermediate_ini.name}). "
+            "Aviso: componentes intermediários em Win64 podem ser bloqueados/sinalizados pelo NCGuard.",
+        )
+
+    if method == "driver":
+        ok, msg = _check_driver()
+        return ok, msg if ok else f"Método «No driver» indisponível: {msg}"
+    if method == "in_game":
+        ok, msg = _check_in_game()
+        return ok, msg if ok else f"Método «No jogo» indisponível: {msg}"
+    drv_ok, drv_msg = _check_driver()
+    game_ok, game_msg = _check_in_game()
+    if drv_ok and game_ok:
+        return True, f"Aplica simultaneamente no driver NVIDIA (aion2.exe) e em {env.intermediate_ini.name}."
+    reasons = []
+    if not game_ok:
+        reasons.append(f"No jogo: {game_msg}")
+    if not drv_ok:
+        reasons.append(f"No driver: {drv_msg}")
+    return False, "Método «Ambos» indisponível — " + " | ".join(reasons)
+
+
+def confirm_active_in_game(env: NeuralEnvironment) -> tuple[bool, str]:
+    """Confirmação estrita de ativação em execução: nunca afirma 'Ativo no jogo' sem prova confiável."""
+    if not env.game_root_found:
+        return False, "Não verificado (pasta do jogo não localizada)"
+    dll_path, _ = _detected_nr_dll_version(env)
+    if dll_path is None:
+        return False, "Não verificado (nvngx_dlssnr.dll não localizada nos diretórios consultados)"
+    if not env.game_running_process:
+        return False, "Não verificado (jogo fechado)"
+    if env.dlssnr_loaded_in_process is False:
+        return False, f"Inativo ({env.game_running_process} em execução sem nvngx_dlssnr.dll carregada)"
+    if env.dlssnr_loaded_in_process is True:
+        return (
+            False,
+            f"Não verificado ({env.game_running_process} carregou nvngx_dlssnr.dll, "
+            "mas o NGX não expõe externamente qual preset interno foi selecionado)",
+        )
+    return False, "Não verificado (módulos do processo não inspecionados)"
+
+
+def format_current_driver_nr(env: NeuralEnvironment) -> str:
+    cur = env.drs_current
+    if not env.drs_supported or not env.drs_profile_found or not isinstance(cur, dict):
+        return "Não verificado"
+    en = cur.get(f"0x{nvidia_drs.NVDRS_DLSS_NR_ENABLE:08X}", {})
+    pr = cur.get(f"0x{nvidia_drs.NVDRS_DLSS_NR_PRESET:08X}", {})
+    if not en.get("present") and not pr.get("present"):
+        return "Padrão do driver (sem override em aion2.exe)"
+    if int(en.get("value", 0)) == 0:
+        return "Override desligado (Padrão / Automático)"
+    val = int(pr.get("value", 0))
+    matched = next((s.label for s in NEURAL_PRESETS.values() if s.drs_value == val), f"0x{val:X}")
+    return f"Override ativo -> {matched}"
+
+
+def format_compatibility_summary(env: NeuralEnvironment) -> str:
+    dll_path, dll_ver = _detected_nr_dll_version(env)
+    if not env.game_root_found:
+        comp_txt = "Não verificado (pasta Steam do AION 2 não localizada)"
+    elif dll_path is None:
+        comp_txt = "nvngx_dlssnr.dll não localizada"
+    else:
+        ver_lbl = f"v{dll_ver}" if dll_ver else "versão Não verificada"
+        inter_lbl = (
+            f" + intermediário {env.intermediate_ini.name}"
+            if env.intermediate_ini is not None
+            else " (intermediário: Não verificado)"
+        )
+        comp_txt = f"{dll_path.name} ({ver_lbl}){inter_lbl}"
+
+    avail_parts: list[str] = []
+    for key in ("auto", "preset_a", "preset_b", "preset_c", "preset_d", "driver_latest"):
+        st = preset_availability(key, env)
+        short = {
+            "auto": "Auto",
+            "preset_a": "A",
+            "preset_b": "B",
+            "preset_c": "C",
+            "preset_d": "D",
+            "driver_latest": "Último",
+        }[key]
+        if "Não verificado" in st.values():
+            avail_parts.append(f"{short}: driver {st['driver']}, jogo {st['in_game']}")
+        elif st["driver"] == st["in_game"] == "Disponível":
+            avail_parts.append(f"{short}: Jogo+Driver")
+        elif st["driver"].startswith("Disponível"):
+            avail_parts.append(f"{short}: só Driver")
+        elif st["in_game"].startswith("Disponível"):
+            avail_parts.append(f"{short}: só Jogo")
+        else:
+            avail_parts.append(f"{short}: Indisponível")
+
+    return "\n".join([
+        f"Jogo / Componentes: {comp_txt}",
+        f"GPU: {env.gpu_compat}  |  Driver: {env.driver_compat}",
+        f"Perfil DRS atual (aion2.exe): {format_current_driver_nr(env)}",
+        "Disponibilidade por preset: " + " · ".join(avail_parts),
+    ])
+
+
+def has_backup(backup_path: Path) -> bool:
+    if not backup_path.is_file():
+        return False
+    try:
+        data = json.loads(backup_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and (
+        isinstance(data.get("driver_baseline"), dict) or isinstance(data.get("in_game_baseline"), dict)
+    )
+
+
+def _load_backup_json(backup_path: Path) -> dict[str, object]:
+    if not backup_path.exists():
+        return {"version": 1, "driver_baseline": None, "in_game_baseline": None}
+    data = json.loads(backup_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("Backup neural inválido. O arquivo foi preservado.")
+    driver = data.get("driver_baseline")
+    local = data.get("in_game_baseline")
+    if driver is None and local is None:
+        raise ValueError("Backup neural sem configurações.")
+    if driver is not None and (not isinstance(driver, dict) or not _valid_snapshot(driver.get("settings"))):
+        raise ValueError("Backup DRS incompleto.")
+    if local is not None:
+        if not isinstance(local, dict) or not isinstance(local.get("content_b64"), str):
+            raise ValueError("Backup local incompleto.")
+        path = Path(str(local.get("path", "")))
+        if path.name not in ("OptiScaler.ini", "ReShade.ini") or path.parent.name != "Win64":
+            raise ValueError("Destino de restauração inválido.")
+        base64.b64decode(local["content_b64"], validate=True)
+    return data
+
+
+def _valid_snapshot(snapshot) -> bool:
+    if not isinstance(snapshot, dict):
+        return False
+    for sid in nvidia_drs.NR_DRS_SETTING_IDS:
+        entry = snapshot.get(f"0x{sid:08X}")
+        if not isinstance(entry, dict) or not isinstance(entry.get("present"), bool) or type(entry.get("value")) is not int:
+            return False
+    return True
+
+
+def _replace_bytes(path: Path, content: bytes) -> None:
+    with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as tmp:
+        tmp.write(content)
+        tmp.close()
+        Path(tmp.name).replace(path)
+
+
+def _save_backup_json(backup_path: Path, data: dict[str, object]) -> None:
+    backup_path.parent.mkdir(parents=True, exist_ok=True)
+    _replace_bytes(backup_path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def apply_neural_preset(preset_key: str,
+                        method: str,
+                        *,
+                        backup_path: Path,
+                        env: NeuralEnvironment | None = None,
+                        require_game_closed_fn: Callable[[], None] | None = None,
+                        app_name: str = "aion2.exe") -> NeuralApplyResult:
+    """Aplica o preset neural DLSS 5 somente pelos métodos comprovadamente suportados, salvando backup."""
+    current_env = env if env is not None else inspect_environment()
+    supported, reason = evaluate_method_support(preset_key, method, current_env)
+    if not supported:
+        raise ValueError(reason)
+
+    spec = NEURAL_PRESETS[preset_key]
+    want_driver = method in ("driver", "both")
+    want_game = method in ("in_game", "both")
+
+    if want_game and require_game_closed_fn is not None:
+        require_game_closed_fn()
+
+    bdata = _load_backup_json(backup_path)
+    if want_driver:
+        snap = current_env.drs_current
+        if snap is None:
+            probe = nvidia_drs.probe_nr_driver_capabilities(app_name=app_name)
+            snap = probe.get("current_settings") if isinstance(probe.get("current_settings"), dict) else None
+        if not _valid_snapshot(snap):
+            raise OSError("Não foi possível ler o estado anterior do perfil DRS para backup seguro.")
+        if bdata.get("driver_baseline") is None:
+            bdata["driver_baseline"] = {"app_name": app_name, "settings": snap}
+
+    if want_game:
+        ini_path = current_env.intermediate_ini
+        assert ini_path is not None
+        previous = bdata.get("in_game_baseline")
+        if previous and Path(previous["path"]) != ini_path:
+            raise ValueError("Restaure o backup do outro componente antes de alterar este INI.")
+        raw_bytes = ini_path.read_bytes()
+        if not previous:
+            bdata["in_game_baseline"] = {
+                "path": str(ini_path),
+                "kind": current_env.intermediate_kind,
+                "content_b64": base64.b64encode(raw_bytes).decode("ascii"),
+            }
+
+    _save_backup_json(backup_path, bdata)
+
+    applied_targets: list[str] = []
+    driver_applied = False
+    try:
+        if want_driver:
+            drs_res = nvidia_drs.set_aion2_nr_preset(spec.drs_value, app_name=app_name)
+            driver_applied = True
+            applied_targets.append(
+                f"Driver NVIDIA ({app_name}: Enable={drs_res['nr_enable']}, "
+                f"SL={drs_res['nr_sl_enable']}, Preset=0x{drs_res['nr_preset']:X})"
+            )
+        if want_game:
+            old_text = raw_bytes.decode("utf-8", errors="surrogateescape")
+            if current_env.intermediate_kind == "optiscaler":
+                assert spec.optiscaler_value is not None
+                new_text = _set_ini_value(old_text, "DlssNr", "Preset", spec.optiscaler_value)
+                applied_targets.append(f"No jogo ({ini_path.name}: [DlssNr] Preset={spec.optiscaler_value})")
+            else:
+                assert spec.renodx_value is not None
+                new_text = _set_ini_value(old_text, "RenoDX.DLSS5", "NRPreset", spec.renodx_value)
+                applied_targets.append(f"No jogo ({ini_path.name}: [RenoDX.DLSS5] NRPreset={spec.renodx_value})")
+            _replace_bytes(ini_path, new_text.encode("utf-8", errors="surrogateescape"))
+    except Exception as error:
+        if driver_applied:
+            try:
+                nvidia_drs.restore_aion2_nr_snapshot(snap, app_name=app_name)
+            except (OSError, ValueError) as rollback:
+                raise OSError(f"Falha local: {error}. Falha ao reverter o driver: {rollback}. Backup preservado.") from error
+        raise
+
+    active_ok, active_txt = confirm_active_in_game(current_env)
+    summary = (
+        f"Preset solicitado: {spec.label}  |  Método: {APPLICATION_METHODS[method]}\n"
+        f"Resultado: {' + '.join(applied_targets)}\n"
+        f"Estado no jogo: {active_txt}"
+    )
+    return NeuralApplyResult(
+        preset_key=spec.key,
+        preset_label=spec.label,
+        method=method,
+        method_label=APPLICATION_METHODS[method],
+        applied_targets=tuple(applied_targets),
+        active_confirmed=active_ok,
+        active_status=active_txt,
+        summary=summary,
+    )
+
+
+def restore_previous_settings(*,
+                              backup_path: Path,
+                              require_game_closed_fn: Callable[[], None] | None = None,
+                              default_app_name: str = "aion2.exe") -> str:
+    """Restaura as configurações anteriores de driver e/ou INI intermediário salvas no backup."""
+    if not has_backup(backup_path):
+        raise FileNotFoundError("Nenhum backup anterior de Preset neural DLSS 5 encontrado para restaurar.")
+    bdata = _load_backup_json(backup_path)
+    restored_parts: list[str] = []
+
+    in_game_base = bdata.get("in_game_baseline")
+    if isinstance(in_game_base, dict):
+        if require_game_closed_fn is not None:
+            require_game_closed_fn()
+        ini_path = Path(str(in_game_base["path"]))
+        if not ini_path.parent.is_dir():
+            raise FileNotFoundError(f"Pasta ausente: {ini_path.parent}. Backup preservado.")
+        _replace_bytes(ini_path, base64.b64decode(in_game_base["content_b64"], validate=True))
+        restored_parts.append(f"Arquivo local restaurado ({ini_path.name})")
+
+    drv_base = bdata.get("driver_baseline")
+    if isinstance(drv_base, dict) and isinstance(drv_base.get("settings"), dict):
+        app_name = str(drv_base.get("app_name") or default_app_name)
+        nvidia_drs.restore_aion2_nr_snapshot(drv_base["settings"], app_name=app_name)
+        restored_parts.append(f"Perfil do driver NVIDIA ({app_name}) restaurado ao estado anterior")
+
+    backup_path.unlink()
+    return "Restauração concluída: " + "; ".join(restored_parts) + "."
