@@ -82,6 +82,7 @@ DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles
 # Presets exibidos por padrão (sem duplicatas _fg / fsr_dlssfg_2x..6x; Frame Gen é escolhido separado).
 # Presets antigos salvos no estado continuam funcionando e aparecem se estiverem ativos.
 DLSS_UI_PRESET_KEYS = (
+    "dlss45_recommended",
     "dlss310_quality_k",
     "ultra_dlss",
     "dlss310_dlaa",
@@ -819,7 +820,7 @@ class AstralApp(App[None]):
         self.query_one("#box-dlss5-neural").display = show_neural_box
         headings = {
             "all": "1. Upscaler & Frame Generation no Jogo (Engine.ini / UE 5.3; sem injeção)",
-            "dlss45": "DLSS 4.5 Transformer (310.9.x — Modelos J / K / L / M; swapper oficial)",
+            "dlss45": "DLSS 4.5 — Recomendado: K em DLAA/Quality/Balanced, M em Performance, L em Ultra Performance",
             "dlss": "DLSS Clássico / CNN (Modelos A–F & Perfis do Jogo)",
             "fsr": "AMD FSR 3.1 & FSR 4.x (FidelityFX + FI 2x ou Híbrido DLSS FG)",
         }
@@ -998,7 +999,7 @@ class AstralApp(App[None]):
                       else "FSR FI 2x" if fg_key == "fsr"
                       else f"DLSS FG {dlss.get('frames', 1) + 1}x")
             info_text = Text(
-                f"Upscaler ativo: {dlss_label}  |  FG: {fg_txt}\n"
+                f"Configurado: {dlss_label}  |  FG: {fg_txt}\n"
                 "Reconstrução de raios: Não compatível no AION 2  |  Modelo FG (A/B/C): NVIDIA App",
                 style=TEAL,
             )
@@ -1421,11 +1422,11 @@ class AstralApp(App[None]):
         def work() -> None:
             installed = dlss_swapper.scan_installed_dlls()
             summary = dlss_swapper.summarize_installed(installed)
-            drv_state = nvidia_drs.get_aion2_dlss_profile()
+            neural_env = self._inspect_neural_env_sync()
+            drv_state = nvidia_drs.get_aion2_dlss_profile(app_name=neural_env.drs_app)
             drv_summary = nvidia_drs.format_profile(drv_state)
             fsr_installed = fsr_swapper.scan_installed_dlls()
             fsr_summary = fsr_swapper.summarize_installed(fsr_installed)
-            neural_env = self._inspect_neural_env_sync()
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
             self.call_from_thread(self._set_fsr_swap_status, fsr_summary, TEAL if fsr_installed else MUTED)
             self.call_from_thread(self._set_drv_status, drv_summary, TEAL if drv_state else MUTED)
@@ -1537,7 +1538,8 @@ class AstralApp(App[None]):
         def work() -> None:
             try:
                 state = nvidia_drs.set_aion2_dlss_profile(
-                    sr_preset=sr_preset, fg_preset=fg_preset
+                    sr_preset=sr_preset, fg_preset=fg_preset,
+                    app_name=self._neural_env.drs_app if self._neural_env else "aion2.exe",
                 )
                 summary = nvidia_drs.format_profile(state)
                 self.call_from_thread(self._finish_driver_apply, summary, False)
@@ -1560,7 +1562,9 @@ class AstralApp(App[None]):
         self._set_drv_status("Lendo perfil NVIDIA de aion2.exe...", YELLOW)
 
         def work() -> None:
-            state = nvidia_drs.get_aion2_dlss_profile()
+            state = nvidia_drs.get_aion2_dlss_profile(
+                app_name=self._neural_env.drs_app if self._neural_env else "aion2.exe"
+            )
             self.call_from_thread(self._set_drv_status, nvidia_drs.format_profile(state), TEAL if state else MUTED)
 
         self.run_worker(work, thread=True)
@@ -1637,7 +1641,10 @@ class AstralApp(App[None]):
 
         def work() -> None:
             try:
-                manifest = self._swap_manifest or dlss_swapper.fetch_manifest()
+                if "latest" in targets.values():
+                    manifest = dlss_swapper.fetch_manifest(force_refresh=True)
+                else:
+                    manifest = self._swap_manifest or dlss_swapper.fetch_manifest()
                 self._swap_manifest = manifest
                 notes = dlss_swapper.swap_game_dlss(
                     versions=targets,
@@ -1790,12 +1797,17 @@ class AstralApp(App[None]):
         if config["profile"] in dlss_profiles.FSR_DEFAULTS:
             self.notify("Escolha um preset DLSS / DLSS 4.5 para aplicar no Driver NVIDIA.", severity="warning")
             return
+        sr_drv, fg_drv = self._selected_driver_presets()
+        if sr_drv == nvidia_drs.KEEP_VALUE:
+            model = dlss_profiles.resolve_sr_model(config)
+            sr_drv = model if (model > 0 and model in nvidia_drs.SR_PRESET_LABELS) else nvidia_drs.PRESET_LATEST
+        elif sr_drv > 0 and sr_drv in dlss_profiles.MODELS:
+            config["model"] = sr_drv
+        elif sr_drv == nvidia_drs.PRESET_LATEST and config["model"] != dlss_profiles.RECOMMENDED_MODEL:
+            # O valor DRS "Latest" (0x00FFFFFF) não é um índice de modelo do plugin Unreal.
+            config["model"] = -1
         if not self._apply_dlss_ini_config(config):
             return
-        sr_drv, fg_drv = self._selected_driver_presets()
-        if sr_drv == -1:
-            model = int(config["model"])
-            sr_drv = model if model > 0 and model in nvidia_drs.SR_PRESET_LABELS else nvidia_drs.PRESET_LATEST
         if fg_drv == -1 and config["fg"] == "dlss":
             fg_drv = nvidia_drs.PRESET_LATEST
         self._start_driver_apply(sr_drv, fg_drv)

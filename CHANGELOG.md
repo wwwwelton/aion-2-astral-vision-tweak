@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.69 (29/12/2026)
+
+- F2 → DLSS 4.5 inclui o perfil Recomendado, com seleção de K, M ou L conforme o modo de resolução e FG 2x inicial.
+- O Astral reconhece o modelo Padrão de Frame Generation, verifica os valores aceitos pelo driver antes de salvar e usa o perfil identificado para o cliente AION 2.
+- A troca pela última versão consulta o manifesto atualizado e evita substituir DLLs mais novas ou sem versão identificável.
+
+---
+
 ## v1.0.68 (29/12/2026)
 
 - Em F2, o bloco 4 mostra versões detectadas do cliente e dos componentes NVIDIA. Se faltar a DLL neural, permite baixá-la do RTX Remix para o cache, sem instalar arquivos no jogo.

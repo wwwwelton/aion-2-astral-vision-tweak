@@ -295,7 +295,7 @@ def parse_manifest(raw: dict) -> dict[str, list[ManifestEntry]]:
             md5 = str(item.get("md5_hash") or "").upper()
             zip_md5 = str(item.get("zip_md5_hash") or "").upper()
             version = str(item.get("version") or "").strip()
-            if not version or not _MD5_RE.match(md5) or not _MD5_RE.match(zip_md5):
+            if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", version) or not _MD5_RE.match(md5) or not _MD5_RE.match(zip_md5):
                 continue
             try:
                 _validate_download_url(url)
@@ -472,6 +472,13 @@ def swap_game_dlss(version: str | None = None, *,
         if item.version == entry.version:
             notes.append(f"{item.path.name}: já está em {entry.version}.")
             continue
+        if target_ver == "latest":
+            if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", item.version):
+                notes.append(f"{item.path.name}: versão instalada não verificada; mantida.")
+                continue
+            if tuple(map(int, item.version.split("."))) > tuple(map(int, entry.version.split("."))):
+                notes.append(f"{item.path.name}: mantida {item.version}, mais nova que {entry.version}.")
+                continue
         if progress:
             progress(f"Baixando {item.path.name} v{entry.version}...")
         cached = download_and_extract_dll(entry, cache=cache, verify_sig=verify_sig)

@@ -27,6 +27,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.dlss_swapper, "find_game_root", return_value=None),
             patch.object(tui.nvidia_drs, "probe_nr_driver_capabilities", return_value={
                 "nvapi_available": True,
                 "driver_version_raw": 62147,
@@ -151,7 +152,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.click("#dlss-apply-driver")
                     await pilot.pause()
                     self.assertEqual("dlss310_quality_k", mgr.state["dlss"]["profile"])
-                    auto_drv_mock.assert_called_once_with(sr_preset=11, fg_preset=tui.nvidia_drs.PRESET_LATEST)
+                    auto_drv_mock.assert_called_once_with(sr_preset=11, fg_preset=tui.nvidia_drs.PRESET_LATEST, app_name="aion2.exe")
 
                 # 2) Escolha: Aplicar In-Game Replace (#dlss-apply-replace -> última versão DLSS 4.5+)
                 with patch.object(tui.dlss_swapper, "swap_game_dlss", return_value=["nvngx_dlss.dll: 310.6 -> 310.9.16.0"]) as swap_mock:
@@ -182,7 +183,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause()
                     await pilot.click("#drv-apply")
                     await pilot.pause()
-                    drs_mock.assert_called_once_with(sr_preset=12, fg_preset=2)
+                    drs_mock.assert_called_once_with(sr_preset=12, fg_preset=2, app_name="aion2.exe")
                 app.query_one("#drv-sr-preset").value = -1
                 app.query_one("#drv-fg-preset").value = -1
 
@@ -204,6 +205,16 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.query_one("#dlss-model-col").display)
                 self.assertTrue(app.query_one("#box-drv-dlss45").display)
                 self.assertIn(app.query_one("#dlss-preset").value, core.dlss_profiles.FAMILY_PRESET_KEYS["dlss45"])
+                app.query_one("#dlss-preset").value = "dlss45_recommended"
+                await pilot.pause()
+                app.query_one("#dlss-mode").value = "performance"
+                with patch.object(tui.nvidia_drs, "set_aion2_dlss_profile", return_value={
+                    "sr_enable": 1, "sr_preset": 13, "fg_enable": 1, "fg_preset": tui.nvidia_drs.PRESET_LATEST,
+                }) as recommended:
+                    await pilot.click("#dlss-apply-driver")
+                    await app.workers.wait_for_complete()
+                    self.assertEqual(13, recommended.call_args.kwargs["sr_preset"])
+                    self.assertIn("r.NGX.DLSS.Preset=13", engine.read_text(encoding="utf-8"))
 
                 await pilot.click("#fam-dlss")
                 await pilot.pause()

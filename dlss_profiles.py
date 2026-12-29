@@ -6,6 +6,7 @@ PRESETS = {
     "pve": "[DLSS] PvE: qualidade do jogo, FG 4x",
     "mass": "[DLSS] Combate em massa: distância 2x, FG desligado",
     "high_mass": "[DLSS] Qualidade Alta + Combate em massa (visão 10x, FG até 6x)",
+    "dlss45_recommended": "[DLSS 4.5] Recomendado (K/M/L por modo, FG 2x)",
     "ultra_dlss": "[DLSS 4.5] Quality (66%, Transformer M, FG 3x — anti-ghosting)",
     "dlss310_dlaa": "[DLSS 4.5] DLAA (nativo 100%, Transformer K, FG off)",
     "dlss310_quality_k": "[DLSS 4.5] Quality (66%, Transformer K — nitidez máxima, FG 2x)",
@@ -52,7 +53,17 @@ DLSS_CNN_DEFAULTS = {
     "dlss_cnn_dlaa": ("dlaa", 5, 0),
     "dlss_cnn_quality": ("quality", 5, 1),
 }
+RECOMMENDED_MODEL = -2
+
+
+def resolve_sr_model(config: dict) -> int:
+    if config["model"] != RECOMMENDED_MODEL:
+        return config["model"]
+    return {"game": -1, "performance": 13, "ultra": 12}.get(config["mode"], 11)
+
+
 DLSS310_DEFAULTS = {
+    "dlss45_recommended": ("quality", RECOMMENDED_MODEL, 1),
     "ultra_dlss": ("quality", 13, 2),
     "dlss310_dlaa": ("dlaa", 11, 0),
     "dlss310_quality_k": ("quality", 11, 1),
@@ -83,11 +94,11 @@ FSR4_PRESETS = {"fsr4_native", "fsr4_quality", "fsr4_balanced", "fsr4_perf", "fs
 
 FAMILY_PRESET_KEYS = {
     "dlss": ("dlss_cnn_quality", "dlss_cnn_dlaa", "pvp", "balanced", "pve", "mass", "high_mass"),
-    "dlss45": ("dlss310_quality_k", "ultra_dlss", "dlss310_dlaa", "dlss310_balanced_m", "dlss310_perf_m", "dlss310_ultra_l"),
+    "dlss45": ("dlss45_recommended", "dlss310_quality_k", "ultra_dlss", "dlss310_dlaa", "dlss310_balanced_m", "dlss310_perf_m", "dlss310_ultra_l"),
     "fsr": ("fsr4_quality", "fsr4_native", "fsr4_balanced", "fsr4_perf", "fsr_quality", "fsr_native"),
 }
 CNN_MODEL_CODES = (-1, 0, 1, 2, 3, 4, 5, 6, 7)
-TRANSFORMER_MODEL_CODES = (-1, 0, 10, 11, 12, 13, 14)
+TRANSFORMER_MODEL_CODES = (RECOMMENDED_MODEL, -1, 0, 10, 11, 12, 13, 14)
 
 
 def preset_family(profile: str) -> str:
@@ -107,6 +118,7 @@ MODE_LABELS = {
 MODE_SCALES = {"dlaa": "100", "quality": "66.6667", "balanced": "58",
                "performance": "50", "ultra": "33.3333"}
 MODELS = {
+    RECOMMENDED_MODEL: "Recomendado (K/M/L por modo)",
     -1: "Jogo / NVIDIA App",
     0: "Automático",
     1: "A (legado)",
@@ -301,6 +313,7 @@ def lines(config: dict) -> dict[str, list[str]]:
                "t.Streamline.Reflex.Mode=1", "r.VSync=0", "r.DynamicRes.OperationMode=0"]
     if fsr_fg_on:
         system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
+    model = resolve_sr_model(config)
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
     if mode != "game":

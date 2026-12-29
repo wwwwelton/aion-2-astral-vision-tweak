@@ -9,6 +9,16 @@ def values(config):
 
 
 class DlssProfiles(unittest.TestCase):
+    def test_recommended_resolves_mode_without_writing_driver_ids_to_unreal(self):
+        config = dlss.defaults("dlss45_recommended")
+        for mode, preset in (("game", None), ("quality", "11"), ("balanced", "11"),
+                             ("dlaa", "11"), ("performance", "13"), ("ultra", "12")):
+            with self.subTest(mode=mode):
+                system = values(dict(config, mode=mode))["SystemSettings"]
+                self.assertEqual(preset, system.get("r.NGX.DLSS.Preset"))
+                self.assertEqual("0", system["r.FidelityFX.FSR.Enabled"])
+                self.assertEqual("1", system["r.Streamline.DLSSG.FramesToGenerate"])
+
     def test_transcript_presets_and_single_frame_generator(self):
         expected = {"pvp": ("0", None), "balanced": ("1", "1"),
                     "pve": ("1", "3"), "mass": ("0", None), "high_mass": ("1", "5")}
@@ -215,7 +225,7 @@ class DlssProfiles(unittest.TestCase):
                 self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
 
     def test_models_include_full_a_to_n_range(self):
-        self.assertEqual(set(range(-1, 15)), set(dlss.MODELS))
+        self.assertTrue(set(range(-1, 15)).issubset(dlss.MODELS))
         for code, letter in zip(range(1, 15), "ABCDEFGHIJKLMN"):
             self.assertTrue(dlss.MODELS[code].startswith(letter), (code, dlss.MODELS[code]))
             sys_s = values(dict(dlss.defaults("pvp"), model=code))["SystemSettings"]

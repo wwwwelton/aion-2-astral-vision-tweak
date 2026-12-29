@@ -1,10 +1,18 @@
 """Testes unitários do módulo nvidia_drs (sem alterar o driver NVIDIA)."""
 import unittest
+from unittest.mock import patch
 
 import nvidia_drs as drs
 
 
 class NvidiaDrsTests(unittest.TestCase):
+    def test_fg_default_is_distinct_from_disabling_the_override(self):
+        updates = drs.build_setting_updates(fg_preset=0xFFFFFE)
+        self.assertEqual([(drs.NVDRS_DLSS_FG_ENABLE, 1), (drs.NVDRS_DLSS_FG_PRESET, 0xFFFFFE)], updates)
+        with patch.object(drs, "_enum_u32_values", side_effect=[[0, 1], [0, 1, 2, 3]]):
+            with self.assertRaisesRegex(ValueError, "Perfil não alterado"):
+                drs._validate_dlss_updates({}, updates)
+
     def test_failed_snapshot_read_is_not_an_absent_override(self):
         with self.assertRaises(OSError):
             drs._read_setting_entry({"get_setting": lambda *_: -1}, None, None, drs.NVDRS_DLSS_NR_PRESET)

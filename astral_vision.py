@@ -772,6 +772,9 @@ class Manager:
             for name, values in dlss_profiles.lines(self.state["dlss"]).items():
                 if name == "SystemSettings":
                     keys = {line_key(line) for line in values}
+                    if (self.state["dlss"]["model"] in (-1, dlss_profiles.RECOMMENDED_MODEL)
+                            and self.state["dlss"]["profile"] in dlss_profiles.DLSS310_DEFAULTS):
+                        keys.add("r.ngx.dlss.preset")
                     if dlss_profiles.resolve_fg(self.state["dlss"]) != "dlss":
                         keys.add("r.streamline.dlssg.framestogenerate")
                     for part in sections:
@@ -1891,7 +1894,7 @@ def diagnostic_menu(mgr: Manager) -> str:
 
 def dlss_menu(mgr: Manager) -> str:
     labels = [*dlss_profiles.PRESETS.values(), "Personalizar camada DLSS/FSR atual", "Desativar camada DLSS/FSR"]
-    choice = select("DLSS (310.6) / FSR — requer GPU/plugin compatíveis; não instala DLSS 5", labels)
+    choice = select("DLSS 4.5 / FSR — requer GPU/plugin compatíveis; não instala DLSS 5", labels)
     if choice is None:
         return ""
     if choice == len(dlss_profiles.PRESETS) + 1:

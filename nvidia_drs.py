@@ -31,12 +31,13 @@ NR_DRS_SETTING_IDS = (
 
 PRESET_APP_DEFAULT = 0
 PRESET_LATEST = 0x00FFFFFF
+FG_PRESET_DEFAULT = 0x00FFFFFE
 KEEP_VALUE = -1
 
 SR_PRESET_LABELS: dict[int, str] = {
     KEEP_VALUE: "Manter no driver",
     PRESET_APP_DEFAULT: "Pelo jogo (App 3D)",
-    PRESET_LATEST: "Mais recente / Recomendado",
+    PRESET_LATEST: "Recomendado (driver)",
     1: "Predefinição A (legado)",
     2: "Predefinição B (legado)",
     3: "Predefinição C (legado)",
@@ -57,7 +58,8 @@ SR_PRESET_LABELS: dict[int, str] = {
 FG_PRESET_LABELS: dict[int, str] = {
     KEEP_VALUE: "Manter no driver",
     PRESET_APP_DEFAULT: "Pelo jogo (App 3D)",
-    PRESET_LATEST: "Mais recente / Recomendado",
+    FG_PRESET_DEFAULT: "Padrão NVIDIA (FG)",
+    PRESET_LATEST: "Mais recente (FG)",
     1: "Predefinição A",
     2: "Predefinição B",
     3: "Predefinição C",
@@ -166,6 +168,13 @@ def _write_u32(api, sess, prof, setting_id: int, value: int) -> None:
         raise OSError(f"NvAPI_DRS_SetSetting falhou para 0x{setting_id:08X} (código {rc}).")
 
 
+def _validate_dlss_updates(api, updates: list[tuple[int, int]]) -> None:
+    for setting_id, value in updates:
+        allowed = _enum_u32_values(api, setting_id)
+        if not allowed or value not in allowed:
+            raise ValueError(f"Driver não confirmou 0x{value:X} para 0x{setting_id:08X}. Perfil não alterado.")
+
+
 def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None:
     """Lê os overrides de DLSS SR e FG do perfil NVIDIA de `aion2.exe`."""
     if sys.platform != "win32":
@@ -218,8 +227,12 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
         app.version = _NVDRS_APPLICATION_VER1
         if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) != 0 or not prof.value:
             raise OSError(f"Perfil NVIDIA para '{app_name}' não encontrado no driver.")
+        _validate_dlss_updates(api, updates)
         for setting_id, value in updates:
             _write_u32(api, sess, prof, setting_id, value)
+        for setting_id, value in updates:
+            if _read_setting_entry(api, sess, prof, setting_id)["value"] != value:
+                raise OSError(f"Valor divergente em 0x{setting_id:08X}. Perfil não salvo.")
         rc = api["save_settings"](sess)
         if rc != 0:
             raise OSError(f"NvAPI_DRS_SaveSettings falhou (código {rc}).")

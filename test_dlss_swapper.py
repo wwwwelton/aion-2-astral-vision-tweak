@@ -81,6 +81,19 @@ class DlssSwapperTests(unittest.TestCase):
         self.assertEqual(["310.9.16.0"], [e.version for e in parsed["dlss"]])
         self.assertEqual(["310.9.16.0"], ds.common_versions(parsed, prefix="310."))
 
+    def test_latest_preserves_newer_and_unidentified_game_dll(self):
+        manifest = ds.parse_manifest(self._sample_raw_manifest(b"dll", b"zip"))
+        for version in ("310.10.0.0", "?"):
+            dll = ds.InstalledDll("dlss", Path("nvngx_dlss.dll"), version, False, "Valid")
+            with (
+                self.subTest(version=version),
+                patch.object(ds, "scan_installed_dlls", return_value=[dll]),
+                patch.object(ds, "download_and_extract_dll") as download,
+            ):
+                notes = ds.swap_game_dlss("latest", manifest=manifest)
+                self.assertIn("mantida", notes[0])
+                download.assert_not_called()
+
     def test_backup_preserves_existing_dlsss_and_restore_reverts(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "nvngx_dlss.dll"
