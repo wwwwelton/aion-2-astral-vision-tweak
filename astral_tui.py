@@ -680,7 +680,7 @@ class AstralApp(App[None]):
         self._start_update_check(silent=True)
 
     def _update_focus_boost_ui(self) -> None:
-        if not self.is_mounted:
+        if not self.is_running:
             return
         st = windows_optimizer.focus_boost_service_status()
         chip = self.query_one("#chip-boost", Static)
@@ -724,7 +724,7 @@ class AstralApp(App[None]):
         self.run_worker(work, thread=True, exclusive=True)
 
     def _apply_windows_diag(self, rows: list[tuple[str, str]]) -> None:
-        if not self.is_mounted:
+        if not self.is_running:
             return
         table = self.query_one("#win-table", DataTable)
         table.clear()
