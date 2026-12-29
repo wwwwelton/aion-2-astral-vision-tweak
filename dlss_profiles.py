@@ -98,7 +98,7 @@ FAMILY_PRESET_KEYS = {
     "fsr": ("fsr4_quality", "fsr4_native", "fsr4_balanced", "fsr4_perf", "fsr_quality", "fsr_native"),
 }
 CNN_MODEL_CODES = (-1, 0, 1, 2, 3, 4, 5, 6, 7)
-TRANSFORMER_MODEL_CODES = (RECOMMENDED_MODEL, -1, 0, 10, 11, 12, 13, 14)
+TRANSFORMER_MODEL_CODES = (RECOMMENDED_MODEL, -1, 0, 10, 11, 12, 13, 14, 15)
 
 
 def preset_family(profile: str) -> str:
@@ -135,7 +135,42 @@ MODELS = {
     12: "L",
     13: "M",
     14: "N (reservado)",
+    15: "O (reservado)",
 }
+
+
+def preset_letter(code: int) -> str | None:
+    if 1 <= code <= 15:
+        return "ABCDEFGHIJKLMNO"[code - 1]
+    return None
+
+
+def dlss_settings_lines(config: dict) -> list[str]:
+    """Gera [/Script/DLSS.DLSSSettings] para o plugin UE 5.3 (OTA + presets por modo K/M/L)."""
+    raw_model = config["model"]
+    out = [
+        "bEnableDLSSD3D12=True",
+        "bAllowOTAUpdate=True",
+    ]
+    if raw_model == RECOMMENDED_MODEL:
+        out += [
+            "DLAAPreset=K",
+            "DLSSQualityPreset=K",
+            "DLSSBalancedPreset=K",
+            "DLSSPerformancePreset=M",
+            "DLSSUltraPerformancePreset=L",
+        ]
+    else:
+        letter = preset_letter(resolve_sr_model(config))
+        if letter is not None:
+            out += [
+                f"DLAAPreset={letter}",
+                f"DLSSQualityPreset={letter}",
+                f"DLSSBalancedPreset={letter}",
+                f"DLSSPerformancePreset={letter}",
+                f"DLSSUltraPerformancePreset={letter}",
+            ]
+    return out
 DISTANCES = (None, 2, 3, 5, 10)
 FG_PROVIDERS = {
     "none": "Desligado",
@@ -307,12 +342,14 @@ def lines(config: dict) -> dict[str, list[str]]:
     if profile == "high_mass":
         system.extend(HIGH_MASS_SETTINGS)
     system += ["r.NGX.Enable=1", "r.NGX.DLSS.Enable=1",
+               "r.NGX.DLSS.AutoExposure=1", "r.NGX.DLSS.DilateMotionVectors=1",
                f"r.Streamline.DLSSG.Enable={int(dlss_fg_on)}",
                f"r.FidelityFX.FI.Enabled={int(fsr_fg_on)}",
                "r.FidelityFX.FSR.Enabled=0", "r.XeSS.Enabled=0",
                "t.Streamline.Reflex.Mode=1", "r.VSync=0", "r.DynamicRes.OperationMode=0"]
     if fsr_fg_on:
         system += ["r.FidelityFX.FI.UIMode=1", "r.FidelityFX.FI.AllowAsyncWorkloads=0"]
+    raw_model = model
     model = resolve_sr_model(config)
     if model != -1:
         system.append(f"r.NGX.DLSS.Preset={model}")
@@ -323,7 +360,8 @@ def lines(config: dict) -> dict[str, list[str]]:
     if distance is not None:
         system.append(f"r.ViewDistanceScale={distance}")
     result = {"SystemSettings": system}
-    if profile in DLSS310_DEFAULTS:
+    if profile in DLSS310_DEFAULTS or raw_model == RECOMMENDED_MODEL or model >= 10:
+        result["/Script/DLSS.DLSSSettings"] = dlss_settings_lines(config)
         result["/Script/StreamlineRHI.StreamlineSettings"] = ["bAllowOTAUpdate=True"]
     if profile in ("mass", "high_mass"):
         result["/Script/Engine.Engine"] = ["bSmoothFrameRate=False", "bUseFixedFrameRate=False"]

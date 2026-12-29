@@ -7,6 +7,8 @@
 
 r.NGX.Enable=1
 r.NGX.DLSS.Enable=1
+r.NGX.DLSS.AutoExposure=1
+r.NGX.DLSS.DilateMotionVectors=1
 r.NGX.DLSS.Preset=13
 r.ScreenPercentage=66.6667
 r.Streamline.DLSSG.Enable=1
@@ -17,6 +19,15 @@ r.XeSS.Enabled=0
 t.Streamline.Reflex.Mode=1
 r.VSync=0
 r.DynamicRes.OperationMode=0
+
+[/Script/DLSS.DLSSSettings]
+bEnableDLSSD3D12=True
+bAllowOTAUpdate=True
+DLAAPreset=M
+DLSSQualityPreset=M
+DLSSBalancedPreset=M
+DLSSPerformancePreset=M
+DLSSUltraPerformancePreset=M
 
 [/Script/StreamlineRHI.StreamlineSettings]
 bAllowOTAUpdate=True

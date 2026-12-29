@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.70 (29/12/2026)
+
+### Integração Driver NVIDIA + Unreal Engine 5.3 + AION 2 (DLSS 4.5 última versão)
+
+- **Driver NVIDIA DRS + NGX OTA (`310.9.16.0` + Streamline `2.14.16.0`):** `nvidia_drs.py` passa a ativar automaticamente `Enable Streamline override` (`0x10E41E06`) junto dos overrides de DLSS-SR (`0x10E41E01`/`0x10E41DF3`, `A`–`O` / Recomendado) e DLSS-FG (`0x10E41E03`/`0x10E41DF1`), permitindo que o `sl.interposer.dll` do AION 2 carregue o pacote oficial NGX OTA mais recente do driver sem tocar na pasta do jogo. Inclui rollback transacional em sessão caso qualquer leitura pós-escrita divirja, fallback seguro para `aion2.exe` e detecção ao vivo da versão NGX OTA (`detect_ngx_ota_versions`).
+- **Plugin Unreal Engine 5.3 (`[/Script/DLSS.DLSSSettings]` + CVars anti-ghosting):** `dlss_profiles.py`, `Ultra Realistic DLSS 310.6.txt` e `R5- RTX 5070 Ultra Smooth` agora configuram `[/Script/DLSS.DLSSSettings]` (`bEnableDLSSD3D12=True`, `bAllowOTAUpdate=True` e presets por modo `DLAAPreset=K`, `DLSSQualityPreset=K`, `DLSSBalancedPreset=K`, `DLSSPerformancePreset=M`, `DLSSUltraPerformancePreset=L` no modo Recomendado ou letra explícita `A`–`O`), além de `r.NGX.DLSS.DilateMotionVectors=1` e `r.NGX.DLSS.AutoExposure=1` e modelos `A`–`O` (`1`–`15`).
+- **Compatibilidade nativa com o `Engine.ini` do AION 2:** `astral_vision.py` sincroniza a camada de upscaler também em `[/Script/Engine.RendererSettings]` (seção lida e gravada pelo próprio cliente AION 2 para `r.ngx.dlss.enable` e `r.fidelityfx.fsr.enabled`), além de `[SystemSettings]` e `[ConsoleVariables]`.
+
+---
+
 ## v1.0.69 (29/12/2026)
 
 - F2 → DLSS 4.5 inclui o perfil Recomendado, com seleção de K, M ou L conforme o modo de resolução e FG 2x inicial.

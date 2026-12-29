@@ -14,10 +14,21 @@ class DlssProfiles(unittest.TestCase):
         for mode, preset in (("game", None), ("quality", "11"), ("balanced", "11"),
                              ("dlaa", "11"), ("performance", "13"), ("ultra", "12")):
             with self.subTest(mode=mode):
-                system = values(dict(config, mode=mode))["SystemSettings"]
+                rendered = values(dict(config, mode=mode))
+                system = rendered["SystemSettings"]
+                dlss_sec = rendered["/Script/DLSS.DLSSSettings"]
                 self.assertEqual(preset, system.get("r.NGX.DLSS.Preset"))
+                self.assertEqual("1", system["r.NGX.DLSS.DilateMotionVectors"])
+                self.assertEqual("1", system["r.NGX.DLSS.AutoExposure"])
                 self.assertEqual("0", system["r.FidelityFX.FSR.Enabled"])
                 self.assertEqual("1", system["r.Streamline.DLSSG.FramesToGenerate"])
+                self.assertEqual("True", dlss_sec["bEnableDLSSD3D12"])
+                self.assertEqual("True", dlss_sec["bAllowOTAUpdate"])
+                self.assertEqual("K", dlss_sec["DLAAPreset"])
+                self.assertEqual("K", dlss_sec["DLSSQualityPreset"])
+                self.assertEqual("K", dlss_sec["DLSSBalancedPreset"])
+                self.assertEqual("M", dlss_sec["DLSSPerformancePreset"])
+                self.assertEqual("L", dlss_sec["DLSSUltraPerformancePreset"])
 
     def test_transcript_presets_and_single_frame_generator(self):
         expected = {"pvp": ("0", None), "balanced": ("1", "1"),
@@ -96,7 +107,7 @@ class DlssProfiles(unittest.TestCase):
 
     def test_invalid_saved_choices_fail_explicitly(self):
         for field, invalid in (("profile", "unknown"), ("mode", []), ("model", True),
-                               ("model", 15), ("frames", 6), ("frames", -1), ("distance", 0)):
+                               ("model", 16), ("frames", 6), ("frames", -1), ("distance", 0)):
             config = dlss.defaults("pvp")
             config[field] = invalid
             with self.subTest(field=field, invalid=invalid), self.assertRaises(ValueError):
@@ -224,12 +235,15 @@ class DlssProfiles(unittest.TestCase):
                 self.assertEqual("0", sys_s["r.XeSS.Enabled"])
                 self.assertEqual("True", sections["/Script/StreamlineRHI.StreamlineSettings"]["bAllowOTAUpdate"])
 
-    def test_models_include_full_a_to_n_range(self):
-        self.assertTrue(set(range(-1, 15)).issubset(dlss.MODELS))
-        for code, letter in zip(range(1, 15), "ABCDEFGHIJKLMN"):
+    def test_models_include_full_a_to_o_range(self):
+        self.assertTrue(set(range(-1, 16)).issubset(dlss.MODELS))
+        for code, letter in zip(range(1, 16), "ABCDEFGHIJKLMNO"):
             self.assertTrue(dlss.MODELS[code].startswith(letter), (code, dlss.MODELS[code]))
-            sys_s = values(dict(dlss.defaults("pvp"), model=code))["SystemSettings"]
+            rendered = values(dict(dlss.defaults("pvp"), model=code))
+            sys_s = rendered["SystemSettings"]
             self.assertEqual(str(code), sys_s["r.NGX.DLSS.Preset"])
+            if code >= 10:
+                self.assertEqual(letter, rendered["/Script/DLSS.DLSSSettings"]["DLSSQualityPreset"])
 
     def test_separated_families_cnn_dlss45_and_fsr4(self):
         self.assertNotIn("dlss5_experimental", dlss.PRESETS)

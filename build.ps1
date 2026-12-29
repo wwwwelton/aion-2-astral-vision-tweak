@@ -212,11 +212,12 @@ if (-not $Signature.TimeStamperCertificate) {
     "Em caso de alerta, verifique a origem. Não desative as proteções do Windows."
 ) | Set-Content -LiteralPath (Join-Path $DistDir "INSTALL-WINDOWS.txt") -Encoding utf8
 
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $Artifact = Join-Path $PSScriptRoot "AstralVision.zip"
 $TempZip = Join-Path $PSScriptRoot ([IO.Path]::GetRandomFileName())
 try {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($DistDir, $TempZip)
-    [System.IO.File]::Move($TempZip, $Artifact, $true)
+    Move-Item -LiteralPath $TempZip -Destination $Artifact -Force
 } finally {
     if (Test-Path -LiteralPath $TempZip) { Remove-Item -LiteralPath $TempZip }
 }

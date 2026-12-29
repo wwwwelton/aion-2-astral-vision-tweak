@@ -9,6 +9,9 @@ Permite ajustar diretamente no driver NVIDIA (sem modificar arquivos do jogo e s
 from __future__ import annotations
 
 import ctypes
+import os
+from pathlib import Path
+import re
 import sys
 
 import windows_optimizer as wo
@@ -18,6 +21,7 @@ NVDRS_DLSS_SR_ENABLE = 0x10E41E01
 NVDRS_DLSS_SR_PRESET = 0x10E41DF3
 NVDRS_DLSS_FG_ENABLE = 0x10E41E03
 NVDRS_DLSS_FG_PRESET = 0x10E41DF1
+NVDRS_DLSS_SL_OVERRIDE = 0x10E41E06   # "Enable Streamline override" (vals: 0, 1 — ativa NGX OTA Streamline 2.14+)
 
 # IDs oficiais verificados para DLSS 5 Neural Rendering (separados de SR 0x10E41DF3, RR 0x10E41DF7 e FG 0x10E41DF1)
 NVDRS_DLSS_NR_ENABLE = 0x10E41E04      # "Enable DLSS NR override" (vals: 0, 1)
@@ -134,7 +138,8 @@ def _load_drs_api():
 
 
 def build_setting_updates(*, sr_preset: int | None = None,
-                          fg_preset: int | None = None) -> list[tuple[int, int]]:
+                          fg_preset: int | None = None,
+                          sl_override: bool | None = None) -> list[tuple[int, int]]:
     """Calcula os pares (settingId, value) para aplicar no perfil DRS de aion2.exe."""
     updates: list[tuple[int, int]] = []
     if sr_preset is not None and sr_preset != KEEP_VALUE:
@@ -147,6 +152,8 @@ def build_setting_updates(*, sr_preset: int | None = None,
             raise ValueError(f"Predefinição FG inválida: {fg_preset}")
         updates.append((NVDRS_DLSS_FG_ENABLE, 0 if fg_preset == PRESET_APP_DEFAULT else 1))
         updates.append((NVDRS_DLSS_FG_PRESET, fg_preset))
+    if sl_override is not None:
+        updates.append((NVDRS_DLSS_SL_OVERRIDE, 1 if sl_override else 0))
     return updates
 
 
@@ -175,8 +182,34 @@ def _validate_dlss_updates(api, updates: list[tuple[int, int]]) -> None:
             raise ValueError(f"Driver não confirmou 0x{value:X} para 0x{setting_id:08X}. Perfil não alterado.")
 
 
+def _find_aion2_profile(api, sess, app_name: str):
+    prof = ctypes.c_void_p()
+    app = _NVDRS_APPLICATION_V1()
+    candidates = [app_name] if app_name.lower() == "aion2.exe" else [app_name, "aion2.exe"]
+    for cand in candidates:
+        ctypes.memset(ctypes.byref(app), 0, ctypes.sizeof(app))
+        app.version = _NVDRS_APPLICATION_VER1
+        if api["find_app"](sess, cand, ctypes.byref(prof), ctypes.byref(app)) == 0 and prof.value:
+            return prof
+    return None
+
+
+def _restore_entries_in_session(api, sess, prof, snapshot: dict[int, dict[str, int | bool]]) -> None:
+    del_fn = api.get("delete_setting")
+    rst_fn = api.get("restore_default")
+    for sid, entry in snapshot.items():
+        if bool(entry.get("present")):
+            _write_u32(api, sess, prof, sid, int(entry.get("value", 0)))
+        else:
+            rc = -1
+            if rst_fn is not None:
+                rc = rst_fn(sess, prof, sid)
+            if rc not in (0, _NVAPI_SETTING_NOT_FOUND) and del_fn is not None:
+                rc = del_fn(sess, prof, sid)
+
+
 def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None:
-    """Lê os overrides de DLSS SR e FG do perfil NVIDIA de `aion2.exe`."""
+    """Lê os overrides de DLSS SR, FG e Streamline OTA do perfil NVIDIA de `aion2.exe`."""
     if sys.platform != "win32":
         return None
     api = _load_drs_api()
@@ -188,16 +221,15 @@ def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None
             return None
         if api["load_settings"](sess) != 0:
             return None
-        prof = ctypes.c_void_p()
-        app = _NVDRS_APPLICATION_V1()
-        app.version = _NVDRS_APPLICATION_VER1
-        if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) != 0 or not prof.value:
+        prof = _find_aion2_profile(api, sess, app_name)
+        if prof is None:
             return None
         return {
             "sr_enable": _read_u32(api, sess, prof, NVDRS_DLSS_SR_ENABLE),
             "sr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_SR_PRESET),
             "fg_enable": _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE),
             "fg_preset": _read_u32(api, sess, prof, NVDRS_DLSS_FG_PRESET),
+            "sl_override": _read_u32(api, sess, prof, NVDRS_DLSS_SL_OVERRIDE),
         }
     finally:
         if sess.value:
@@ -207,7 +239,7 @@ def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None
 
 def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | None = None,
                            app_name: str = "aion2.exe") -> dict[str, int]:
-    """Aplica os overrides de DLSS SR e/ou FG diretamente no perfil NVIDIA de `aion2.exe`."""
+    """Aplica overrides de DLSS 4.5 SR, FG e Streamline OTA no perfil NVIDIA de `aion2.exe`."""
     updates = build_setting_updates(sr_preset=sr_preset, fg_preset=fg_preset)
     if not updates:
         raise ValueError("Escolha uma predefinição SR e/ou FG antes de aplicar no driver.")
@@ -222,17 +254,37 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
             raise OSError("Falha ao criar sessão NVIDIA DRS.")
         if api["load_settings"](sess) != 0:
             raise OSError("Falha ao carregar perfis NVIDIA DRS.")
-        prof = ctypes.c_void_p()
-        app = _NVDRS_APPLICATION_V1()
-        app.version = _NVDRS_APPLICATION_VER1
-        if api["find_app"](sess, app_name, ctypes.byref(prof), ctypes.byref(app)) != 0 or not prof.value:
+        prof = _find_aion2_profile(api, sess, app_name)
+        if prof is None:
             raise OSError(f"Perfil NVIDIA para '{app_name}' não encontrado no driver.")
         _validate_dlss_updates(api, updates)
-        for setting_id, value in updates:
-            _write_u32(api, sess, prof, setting_id, value)
-        for setting_id, value in updates:
-            if _read_setting_entry(api, sess, prof, setting_id)["value"] != value:
-                raise OSError(f"Valor divergente em 0x{setting_id:08X}. Perfil não salvo.")
+        sl_allowed = _enum_u32_values(api, NVDRS_DLSS_SL_OVERRIDE)
+        if sl_allowed and {0, 1}.issubset(sl_allowed):
+            next_sr_on = (
+                (0 if sr_preset == PRESET_APP_DEFAULT else 1)
+                if (sr_preset is not None and sr_preset != KEEP_VALUE)
+                else _read_u32(api, sess, prof, NVDRS_DLSS_SR_ENABLE)
+            )
+            next_fg_on = (
+                (0 if fg_preset == PRESET_APP_DEFAULT else 1)
+                if (fg_preset is not None and fg_preset != KEEP_VALUE)
+                else _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE)
+            )
+            nr_on = _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE)
+            updates = [*updates, (NVDRS_DLSS_SL_OVERRIDE, 1 if (next_sr_on or next_fg_on or nr_on) else 0)]
+        prior = {sid: _read_setting_entry(api, sess, prof, sid) for sid, _ in updates}
+        try:
+            for setting_id, value in updates:
+                _write_u32(api, sess, prof, setting_id, value)
+            for setting_id, value in updates:
+                if _read_setting_entry(api, sess, prof, setting_id)["value"] != value:
+                    raise OSError(f"Valor divergente em 0x{setting_id:08X}. Perfil revertido.")
+        except Exception:
+            try:
+                _restore_entries_in_session(api, sess, prof, prior)
+            except OSError:
+                pass
+            raise
         rc = api["save_settings"](sess)
         if rc != 0:
             raise OSError(f"NvAPI_DRS_SaveSettings falhou (código {rc}).")
@@ -241,6 +293,7 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
             "sr_preset": _read_u32(api, sess, prof, NVDRS_DLSS_SR_PRESET),
             "fg_enable": _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE),
             "fg_preset": _read_u32(api, sess, prof, NVDRS_DLSS_FG_PRESET),
+            "sl_override": _read_u32(api, sess, prof, NVDRS_DLSS_SL_OVERRIDE),
         }
     finally:
         if sess.value:
@@ -248,7 +301,48 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
         api["unload"]()
 
 
-def format_profile(state: dict[str, int] | None) -> str:
+_VER_TOKEN_RE = re.compile(r"\d+(?:\.\d+)+")
+
+
+def detect_ngx_ota_versions(ngx_root: Path | None = None) -> dict[str, str]:
+    """Lê (somente leitura) a versão mais recente do pacote NGX OTA DLSS 4.5 + Streamline no Windows."""
+    if ngx_root is None:
+        if sys.platform != "win32":
+            return {}
+        prog_data = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        ngx_root = Path(prog_data) / "NVIDIA" / "NGX" / "models"
+    ovr_dir = ngx_root / "dlss_override" / "versions"
+    if not ovr_dir.is_dir():
+        return {}
+    ver_dirs = sorted(
+        (d for d in ovr_dir.iterdir() if d.is_dir()),
+        key=lambda d: int(d.name) if d.name.isdigit() else -1,
+    )
+    if not ver_dirs:
+        return {}
+    latest_dir = ver_dirs[-1]
+    result: dict[str, str] = {}
+    for cfg in sorted(latest_dir.rglob("nvngx_package_config.txt")):
+        try:
+            for raw in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+                parts = [p.strip() for p in raw.split(",")]
+                if len(parts) >= 2 and parts[0] in ("dlss", "dlssd", "dlssg") and _VER_TOKEN_RE.fullmatch(parts[1]):
+                    result[parts[0]] = parts[1]
+        except OSError:
+            continue
+    for sl_dll in sorted(latest_dir.rglob("sl.common.dll")):
+        try:
+            import dlss_swapper as ds
+            sl_ver = ds.read_pe_version(sl_dll)
+            if sl_ver:
+                result["streamline"] = sl_ver
+                break
+        except OSError:
+            pass
+    return result
+
+
+def format_profile(state: dict[str, int] | None, *, ota: dict[str, str] | None = None) -> str:
     if state is None:
         return "Driver NVIDIA (aion2.exe): perfil não encontrado / NVAPI indisponível."
     sr_on = bool(state.get("sr_enable"))
@@ -257,7 +351,18 @@ def format_profile(state: dict[str, int] | None) -> str:
     fg_lbl = FG_PRESET_LABELS.get(state.get("fg_preset", 0), f"0x{state.get('fg_preset', 0):X}")
     sr_txt = sr_lbl if sr_on else "Pelo jogo (App 3D)"
     fg_txt = fg_lbl if fg_on else "Pelo jogo (App 3D)"
-    return f"Driver NVIDIA (aion2.exe): SR={sr_txt} | FG={fg_txt}"
+    out = f"Driver NVIDIA (aion2.exe): SR={sr_txt} | FG={fg_txt}"
+    if "sl_override" in state:
+        out += f" | SL OTA={'ON' if state.get('sl_override') else 'OFF'}"
+    if ota:
+        ota_parts = []
+        if ota.get("dlss"):
+            ota_parts.append(f"DLSS {ota['dlss']}")
+        if ota.get("streamline"):
+            ota_parts.append(f"SL {ota['streamline']}")
+        if ota_parts:
+            out += " | NGX OTA: " + " / ".join(ota_parts)
+    return out
 
 
 def build_nr_setting_updates(drs_value: int) -> list[tuple[int, int]]:

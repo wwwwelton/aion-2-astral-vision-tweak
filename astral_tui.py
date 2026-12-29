@@ -1424,7 +1424,8 @@ class AstralApp(App[None]):
             summary = dlss_swapper.summarize_installed(installed)
             neural_env = self._inspect_neural_env_sync()
             drv_state = nvidia_drs.get_aion2_dlss_profile(app_name=neural_env.drs_app)
-            drv_summary = nvidia_drs.format_profile(drv_state)
+            ota_info = nvidia_drs.detect_ngx_ota_versions()
+            drv_summary = nvidia_drs.format_profile(drv_state, ota=ota_info)
             fsr_installed = fsr_swapper.scan_installed_dlls()
             fsr_summary = fsr_swapper.summarize_installed(fsr_installed)
             self.call_from_thread(self._set_swap_status, summary, TEAL if installed else MUTED)
@@ -1541,7 +1542,8 @@ class AstralApp(App[None]):
                     sr_preset=sr_preset, fg_preset=fg_preset,
                     app_name=self._neural_env.drs_app if self._neural_env else "aion2.exe",
                 )
-                summary = nvidia_drs.format_profile(state)
+                ota_info = nvidia_drs.detect_ngx_ota_versions()
+                summary = nvidia_drs.format_profile(state, ota=ota_info)
                 self.call_from_thread(self._finish_driver_apply, summary, False)
             except (OSError, ValueError, RuntimeError) as error:
                 self.call_from_thread(self._finish_driver_apply, f"Erro no driver NVIDIA: {error}", True)
@@ -1565,7 +1567,12 @@ class AstralApp(App[None]):
             state = nvidia_drs.get_aion2_dlss_profile(
                 app_name=self._neural_env.drs_app if self._neural_env else "aion2.exe"
             )
-            self.call_from_thread(self._set_drv_status, nvidia_drs.format_profile(state), TEAL if state else MUTED)
+            ota_info = nvidia_drs.detect_ngx_ota_versions()
+            self.call_from_thread(
+                self._set_drv_status,
+                nvidia_drs.format_profile(state, ota=ota_info),
+                TEAL if state else MUTED,
+            )
 
         self.run_worker(work, thread=True)
 

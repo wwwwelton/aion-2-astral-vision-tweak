@@ -780,8 +780,8 @@ class Manager:
                     for part in sections:
                         if (part.name or "").lower() in main_names:
                             part.lines = [line for line in part.lines if line_key(line) not in keys]
-                    # Aplica diretamente em SystemSettings e ConsoleVariables (sem exigir -dpcvars na Steam).
-                    for target_sec in ("SystemSettings", "ConsoleVariables"):
+                    # Aplica diretamente em SystemSettings, ConsoleVariables e RendererSettings (usado pelo AION 2).
+                    for target_sec in ("SystemSettings", "ConsoleVariables", RENDERER_SECTION):
                         overlay(find_section(sections, target_sec), values)
                     overlay(find_section(sections, "/Script/WindowsTargetPlatform.WindowsTargetSettings"),
                             ["DefaultGraphicsRHI=DefaultGraphicsRHI_DX12"])
