@@ -1,7 +1,7 @@
 """Auto-updater OTA seguro para o Astral Vision a partir das releases oficiais do GitHub.
 
 - Consulta `releases/latest` de `wwwwelton/aion-2-astral-vision-tweak`.
-- Aceita apenas downloads HTTPS de hosts oficiais do GitHub (preferindo `AstralVision.zip` standalone).
+- Prefere o ZIP portátil por HTTPS no GitHub; aceita EXE de releases anteriores.
 - Valida SHA-256 (quando fornecido no digest do asset), proteção contra Zip Slip e thumbprint do certificado fixo das releases.
 - No Windows, aguarda o encerramento dos PIDs atual/pai, sincroniza a pasta estável `AstralVision` via script PowerShell
   desacoplado e reabre o executável atualizado em novo console.
@@ -27,7 +27,7 @@ LATEST_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ZIP_ASSET_NAME = "AstralVision.zip"
 ASSET_NAME = "AstralVision.exe"
 RELEASE_CERT_THUMBPRINT = "C9DED1BED29518F899115B0DB13A5FE46A25DDEA"
-DEFAULT_VERSION = "1.0.65"
+DEFAULT_VERSION = "1.0.66"
 HTTP_TIMEOUT = 20
 ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 
@@ -142,17 +142,13 @@ def parse_release_info(raw: dict) -> ReleaseInfo:
     if not isinstance(assets, list):
         raise ValueError("Lista de assets ausente na release.")
     asset = next(
-        (a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower() == ZIP_ASSET_NAME.lower()),
+        (a for name in (ZIP_ASSET_NAME, ASSET_NAME) for a in assets
+         if isinstance(a, dict) and str(a.get("name") or "").lower() == name.lower()),
         None,
     )
     if asset is None:
-        asset = next(
-            (a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower() == ASSET_NAME.lower()),
-            None,
-        )
-    if asset is None:
-        raise ValueError(f"Asset {ZIP_ASSET_NAME} (ou {ASSET_NAME}) não encontrado na release {tag}.")
-    chosen_name = str(asset.get("name") or ZIP_ASSET_NAME)
+        raise ValueError(f"Asset {ASSET_NAME} (ou {ZIP_ASSET_NAME}) não encontrado na release {tag}.")
+    chosen_name = str(asset["name"])
     url = str(asset.get("browser_download_url") or "")
     _validate_url(url)
     digest = str(asset.get("digest") or "")

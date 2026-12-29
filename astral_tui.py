@@ -1932,7 +1932,7 @@ class AstralApp(App[None]):
         package = "ZIP portátil (cópia para pasta estável)" if info.asset_name.lower().endswith(".zip") else "executável assinado"
         body = (
             f"Baixar e aplicar {info.tag} ({size_mb}) como {package}?\n"
-            "Valida SHA-256 e assinatura oficial; o ZIP é extraído e copiado sem desativar SmartScreen/Defender."
+            "Verifica a assinatura oficial e o SHA-256 quando disponível antes de reiniciar."
             f"{sha_line}{notes_preview}"
         )
         self.push_screen(

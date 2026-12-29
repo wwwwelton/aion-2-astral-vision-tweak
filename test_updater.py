@@ -130,7 +130,7 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("$launchExe = Join-Path $subDir 'AstralVision.exe'", script)
         self.assertNotIn("Unblock-File", script)
 
-    def test_zip_release_preferred_extracted_safely_and_blocks_zip_slip(self):
+    def test_prefer_portable_zip_and_extract_safely(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("AstralVision.exe", b"MZ-STANDALONE-EXE")

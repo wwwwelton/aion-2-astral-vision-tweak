@@ -2,7 +2,7 @@
 
 Instalador gráfico de terminal (**TUI moderna em Textual**) para aplicar perfis de desempenho, PvP massivo e qualidade máxima (baseados no [Astral Vision](https://www.nexusmods.com/aion2/mods/3), presets `PerfMod` e configurações extraídas dos pacotes do cliente UE `5.3.0`) no **AION 2 Global da Steam**.
 
-Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7`, `W`, `LI` e `R5`), oferece camada independente em **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`) com escolha entre **Aplicar INI**, **No Driver NVIDIA** e **In-Game Replace 4.5+**, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback e **auto-updater OTA via ZIP**.
+Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7`, `W`, `LI` e `R5`), oferece camada independente em **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`) com escolha entre **Aplicar INI**, **No Driver NVIDIA** e **In-Game Replace 4.5+**, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback e **atualização OTA do executável**.
 
 ---
 
@@ -28,17 +28,20 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 ### 1. Escolha como baixar
 
-#### Opção A — Pacote ZIP portátil (`AstralVision.zip`) — recomendado
+#### Opção A — ZIP portátil (`AstralVision.zip`) — recomendado
 
-**[Baixar a versão mais recente (AstralVision.zip)](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.zip)**
+**[Baixar AstralVision.zip](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.zip)**
 
-- O ZIP contém a pasta portátil **standalone** (`AstralVision.exe` assinado + `python314.dll` + módulos nativos + `profiles/` + instruções), sem empacotador autoextraível `onefile` (evitando falsos-positivos heurísticos do Windows Defender e abrindo instantaneamente sem descompactar em `%TEMP%`). Não precisa instalar Python.
-- Todas as versões e notas de lançamento ficam em **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)**.
+- Extraia o ZIP inteiro em uma pasta vazia e abra `AstralVision.exe` nessa pasta. Não precisa instalar Python.
+- Mantenha as DLLs e `profiles/` junto do executável. O programa não se autoextrai ao iniciar. A assinatura não garante que o SmartScreen ou o antivírus deixarão de exibir alertas.
 - Para conferir a autenticidade antes de abrir:
   ```powershell
-  Get-AuthenticodeSignature .\AstralVision\AstralVision.exe | Format-List Status, SignerCertificate
+  $assinatura = Get-AuthenticodeSignature .\AstralVision.exe
+  $assinatura.Status
+  $assinatura.SignerCertificate | Format-List Subject, Thumbprint
   ```
   O assinante oficial deve ser `CN=Astral Vision - Release` com thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`. Se o SmartScreen bloquear, confirme a assinatura e a origem; não desative SmartScreen/Defender nem use patches para contornar a proteção.
+- Em builds locais, o certificado é diferente do oficial. O arquivo `INSTALL-WINDOWS.txt` identifica o assinante do pacote. Para autenticar um download do GitHub, compare a assinatura com a impressão digital oficial acima, não apenas com o conteúdo do ZIP.
 
 ### Modos de Upscaler / Unreal Engine 5.3 (`DLSS / DLSS 4.5 / FSR [F2]`)
 
@@ -50,7 +53,7 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 ### Release e OTA
 
-A release oficial publica o pacote `AstralVision.zip` compilado em modo **Nuitka standalone** (sem empacotador autoextraível `onefile`), contendo `AstralVision.exe` assinado, runtime Python/módulos nativos, `profiles/` e `INSTALL-WINDOWS.txt`. O botão **Atualizar** abre uma barra de progresso em tempo real, baixa o `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra *Zip Slip*, confere o certificado oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`) no `AstralVision.exe`, aguarda o encerramento completo do processo e sincroniza toda a pasta `AstralVision` estável (criando atalho `AstralVision.lnk` quando necessário) antes de reabrir automaticamente.
+O botão **Atualizar** prioriza `AstralVision.zip`, verifica o SHA-256 quando publicado, extrai o pacote e confere o certificado oficial do executável. O atualizador aguarda o encerramento do aplicativo, copia a pasta completa e reabre a versão atualizada.
 
 Use sempre os links de **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)** ou `latest/download`. Não use DLLs, patches ou arquivos baixados de mirrors para contornar SmartScreen ou o anti-cheat.
 
@@ -107,7 +110,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `F6` | Aba **Dicas**: lê os guias do app e copia **Steam Launch Options** ou textos inteiros para a área de transferência |
 | `F7` | Aba **Windows**: ativa o **Modo Turbo / Monitor de Foco AION 2** em 2º plano + Startup (somente ele troca o plano de energia para o máximo + GPU NVIDIA Máxima enquanto o AION 2 está em foco, restaurando ao sair do foco), faz diagnóstico do PC e aplica/desfaz otimizações globais do Windows com backup JSON mantendo o plano de energia atual original (prepara Desempenho Máximo com Core Parking OFF, configura `AION2.exe` em prioridade **Alta/High** via IFEO, ativa HAGS e MMCSS Games; switches de **HVCI/Isolamento de Núcleo** e **mitigações Spectre/Meltdown** são opt-in/desmarcados por padrão) |
 | Aba **Segurança** | Exibe status da assinatura digital do `.exe` e permite **Instalar** ou **Remover** o certificado confiável no usuário atual |
-| **Atualizar** (OTA) | Botão na barra de ações (e `Ctrl+P → Atualizar (OTA)`): exibe barra de progresso ao vivo, baixa `AstralVision.zip`, valida **SHA-256**, extrai com proteção contra *Zip Slip*, confere o thumbprint oficial (`C9DED1BED29518F899115B0DB13A5FE46A25DDEA`), sincroniza toda a pasta standalone `AstralVision` (com fallback para `.exe` avulso em releases antigas) e reabre o app automaticamente. Também disponível via `--check-update` e `--update`. |
+| **Atualizar** (OTA) | `Ctrl+P → Atualizar (OTA)` baixa a versão oficial, verifica a assinatura e reinicia o aplicativo. |
 | `P` | Alterna `Engine.ini` como **somente leitura** |
 | `B` | Cria um backup manual com timestamp do `Engine.ini` |
 | `R` | Restaura o backup selecionado na aba **Backups [F5]** |
@@ -512,7 +515,7 @@ AstralVision.exe --focus-boost
 AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | --win-revert
 ```
 
-- `--check-update` / `--update`: consulta a última release oficial no GitHub (`AstralVision.zip`), valida SHA-256 + assinatura Authenticode e aplica a atualização OTA.
+- `--check-update` consulta a versão oficial mais recente. `--update` baixa, verifica e aplica a atualização.
 
 - `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar.
 - `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
@@ -531,11 +534,11 @@ Requisitos: Windows, Python 3.14, PowerShell 7 (`pwsh`) e Visual Studio Build To
 ./build.ps1
 ```
 
-O script [build.ps1](build.ps1) cria um ambiente isolado em `%LOCALAPPDATA%\AstralVisionBuild` (pulando `pip install` quando `.deps.stamp` já confere), embute todas as pastas `0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-` (incluindo os bundles `GameUserSettings.ini`/`Scalability.ini`), os arquivos `.txt` de opção, compila com Nuitka em modo `--mode=standalone` (evitando o empacotador autoextraível `onefile` e falsos-positivos do Windows Defender), assina o `AstralVision.exe` com carimbo de tempo DigiCert e gera `AstralVision.zip`. Pushes na branch `main` executam a suíte de testes e publicam automaticamente releases `v1.0.N` pelo workflow [release.yml](.github/workflows/release.yml).
+O [build.ps1](build.ps1) compila com Nuitka `--mode=standalone` em `%LOCALAPPDATA%\AstralVisionBuild`, assina o executável com certificado local e carimbo DigiCert e gera `AstralVision.zip` na raiz do projeto. O [workflow de release](.github/workflows/release.yml) testa, assina o executável com o certificado oficial e publica o ZIP a cada push em `main`.
 
 ---
 
 ## Avisos
 
-- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, o auto-updater OTA via ZIP, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
+- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, a atualização OTA do executável, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.

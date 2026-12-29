@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.66 (29/12/2026)
+
+### Distribuição portátil e atualização
+
+- O ZIP portátil inclui instruções para conferir o assinante e a impressão digital do certificado usado no executável. Extraia a pasta completa antes de abrir o programa.
+- O atualizador prioriza `AstralVision.zip` quando a release oferece os dois formatos. A tela de confirmação informa que a verificação SHA-256 depende da disponibilidade do hash.
+- O build só substitui o ZIP anterior depois de concluir a compactação do novo pacote.
+
+---
+
 ## v1.0.65 (29/12/2026)
 
 ### Presets neurais do DLSS 5
