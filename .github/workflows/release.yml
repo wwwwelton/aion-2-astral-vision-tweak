@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$env:VERSION" AstralVision.zip `
+          gh release create "v$env:VERSION" AstralVision.zip dlss_cache/SHA256SUMS `
             --target "$env:GITHUB_SHA" `
             --title "Astral Vision Installer v$env:VERSION" `
             --generate-notes

@@ -364,6 +364,8 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 
 No AION 2 (Unreal Engine 5.3), confira em **F2 → DLSS 5 Neural** as versões locais de `AION2.exe`, Streamline, DLSS SR e SL NR. O Astral consulta o perfil NVIDIA pelo caminho do executável e, se não o localizar, pelo nome `aion2.exe`. Se os valores gravados divergirem do pedido, tenta reverter o perfil. **F3** consulta os módulos carregados pelo cliente aberto. Uma DLL instalada, em cache ou carregada não comprova qual modelo foi executado.
 
+**Catálogo de DLLs:** [SHA256SUMS](dlss_cache/SHA256SUMS) registra 15 versões de SR, 15 de RR, 16 de FG e uma de Neural Rendering. Para verificar uma cópia completa, execute `sha256sum -c dlss_cache/SHA256SUMS` na raiz do projeto pelo WSL. O catálogo não instala DLLs nem verifica o ZIP do aplicativo. Um cache parcial terá arquivos ausentes.
+
 **Como conferir o DLSS durante o jogo**
 
 1. Com o AION 2 aberto, pressione `Alt+Z` e escolha **Estatísticas → Visualização de estatísticas → DLSS** no [NVIDIA App](https://www.nvidia.com/en-us/geforce/news/dlss-4-5-super-resolution-available-now/). Use `Alt+R` para mostrar ou ocultar as estatísticas.

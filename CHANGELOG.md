@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.73 (30/12/2026)
+
+- A release inclui `SHA256SUMS` para conferir as 47 DLLs do cache de referência. O catálogo é separado do ZIP e não inclui os binários NVIDIA.
+
+---
+
 ## v1.0.72 (30/12/2026)
 
 - O guia explica como consultar o modelo de Super Resolution no painel da NVIDIA e distinguir o preset solicitado no driver da execução de DLSS 5 Neural Rendering. Esta versão não altera DLLs nem presets.
