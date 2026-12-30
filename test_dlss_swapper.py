@@ -94,6 +94,37 @@ class DlssSwapperTests(unittest.TestCase):
                 self.assertIn("mantida", notes[0])
                 download.assert_not_called()
 
+    def test_epicwebhelper_blocks_only_inside_game_folder_and_swap_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "AION2"
+            (root / "Aion2" / "Plugins").mkdir(parents=True)
+            inside = str(root.resolve() / "Engine" / "Binaries" / "Win64" / "EpicWebHelper.exe")
+            rows = [("EpicWebHelper.exe", r"C:\\Program Files\\Epic Games\\Launcher\\EpicWebHelper.exe"),
+                    ("AION2.exe", "")]
+            with patch.object(ds, "_process_image_paths", return_value=rows):
+                self.assertEqual(["AION2.exe"], ds.running_game_files(root))
+            with patch.object(ds, "_process_image_paths", return_value=[("EpicWebHelper.exe", inside)]):
+                self.assertEqual(["EpicWebHelper.exe"], ds.running_game_files(root))
+                with self.assertRaises(ds.GameFilesInUse):
+                    ds.swap_game_dlss("latest", game_root=root, manifest={})
+                with self.assertRaises(ds.GameFilesInUse):
+                    ds.restore_all_backups(game_root=root)
+
+    def test_replace_with_retry_waits_for_short_locks_then_fails_clearly(self):
+        calls = []
+
+        def flaky(src, dst):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError("locked")
+
+        with patch.object(ds.os, "replace", side_effect=flaky), patch.object(ds.time, "sleep"):
+            ds.replace_with_retry(Path("a"), Path("b"))
+        self.assertEqual(3, len(calls))
+        with patch.object(ds.os, "replace", side_effect=PermissionError("locked")), patch.object(ds.time, "sleep"):
+            with self.assertRaisesRegex(ds.GameFilesInUse, "EpicWebHelper"):
+                ds.replace_with_retry(Path("a"), Path("b"), attempts=2)
+
     def test_backup_preserves_existing_dlsss_and_restore_reverts(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "nvngx_dlss.dll"

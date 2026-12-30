@@ -158,11 +158,11 @@ def replace_dll_with_backup(target: Path, new_dll: Path) -> Path:
     if not backup.exists():
         tmp_bak = backup.with_name(backup.name + ".tmp")
         shutil.copy2(target, tmp_bak)
-        os.replace(tmp_bak, backup)
+        dlss_swapper.replace_with_retry(tmp_bak, backup)
     tmp_dst = target.with_name(target.name + ".tmp")
     try:
         shutil.copy2(new_dll, tmp_dst)
-        os.replace(tmp_dst, target)
+        dlss_swapper.replace_with_retry(tmp_dst, target)
     finally:
         if tmp_dst.exists():
             tmp_dst.unlink(missing_ok=True)
@@ -173,13 +173,14 @@ def restore_dll_from_backup(target: Path) -> bool:
     backup = target.with_name(target.name + BACKUP_SUFFIX)
     if not backup.is_file():
         return False
-    os.replace(backup, target)
+    dlss_swapper.replace_with_retry(backup, target)
     return True
 
 
 def swap_game_fsr(tag: str, *, game_root: Path | None = None,
                   cache: Path | None = None, verify_sig: bool = True,
                   progress=None) -> list[str]:
+    dlss_swapper.ensure_game_files_unlocked(dlss_swapper.find_game_root(game_root))
     installed = scan_installed_dlls(game_root)
     if not installed:
         raise FileNotFoundError(
@@ -198,6 +199,7 @@ def swap_game_fsr(tag: str, *, game_root: Path | None = None,
 
 
 def restore_all_backups(*, game_root: Path | None = None) -> list[str]:
+    dlss_swapper.ensure_game_files_unlocked(dlss_swapper.find_game_root(game_root))
     installed = scan_installed_dlls(game_root)
     if not installed:
         raise FileNotFoundError("Pasta do AION 2 Steam não encontrada (Aion2\\Plugins).")

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.71 (30/12/2026)
+
+- **Troca de DLL mais segura com `AION2.exe` e `EpicWebHelper.exe`:** DLSS 4.5+ Swapper e AMD FSR Swapper conferem pelo caminho completo se `AION2.exe` ou o `EpicWebHelper.exe` da pasta do jogo (helper CEF em `Engine\\Binaries\\Win64`) ainda estão abertos e recusam a troca/restauração com mensagem clara. O `EpicWebHelper.exe` do Epic Games Launcher não bloqueia.
+- A substituição e a restauração das DLLs esperam travas curtas (antivírus, helper encerrando) com nova tentativa antes de falhar.
+
+---
+
 ## v1.0.70 (29/12/2026)
 
 ### Integração Driver NVIDIA + Unreal Engine 5.3 + AION 2 (DLSS 4.5 última versão)

@@ -156,6 +156,103 @@ $paths | Select-Object -Unique
     return libraries
 
 
+# Processos que mantêm arquivos do jogo abertos: o executável e o helper CEF (EpicWebHelper.exe) da Engine.
+GAME_LOCK_EXES = frozenset({
+    "aion2.exe", "aion2-win64-shipping.exe", "aion2-win64-shipping-steam.exe", "epicwebhelper.exe",
+})
+
+
+class GameFilesInUse(OSError):
+    """AION2.exe ou o EpicWebHelper.exe do jogo estão abertos e podem travar as DLLs."""
+
+
+def _process_image_paths() -> list[tuple[str, str]]:
+    """(nome, caminho completo) dos processos do jogo em execução; vazio fora do Windows."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class _Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    k32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_Entry))
+    k32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_Entry))
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                               ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+    if snap in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    rows: list[tuple[str, str]] = []
+    entry = _Entry()
+    entry.dwSize = ctypes.sizeof(_Entry)
+    try:
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            if entry.szExeFile.lower() in GAME_LOCK_EXES:
+                full = ""
+                handle = k32.OpenProcess(0x1000, False, entry.th32ProcessID)  # QUERY_LIMITED_INFORMATION
+                if handle:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    size = wintypes.DWORD(len(buf))
+                    if k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                        full = buf.value
+                    k32.CloseHandle(handle)
+                rows.append((entry.szExeFile, full))
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return rows
+
+
+def running_game_files(game_root: Path | None) -> list[str]:
+    """Processos do jogo/helpers rodando a partir da pasta do AION 2 (inclui o EpicWebHelper.exe dela).
+
+    O EpicWebHelper.exe do Epic Games Launcher (outra pasta) não conta. Sem caminho legível,
+    AION2.exe conta por segurança e o helper não.
+    """
+    root = os.path.normcase(str(game_root.resolve())) if game_root else ""
+    found: list[str] = []
+    for name, full in _process_image_paths():
+        inside = bool(full and root and os.path.normcase(full).startswith(root + os.sep))
+        if inside or (not full and name.lower() != "epicwebhelper.exe"):
+            found.append(name)
+    return found
+
+
+def ensure_game_files_unlocked(game_root: Path | None) -> None:
+    running = running_game_files(game_root)
+    if running:
+        raise GameFilesInUse(
+            "Feche o AION 2 antes de trocar DLLs (ainda abertos: " + ", ".join(sorted(set(running))) + "). "
+            "O EpicWebHelper.exe encerra junto com o jogo."
+        )
+
+
+def replace_with_retry(src: Path, dst: Path, *, attempts: int = 8, delay: float = 0.5) -> None:
+    """os.replace tolerante a travas curtas (antivírus, helper CEF encerrando)."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError as error:
+            if attempt == attempts - 1:
+                raise GameFilesInUse(
+                    f"{dst.name} está em uso por outro processo (AION2.exe, EpicWebHelper.exe ou antivírus)."
+                ) from error
+            time.sleep(delay)
+
+
 def find_game_root(override: Path | None = None) -> Path | None:
     if override is not None:
         candidate = Path(override)
@@ -426,11 +523,11 @@ def replace_dll_with_backup(target: Path, new_dll: Path) -> Path:
     if not backup.exists():
         tmp_bak = backup.with_name(backup.name + ".tmp")
         shutil.copy2(target, tmp_bak)
-        os.replace(tmp_bak, backup)
+        replace_with_retry(tmp_bak, backup)
     tmp_dst = target.with_name(target.name + ".tmp")
     try:
         shutil.copy2(new_dll, tmp_dst)
-        os.replace(tmp_dst, target)
+        replace_with_retry(tmp_dst, target)
     finally:
         if tmp_dst.exists():
             tmp_dst.unlink(missing_ok=True)
@@ -442,7 +539,7 @@ def restore_dll_from_backup(target: Path) -> bool:
     backup = target.with_name(target.name + BACKUP_SUFFIX)
     if not backup.is_file():
         return False
-    os.replace(backup, target)
+    replace_with_retry(backup, target)
     return True
 
 
@@ -454,6 +551,7 @@ def swap_game_dlss(version: str | None = None, *,
                    verify_sig: bool = True,
                    progress=None) -> list[str]:
     """Baixa, valida e substitui DLLs DLSS no AION 2 (por versão única ou por tipo: dlss/dlss_d/dlss_g)."""
+    ensure_game_files_unlocked(find_game_root(game_root))
     installed = scan_installed_dlls(game_root)
     if not installed:
         raise FileNotFoundError(
@@ -490,6 +588,7 @@ def swap_game_dlss(version: str | None = None, *,
 
 
 def restore_all_backups(*, game_root: Path | None = None) -> list[str]:
+    ensure_game_files_unlocked(find_game_root(game_root))
     installed = scan_installed_dlls(game_root)
     if not installed:
         raise FileNotFoundError(
