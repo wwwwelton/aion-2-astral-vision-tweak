@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.72 (30/12/2026)
+
+- O guia explica como consultar o modelo de Super Resolution no painel da NVIDIA e distinguir o preset solicitado no driver da execução de DLSS 5 Neural Rendering. Esta versão não altera DLLs nem presets.
+
+---
+
 ## v1.0.71 (30/12/2026)
 
 - **Troca de DLL mais segura com `AION2.exe` e `EpicWebHelper.exe`:** DLSS 4.5+ Swapper e AMD FSR Swapper conferem pelo caminho completo se `AION2.exe` ou o `EpicWebHelper.exe` da pasta do jogo (helper CEF em `Engine\\Binaries\\Win64`) ainda estão abertos e recusam a troca/restauração com mensagem clara. O `EpicWebHelper.exe` do Epic Games Launcher não bloqueia.
