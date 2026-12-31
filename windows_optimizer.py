@@ -420,6 +420,82 @@ def set_nvidia_pstate(value: int) -> bool:
 # Detecção da janela em foco (sem OpenProcess no processo protegido do jogo)
 # --------------------------------------------------------------------------- #
 
+def cpu_times() -> tuple[int, int]:
+    """Tempos acumulados do Windows: o kernel já inclui o tempo ocioso."""
+    idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+    if not ctypes.windll.kernel32.GetSystemTimes(
+        ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)
+    ):
+        raise ctypes.WinError()
+    return idle.value, kernel.value + user.value
+
+
+class LiveHotkeys:
+    """Atalhos de thread, sem interceptar teclas do jogo."""
+    keys = {0x4151: 0x42, 0x4152: 0x52, 0x4153: 0x54}  # B, R, T
+
+    def __init__(self):
+        self.user = ctypes.windll.user32
+        self.registered = []
+        for ident, vk in self.keys.items():
+            if not self.user.RegisterHotKey(None, ident, 0x4003, vk):  # Ctrl+Alt, sem repetição
+                self.close()
+                raise OSError("Atalho Ctrl+Alt+B, R ou T já está em uso.")
+            self.registered.append(ident)
+
+    def pending(self):
+        msg = _wt.MSG()
+        while self.user.PeekMessageW(ctypes.byref(msg), None, 0x312, 0x312, 1):
+            if msg.wParam in self.registered:
+                yield self.keys[msg.wParam]
+
+    def close(self):
+        for ident in self.registered:
+            self.user.UnregisterHotKey(None, ident)
+        self.registered.clear()
+
+
+class DesktopColor:
+    """Prévia global enquanto o Astral está aberto. Não disputa filtros de acessibilidade."""
+
+    Matrix = ctypes.c_float * 25
+
+    def __init__(self):
+        self.api = ctypes.WinDLL("Magnification", use_last_error=True)
+        if not self.api.MagInitialize():
+            raise OSError("A API de cores do Windows não iniciou.")
+        self.original = self.matrix(100, 100, 0)
+        self.current = self.original
+
+    @staticmethod
+    def matrix(contrast: int, saturation: int, brightness: int):
+        c, s = contrast / 100, saturation / 100
+        values = DesktopColor.Matrix()
+        for row, weight in enumerate((0.2126, 0.7152, 0.0722)):
+            for col in range(3):
+                values[row * 5 + col] = c * (weight * (1 - s) + (s if row == col else 0))
+            values[20 + row] = (1 - c) / 2 + brightness / 100
+        values[18] = values[24] = 1
+        return values
+
+    def apply(self, matrix) -> None:
+        actual = self.Matrix()
+        if not self.api.MagGetFullscreenColorEffect(ctypes.byref(actual)):
+            raise OSError("Não foi possível consultar as cores do Windows.")
+        if list(actual) != list(self.current):
+            raise OSError("Outro filtro está ativo. Cores do Windows preservadas.")
+        if not self.api.MagSetFullscreenColorEffect(ctypes.byref(matrix)):
+            raise OSError("Windows recusou o filtro de cores.")
+        self.current = matrix
+
+    def close(self) -> None:
+        try:
+            if self.current is not self.original:
+                self.apply(self.original)
+        finally:
+            self.api.MagUninitialize()
+
+
 def get_foreground_exe_name() -> str | None:
     """Retorna o nome do executável em foco (lowercase) via snapshot, sem abrir o processo."""
     if sys.platform != "win32":

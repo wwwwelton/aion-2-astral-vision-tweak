@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.74 (31/12/2026)
+
+### Live Tuning (`[F8]`), Driver NVIDIA ao vivo e correção de fechamento em `[F2]`
+
+- **Nova aba `Live Tuning [F8]` (`--live` abre direto):**
+  - **Troca rápida de DLSS SR no Driver NVIDIA em 1 clique** (`SR K`, `SR M`, `SR L`, `SR Rec.`, `Pelo jogo`) + botão **Driver NVIDIA** (SR, FG `A/B/C` e DLSS 5 Neural) com backup reversível automático (`Restaurar driver`), sem alterar `Engine.ini` nem exigir fechar o AION 2. Para ativar o novo preset SR na tela sem reiniciar, basta alternar `DLSS → outro upscaler → DLSS` no menu gráfico do jogo.
+  - **Switch `Indicador DLSS na tela (NVIDIA NGX)`:** liga/desliga oficialmente `ShowDlssIndicator = 1024` (`HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore`) para conferir na tela a versão, o preset ativo (`K`/`M`/`L`) e a resolução interna.
+  - **`Liberar menu (INI)`:** remove do `Engine.ini` overrides de escala, upscaler, modelos SR, FG, Reflex e distância que conflitam com o menu gráfico nativo do AION 2 (fica na fila até o jogo fechar se estiver aberto).
+  - **Fila inteligente para INIs/perfis (Batata, CPU Low IPC, árvore ou F2):** agenda com backup e aplica automaticamente assim que o AION 2 fecha (com cancelamento e `Restaurar INI`).
+  - **Cores ao vivo (`Magnification.dll`):** prévia imediata de contraste, saturação e brilho com `A/B • original`, restauração ao sair e atalhos globais opcionais (`Ctrl+Alt+B` cores, `Ctrl+Alt+R` reler INIs, `Ctrl+Alt+T` seleção A/B).
+  - **Monitoramento e comparação:** leitura de CPU a cada 2 s, **Medir CPU A/B** (média de 5 amostras), Turbo por foco integrado à F7, **INI Auto Reload** com detecção de alterações em disco e estimativa da resolução interna.
+- **`[F2] → No Driver NVIDIA` ao vivo:** com o AION 2 aberto, aplica diretamente no perfil NVIDIA DRS preservando o `Engine.ini` intacto e mantendo `[F2]` e `[F8]` sincronizados.
+- **Correção de crash ao aplicar em `[F2]` com o AION 2 aberto:** registra `sys.modules["astral_vision"]` a partir de `__main__` em `astral_vision.py`, evitando importação dupla e garantindo que `GameRunning` seja capturada corretamente pela TUI sem fechar o programa.
+
+---
+
 ## v1.0.73 (30/12/2026)
 
 - A release inclui `SHA256SUMS` para conferir as 47 DLLs do cache de referência. O catálogo é separado do ZIP e não inclui os binários NVIDIA.

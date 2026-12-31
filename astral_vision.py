@@ -765,7 +765,8 @@ class Manager:
             raise ValueError("Desative FSR Frame Generation (G) antes de usar o Ultra Realistic (já solicita FG 3x).")
         if "DL" in option_keys and "G" in option_keys:
             raise ValueError("Desative FSR Frame Generation (G) antes de usar Ultra Realistic DLSS (310.6).")
-        if self.state["dlss"] is not None:
+        native_menu = bool(self.state["dlss"] and self.state["dlss"].get("native_menu"))
+        if self.state["dlss"] is not None and not native_menu:
             if "G" in option_keys:
                 raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
             main_names = {sec_name.lower() for sec_name in MAIN_SECTIONS}
@@ -795,6 +796,10 @@ class Manager:
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
+        if self.state["dlss"] and "cpu" in self.state["dlss"]:
+            # As opções de perfil também gravam nitidez e distância.
+            for name in MAIN_SECTIONS:
+                overlay(find_section(sections, name), dlss_profiles.live_lines(self.state["dlss"]))
         if "N" in option_keys or (self.state["dlss"] and self.state["dlss"]["profile"] == "mass"):
             for section in sections:
                 keys = MEMORY_KEYS | ({"poolsizevrampercentage"}
@@ -810,6 +815,17 @@ class Manager:
                 lines = memory_lines(self.gpu)
                 for name in MAIN_SECTIONS:
                     overlay(find_section(sections, name), lines)
+        if native_menu:
+            main_names = {name.lower() for name in MAIN_SECTIONS}
+            for part in sections:
+                name = (part.name or "").lower()
+                if name == "/script/dlss.dlsssettings":
+                    keys = dlss_profiles.NATIVE_PRESETS
+                elif name in main_names:
+                    keys = dlss_profiles.NATIVE_KEYS
+                else:
+                    continue
+                part.lines = [line for line in part.lines if line_key(line) not in keys]
         return render_ini(sections)
 
     def _bundle_folder(self, profile: str | None) -> Path | None:
@@ -2137,6 +2153,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=f"{APP}: perfis do Engine.ini do AION 2 Global (Steam)")
     parser.add_argument("--ini", help="Caminho do Engine.ini (padrão: %%LOCALAPPDATA%%\\AION2\\Saved_Steam\\Config\\Windows)")
     parser.add_argument("--profiles", help="Pasta com os perfis (padrão: pasta do programa, pasta atual, embutidos)")
+    parser.add_argument("--live", action="store_true", help="Abre diretamente a aba Live Tuning (F8)")
     parser.add_argument("--win-check", action="store_true", help="Mostra diagnóstico de energia/Windows e sai")
     parser.add_argument("--win-apply", action="store_true", help="Aplica otimizações reversíveis do Windows (requer Admin)")
     parser.add_argument("--keep-hvci", action="store_true", help="Com --win-apply, mantém o Isolamento de Núcleo (HVCI)")
@@ -2249,13 +2266,18 @@ def main() -> int:
 
     with config_lock.lock(ini):
         manager = Manager(ini, root, detect_gpu())
-        message = manager.ensure_original() or ""
         try:
             import astral_tui
         except ImportError:
             astral_tui = None
+        try:
+            message = manager.ensure_original() or ""
+        except GameRunning:
+            if astral_tui is None:
+                raise
+            message = "Jogo aberto: use F8. O backup será criado antes de aplicar os INIs."
         if astral_tui is not None:
-            return astral_tui.run(manager, message)
+            return astral_tui.run(manager, message, start_live=args.live)
 
         sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")
         try:
@@ -2269,6 +2291,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # A TUI importa astral_vision e precisa capturar a mesma classe GameRunning.
+    sys.modules.setdefault("astral_vision", sys.modules[__name__])
     try:
         sys.exit(main())
     except Exception as error:  # a janela fecharia sem mostrar nada ao abrir com dois cliques

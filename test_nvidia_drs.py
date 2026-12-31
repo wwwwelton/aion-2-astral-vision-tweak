@@ -110,6 +110,50 @@ class NvidiaDrsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 drs.build_nr_setting_updates(bad)  # type: ignore[arg-type]
 
+    def test_dlss_indicator_read_write_and_delete(self):
+        class FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        class FakeWinreg:
+            HKEY_LOCAL_MACHINE = 0x80000002
+            KEY_SET_VALUE = 0x0002
+            REG_DWORD = 4
+
+            def __init__(self):
+                self.deleted = []
+                self.error = None
+
+            def OpenKey(self, *_):
+                if self.error is not None:
+                    raise self.error
+                return FakeKey()
+
+            def DeleteValue(self, _key, name):
+                self.deleted.append(name)
+
+        fake_reg = FakeWinreg()
+        with patch.object(drs.sys, "platform", "win32"), patch.object(drs.wo, "_winreg", fake_reg):
+            with patch.object(drs.wo, "reg_read", return_value=(False, None, None)):
+                self.assertFalse(drs.get_dlss_indicator())
+            with patch.object(drs.wo, "reg_read", return_value=(True, 1024, 4)):
+                self.assertTrue(drs.get_dlss_indicator())
+            with patch.object(drs.wo, "reg_write") as write:
+                self.assertTrue(drs.set_dlss_indicator(True))
+                write.assert_called_once_with(
+                    "HKLM", drs.NGX_INDICATOR_SUBKEY, drs.NGX_INDICATOR_VALUE, drs.NGX_INDICATOR_ON, 4
+                )
+            self.assertFalse(drs.set_dlss_indicator(False))
+            self.assertEqual([drs.NGX_INDICATOR_VALUE], fake_reg.deleted)
+            fake_reg.error = FileNotFoundError()
+            self.assertFalse(drs.set_dlss_indicator(False))
+            fake_reg.error = PermissionError("denied")
+            with self.assertRaises(PermissionError):
+                drs.set_dlss_indicator(False)
+
 
 if __name__ == "__main__":
     unittest.main()

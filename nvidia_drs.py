@@ -33,6 +33,10 @@ NR_DRS_SETTING_IDS = (
     NVDRS_DLSS_NR_PRESET,
 )
 
+NGX_INDICATOR_SUBKEY = r"SOFTWARE\NVIDIA Corporation\Global\NGXCore"
+NGX_INDICATOR_VALUE = "ShowDlssIndicator"
+NGX_INDICATOR_ON = 1024
+
 PRESET_APP_DEFAULT = 0
 PRESET_LATEST = 0x00FFFFFF
 FG_PRESET_DEFAULT = 0x00FFFFFE
@@ -206,6 +210,8 @@ def _restore_entries_in_session(api, sess, prof, snapshot: dict[int, dict[str, i
                 rc = rst_fn(sess, prof, sid)
             if rc not in (0, _NVAPI_SETTING_NOT_FOUND) and del_fn is not None:
                 rc = del_fn(sess, prof, sid)
+            if rc not in (0, _NVAPI_SETTING_NOT_FOUND):
+                raise OSError(f"Não foi possível restaurar 0x{sid:08X}.")
 
 
 def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None:
@@ -238,11 +244,24 @@ def get_aion2_dlss_profile(app_name: str = "aion2.exe") -> dict[str, int] | None
 
 
 def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | None = None,
-                           app_name: str = "aion2.exe") -> dict[str, int]:
-    """Aplica overrides de DLSS 4.5 SR, FG e Streamline OTA no perfil NVIDIA de `aion2.exe`."""
+                           app_name: str = "aion2.exe", nr_preset: int | None = None,
+                           save_prior=None, restore: dict | None = None) -> dict[str, int]:
+    """Aplica os overrides solicitados em uma única sessão DRS."""
     updates = build_setting_updates(sr_preset=sr_preset, fg_preset=fg_preset)
-    if not updates:
-        raise ValueError("Escolha uma predefinição SR e/ou FG antes de aplicar no driver.")
+    if nr_preset is not None:
+        updates.extend(build_nr_setting_updates(nr_preset))
+    if restore is not None:
+        allowed = {sid for sid, _ in build_setting_updates(sr_preset=0, fg_preset=0, sl_override=False)}
+        allowed.update(NR_DRS_SETTING_IDS)
+        if updates or not isinstance(restore, dict) or not restore:
+            raise ValueError("Backup DRS inválido.")
+        for key, entry in restore.items():
+            if (key not in {str(sid) for sid in allowed} or not isinstance(entry, dict)
+                    or type(entry.get("present")) is not bool or type(entry.get("value")) is not int
+                    or not 0 <= entry["value"] <= 0xFFFFFFFF):
+                raise ValueError("Backup DRS inválido.")
+    elif not updates:
+        raise ValueError("Escolha um modelo antes de aplicar no driver.")
     if sys.platform != "win32":
         raise RuntimeError("Alteração do perfil NVIDIA DRS disponível apenas no Windows.")
     api = _load_drs_api()
@@ -259,7 +278,9 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
             raise OSError(f"Perfil NVIDIA para '{app_name}' não encontrado no driver.")
         _validate_dlss_updates(api, updates)
         sl_allowed = _enum_u32_values(api, NVDRS_DLSS_SL_OVERRIDE)
-        if sl_allowed and {0, 1}.issubset(sl_allowed):
+        if restore is not None:
+            _restore_entries_in_session(api, sess, prof, {int(k): v for k, v in restore.items()})
+        elif sl_allowed and {0, 1}.issubset(sl_allowed):
             next_sr_on = (
                 (0 if sr_preset == PRESET_APP_DEFAULT else 1)
                 if (sr_preset is not None and sr_preset != KEEP_VALUE)
@@ -270,9 +291,11 @@ def set_aion2_dlss_profile(*, sr_preset: int | None = None, fg_preset: int | Non
                 if (fg_preset is not None and fg_preset != KEEP_VALUE)
                 else _read_u32(api, sess, prof, NVDRS_DLSS_FG_ENABLE)
             )
-            nr_on = _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE)
+            nr_on = nr_preset if nr_preset is not None else _read_u32(api, sess, prof, NVDRS_DLSS_NR_ENABLE)
             updates = [*updates, (NVDRS_DLSS_SL_OVERRIDE, 1 if (next_sr_on or next_fg_on or nr_on) else 0)]
         prior = {sid: _read_setting_entry(api, sess, prof, sid) for sid, _ in updates}
+        if save_prior is not None and prior:
+            save_prior({str(k): v for k, v in prior.items()})
         try:
             for setting_id, value in updates:
                 _write_u32(api, sess, prof, setting_id, value)
@@ -340,6 +363,37 @@ def detect_ngx_ota_versions(ngx_root: Path | None = None) -> dict[str, str]:
         except OSError:
             pass
     return result
+
+
+def get_dlss_indicator() -> bool:
+    """Consulta o indicador oficial DLSS NGX na tela (ShowDlssIndicator)."""
+    if sys.platform != "win32":
+        return False
+    exists, val, _ = wo.reg_read("HKLM", NGX_INDICATOR_SUBKEY, NGX_INDICATOR_VALUE)
+    return bool(exists and isinstance(val, int) and val != 0)
+
+
+def set_dlss_indicator(enabled: bool) -> bool:
+    """Liga/desliga o indicador oficial DLSS NGX na tela (ShowDlssIndicator=1024)."""
+    if sys.platform != "win32" or wo._winreg is None:
+        raise RuntimeError("Indicador DLSS disponível apenas no Windows.")
+    if enabled:
+        wo.reg_write(
+            "HKLM",
+            NGX_INDICATOR_SUBKEY,
+            NGX_INDICATOR_VALUE,
+            NGX_INDICATOR_ON,
+            wo._winreg.REG_DWORD,
+        )
+        return True
+    try:
+        with wo._winreg.OpenKey(
+            wo._winreg.HKEY_LOCAL_MACHINE, NGX_INDICATOR_SUBKEY, 0, wo._winreg.KEY_SET_VALUE
+        ) as key:
+            wo._winreg.DeleteValue(key, NGX_INDICATOR_VALUE)
+    except FileNotFoundError:
+        pass
+    return False
 
 
 def format_profile(state: dict[str, int] | None, *, ota: dict[str, str] | None = None) -> str:
