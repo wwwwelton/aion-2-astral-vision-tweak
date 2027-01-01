@@ -72,7 +72,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 77), None)),
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
             patch.object(tui.nvidia_drs, "set_dlss_indicator", return_value=True) as set_hud,
-            patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None) as get_driver,
             patch.object(tui.ngx_overlay_reader, "read_live_overlay", return_value=None),
         ):
             engine = Path(folder) / "Engine.ini"
@@ -163,7 +163,14 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     def save(**kw):
                         if "save_prior" in kw:
                             kw["save_prior"](baseline.copy())
-                        return {"sr_enable": 1, "fg_enable": 1, "sr_preset": 13, "fg_preset": 2}
+                        state = None if "restore" in kw else {
+                            "sr_enable": 1,
+                            "fg_enable": 1,
+                            "sr_preset": kw.get("sr_preset", 13),
+                            "fg_preset": kw.get("fg_preset", 2),
+                        }
+                        get_driver.return_value = state
+                        return state
                     driver.side_effect = save
                     self.assertEqual(13, app._live_settings()["model"])
                     await click("live-driver")

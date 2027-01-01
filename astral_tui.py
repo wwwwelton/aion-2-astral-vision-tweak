@@ -1572,6 +1572,7 @@ class AstralApp(App[None]):
     def _refresh_live_driver_state(self) -> None:
         app_name = self._neural_env.drs_app if self._neural_env else "aion2.exe"
         self._live_drv_state = nvidia_drs.get_aion2_dlss_profile(app_name=app_name)
+        self._driver_refresh_at = time.monotonic() + 5
         self._show_live_detection()
 
     @on(Switch.Changed, "#live-dlss-hud")
@@ -1826,6 +1827,7 @@ class AstralApp(App[None]):
                 del self.mgr.state["live_drs"]
                 self.mgr.save_state()
                 self._live_drv_state = nvidia_drs.get_aion2_dlss_profile(app_name=env.drs_app)
+                self._driver_refresh_at = time.monotonic() + 5
                 self._set_drv_status(nvidia_drs.format_profile(self._live_drv_state), TEAL if self._live_drv_state else MUTED)
                 self._show_live_detection()
                 feedback.update("Perfil NVIDIA restaurado. Alterne DLSS no jogo ou reinicie.")
@@ -1846,6 +1848,7 @@ class AstralApp(App[None]):
             result = nvidia_drs.set_aion2_dlss_profile(sr_preset=sr, fg_preset=fg, nr_preset=nr_value,
                                                        app_name=env.drs_app, save_prior=save_prior)
             self._live_drv_state = result
+            self._driver_refresh_at = time.monotonic() + 5
             drv_summary = nvidia_drs.format_profile(result)
             self._set_drv_status(drv_summary, GREEN)
             self._show_live_detection()
@@ -1895,6 +1898,7 @@ class AstralApp(App[None]):
             with model_sel.prevent(Select.Changed):
                 model_sel.value = ui_model
             self._live_drv_state = result
+            self._driver_refresh_at = time.monotonic() + 5
             self.query_one("#drv-sr-preset", Select).value = sr_code
             self._sync_live_f2()
             model_sel.value = ui_model
@@ -2397,6 +2401,7 @@ class AstralApp(App[None]):
                              state: dict[str, int] | None = None) -> None:
         if not is_error and state is not None:
             self._live_drv_state = state
+            self._driver_refresh_at = time.monotonic() + 5
             self._show_live_detection()
         self._set_drv_status(message, RED if is_error else GREEN)
         self.notify(message, severity="error" if is_error else "information")

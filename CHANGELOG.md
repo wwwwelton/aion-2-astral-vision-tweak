@@ -1,7 +1,10 @@
 # Changelog
 
-## v1.0.78 (01/01/2027)
+## v1.0.79 (01/01/2027)
 
+- **Correção de estabilidade na F8 e nos testes:**
+  - `astral_tui.py`: reinicia o temporizador `_driver_refresh_at` após cada gravação/restauração do perfil NVIDIA DRS (em `F2` e `F8`), evitando que `_live_tick()` faça uma releitura imediata redundante logo após gravar.
+  - `test_astral_tui.py` e `test_dlss_swapper.py`: elimina race condition no teste `test_live_reload_compare_apply_and_undo` em runners lentos e isola `test_latest_preserves_newer_and_unidentified_game_dll` quando `AION2.exe` está aberto localmente.
 - **Dependências atualizadas:**
   - `build.ps1`: atualizado `nuitka` de `4.4.4` para `4.5.2` (com `textual==8.2.8` e `zstandard==0.26.0` confirmados nas versões mais recentes e atualização eager das transitivas no venv de build).
   - CI (`.github/workflows/release.yml`): atualizado `actions/cache` de `v5` para `v6` (com `actions/checkout@v7` e `actions/setup-python@v7` já nas versões mais recentes).

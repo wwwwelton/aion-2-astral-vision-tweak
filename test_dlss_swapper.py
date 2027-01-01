@@ -87,6 +87,8 @@ class DlssSwapperTests(unittest.TestCase):
             dll = ds.InstalledDll("dlss", Path("nvngx_dlss.dll"), version, False, "Valid")
             with (
                 self.subTest(version=version),
+                patch.object(ds, "find_game_root", return_value=Path(".")),
+                patch.object(ds, "ensure_game_files_unlocked"),
                 patch.object(ds, "scan_installed_dlls", return_value=[dll]),
                 patch.object(ds, "download_and_extract_dll") as download,
             ):
