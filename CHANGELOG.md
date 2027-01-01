@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.75 (31/12/2026)
+## v1.0.76 (31/12/2026)
 
 - **Espelho ao vivo do indicador NGX na aba `Live Tuning [F8]`:** novo módulo `ngx_overlay_reader.py` captura somente o canto inferior esquerdo via `BitBlt` GDI (DPI-aware, sem `OpenProcess`, sem injeção e 100% seguro frente ao NCGuard) e decodifica em Python puro a fonte bitmap 8×13 da marca d'água oficial NVIDIA NGX (`ShowDlssIndicator=1024`).
 - Exibe no topo da aba `[F8]` (atualizado a cada 2 s em thread de fundo) o preset real em execução (`Render Preset`), versão/override (`DLSS ... (nvapp_override)`), resolução interna → saída, API/HDR (`D3D12 HDR`), `AppID` e `Autoexposure`, preservando a última leitura com horário durante `Alt+Tab`.

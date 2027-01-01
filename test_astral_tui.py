@@ -26,7 +26,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
             patch.object(tui.nvidia_drs, "set_dlss_indicator", return_value=True) as set_hud,
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
@@ -135,7 +135,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None) as game,
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
             patch.object(tui.windows_optimizer, "DesktopColor") as color,
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=True),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
@@ -167,16 +167,24 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("Render Preset: K", ngx_text)
                 self.assertIn("2561×1441 → 3840×2160", ngx_text)
                 self.assertIn("Preset K", str(app.query_one("#live-summary").render()))
+                async def click_live(wid: str):
+                    await pilot.pause()
+                    app.query_one("#" + wid).scroll_visible(top=True, animate=False, immediate=True)
+                    await pilot.pause()
+                    self.assertTrue(await pilot.click("#" + wid))
+                    await pilot.pause()
+
                 app.query_one("#live-contrast").value = 110
-                await pilot.click("#live-preview")
+                await pilot.pause()
+                await click_live("live-preview")
                 color.return_value.matrix.assert_called_once_with(contrast=110, saturation=100, brightness=0)
-                await pilot.click("#live-original")
+                self.assertFalse(app.query_one("#live-original").disabled)
+                await click_live("live-original")
                 color.return_value.apply.assert_called_with(color.return_value.original)
-                await pilot.click("#live-save")
+                await click_live("live-save")
                 self.assertEqual(110, mgr.state["live_colors"]["contrast"])
                 await apply_and_confirm()
-                self.assertTrue(await pilot.click("#live-cancel"))
-                await pilot.pause()
+                await click_live("live-cancel")
                 game.return_value = None
                 app._live_tick()
                 self.assertEqual(engine.read_bytes(), b"[SystemSettings]\n")
@@ -623,7 +631,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value="AION2.exe"),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.dlss_swapper, "find_game_root", return_value=None),
