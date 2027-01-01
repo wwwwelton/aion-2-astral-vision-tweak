@@ -28,12 +28,12 @@ jobs:
         with:
           python-version: "3.14"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~\AppData\Local\AstralVisionBuild\venv
           key: venv-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('requirements.txt', 'build.ps1') }}
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~\AppData\Local\Nuitka\Nuitka\Cache
           key: nuitka-${{ runner.os }}-py${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('requirements.txt', 'build.ps1') }}-${{ github.run_id }}

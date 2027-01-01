@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.77 (01/01/2027)
+
+- **F8 reorganizada:** painel de acompanhamento (seleção F2, driver NVIDIA, INIs, CPU e indicador NGX) com **Configurar • F2** e **Controles** para cores, CPU, fila e restauração.
+- **CI:** `actions/cache@v5` (Node.js 24), eliminando o aviso de descontinuação do Node.js 20 nos runners do GitHub Actions; teste da fila F8 mais estável.
+
+---
+
 ## v1.0.76 (31/12/2026)
 
 - **Espelho ao vivo do indicador NGX na aba `Live Tuning [F8]`:** novo módulo `ngx_overlay_reader.py` captura somente o canto inferior esquerdo via `BitBlt` GDI (DPI-aware, sem `OpenProcess`, sem injeção e 100% seguro frente ao NCGuard) e decodifica em Python puro a fonte bitmap 8×13 da marca d'água oficial NVIDIA NGX (`ShowDlssIndicator=1024`).

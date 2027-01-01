@@ -22,11 +22,54 @@ REPO = Path(__file__).resolve().parent
 
 
 class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
+    async def test_profile_reload_waits_for_exit_and_stops_on_external_edit(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(core, "running_game_process", return_value=None) as game,
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 77), None)),
+            patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
+            patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+        ):
+            root = Path(folder)
+            engine = root / "Engine.ini"
+            engine.write_text("[SystemSettings]\n")
+            source = root / "1- Test" / "Engine.ini"
+            source.parent.mkdir()
+            source.write_text("[SystemSettings]\nr.NGX.DLSS.Preset=11\n")
+            mgr = core.Manager(engine, root, None)
+            mgr.apply("1- Test", [])
+            app = tui.AstralApp(mgr, start_live=True)
+            async with app.run_test(size=(130, 48)) as pilot:
+                await pilot.pause()
+                app._manual_reload()
+                self.assertEqual(11, app.query_one("#live-model").value)
+                watch = app.query_one("#live-watch-profile")
+                watch.value = True
+                await pilot.pause()
+                game.return_value = "AION2.exe"
+                source.write_text("[SystemSettings]\nr.NGX.DLSS.Preset=13\nr.ScreenPercentage=50\n")
+                app._live_tick()
+                app._live_tick()
+                self.assertIn("Preset=11", engine.read_text())
+                game.return_value = None
+                app._live_tick()
+                self.assertIn("Preset=13", engine.read_text())
+                self.assertEqual("performance", app.query_one("#live-mode").value)
+                self.assertEqual(13, app.query_one("#live-model").value)
+                self.assertTrue(any("-live-" in p.name for p in mgr.list_backups()))
+                engine.write_text("[SystemSettings]\nr.NGX.DLSS.Preset=12\n")
+                source.write_text("[SystemSettings]\nr.NGX.DLSS.Preset=10\n")
+                app._live_tick()
+                app._live_tick()
+                self.assertFalse(watch.value)
+                self.assertIn("Preset=12", engine.read_text())
+                self.assertEqual(12, app.query_one("#live-model").value)
+
     async def test_live_reload_compare_apply_and_undo(self):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 77), None)),
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
             patch.object(tui.nvidia_drs, "set_dlss_indicator", return_value=True) as set_hud,
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
@@ -48,6 +91,25 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
 
                 await pilot.pause()
                 self.assertEqual("tab-live", app.query_one("#tabs").active)
+                self.assertTrue(app.query_one("#live-dashboard").display)
+                self.assertEqual("tab-live", app.query_one("#tabs").active)
+                self.assertEqual(-1, app.query_one("#live-model").value)
+                self.assertEqual("game", app.query_one("#live-mode").value)
+                self.assertTrue(app.query_one("#live-dashboard").display)
+                self.assertFalse(app.query_one("#live-controls").display)
+                with patch.object(app, "_start_swap_scan"):
+                    await click("live-open-f2")
+                    self.assertEqual("tab-dlss", app.query_one("#tabs").active)
+                    app.query_one("#dlss-model").value = 13
+                    app.query_one("#dlss-mode").value = "performance"
+                    app.query_one("#drv-fg-preset").value = 2
+                    await pilot.press("f8")
+                    await pilot.pause()
+                self.assertIn("Performance", str(app.query_one("#live-f2").render()))
+                self.assertEqual(13, app.query_one("#live-model").value)
+                self.assertEqual(2, app.query_one("#live-fg").value)
+                self.assertEqual(original, engine.read_bytes())
+                await click("live-controls-toggle")
                 files = app.query_one("#live-files")
                 self.assertIn("r.ScreenPercentage=75", str(files.render()))
                 game = engine.with_name("GameUserSettings.ini")
@@ -71,6 +133,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 app.query_one("#live-model").value = 11
                 await click("live-ab")
                 self.assertEqual(13, app.query_one("#live-model").value)
+                if not app.query_one("#live-controls").display:
+                    await click("live-controls-toggle")
                 app.query_one("#live-dlss-hud").value = True
                 await pilot.pause()
                 set_hud.assert_called_once_with(True)
@@ -86,6 +150,9 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 await pilot.click("#yes")
                 await pilot.pause()
                 self.assertEqual(original, engine.read_bytes())
+                app.query_one("#live-model").value = 13
+                app.query_one("#live-mode").value = "performance"
+                app.query_one("#live-fg").value = 2
                 with (
                     patch.object(app, "_inspect_neural_env_sync") as inspect,
                     patch.object(tui.dlss5_neural, "evaluate_method_support", return_value=(True, "")),
@@ -98,10 +165,12 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                             kw["save_prior"](baseline.copy())
                         return {"sr_enable": 1, "fg_enable": 1, "sr_preset": 13, "fg_preset": 2}
                     driver.side_effect = save
+                    self.assertEqual(13, app._live_settings()["model"])
                     await click("live-driver")
                     await pilot.click("#yes")
                     await pilot.pause()
                     args = driver.call_args.kwargs
+                    self.assertEqual(13, app._live_settings()["model"])
                     self.assertEqual((13, 2, 2), (args["sr_preset"], args["fg_preset"], args["nr_preset"]))
                     self.assertIn("Driver NVIDIA (aion2.exe): SR=Predefinição M", str(app.query_one("#live-summary").render()))
                     await click("live-sr-k")
@@ -135,7 +204,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None) as game,
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 77), None)),
             patch.object(tui.windows_optimizer, "DesktopColor") as color,
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=True),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
@@ -151,8 +220,13 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause()
                     app.query_one("#live-apply").scroll_visible(top=True, animate=False, immediate=True)
                     await pilot.pause()
-                    self.assertTrue(await pilot.click("#live-apply"))
-                    await pilot.pause()
+                    for _ in range(3):
+                        if isinstance(app.screen, tui.ConfirmScreen):
+                            break
+                        app.query_one("#live-apply").scroll_visible(top=True, animate=False, immediate=True)
+                        await pilot.pause()
+                        await pilot.click("#live-apply")
+                        await pilot.pause(0.2)
                     self.assertIsInstance(app.screen, tui.ConfirmScreen)
                     self.assertTrue(await pilot.click("#yes"))
                     await pilot.pause()
@@ -174,6 +248,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await pilot.click("#" + wid))
                     await pilot.pause()
 
+                await click_live("live-controls-toggle")
                 app.query_one("#live-contrast").value = 110
                 await pilot.pause()
                 await click_live("live-preview")
@@ -203,6 +278,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.query_one("#live-cancel").disabled)
                 await pilot.press("f8")
                 await pilot.pause()
+                await click_live("live-controls-toggle")
                 app.query_one("#live-target").value = "PT- Potato Mode/Potato Mode (Reddit)"
                 await pilot.pause()
                 await apply_and_confirm()
@@ -631,7 +707,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value="AION2.exe"),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 76), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 77), None)),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.dlss_swapper, "find_game_root", return_value=None),

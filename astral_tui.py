@@ -439,6 +439,11 @@ class AstralApp(App[None]):
         self._live_slot = "A"
         self._live_other = None
         self._disk_values = None
+        self._profile_source = None
+        self._profile_change = None
+        self._profile_dest = None
+        self._driver_refresh_at = 0.0
+        self._last_f2 = None
         self._live_drv_state: dict[str, int] | None = None
         self._last_ngx_reading: ngx_overlay_reader.NgxOverlayReading | None = None
         self._ngx_reading_stale: bool = False
@@ -671,11 +676,21 @@ class AstralApp(App[None]):
                             yield Button("Aplicar otimizações (com backup)", id="win-apply", compact=True, variant="primary")
                             yield Button("Desfazer (restaurar backup)", id="win-revert", compact=True, variant="error")
                         yield DataTable(id="win-table", cursor_type="row", zebra_stripes=True)
-                    with TabPane("Live Tuning [F8]", id="tab-live"):
-                        with VerticalScroll():
+                    with TabPane("Live [F8]", id="tab-live"):
+                        with Horizontal(classes="toolbar"):
+                            yield Button("Configurar • F2", id="live-open-f2", compact=True)
+                            yield Button("Controles", id="live-controls-toggle", compact=True)
+                            yield Button("Recarregar INIs", id="live-reload", compact=True)
+                        with VerticalScroll(id="live-dashboard"):
                             yield Static("Monitorando...", id="live-stats", classes="section-heading")
+                            yield Static(id="live-f2")
                             with Vertical(id="live-ngx-box"):
                                 yield Static("Tela do AION 2 (NGX ao vivo): aguardando leitura...", id="live-ngx-screen")
+                            yield Static(id="live-summary")
+                            yield Static(id="live-profile-status")
+                            yield Static(id="live-result")
+                            yield Static(id="live-detected")
+                        with VerticalScroll(id="live-controls"):
                             with Horizontal(classes="switch-row"):
                                 yield Switch(id="live-focus")
                                 yield Static("Turbo por foco CPU/GPU • mesmo serviço da F7, inicia com o Windows")
@@ -703,7 +718,6 @@ class AstralApp(App[None]):
                             with Horizontal(classes="toolbar"):
                                 yield Button("Aplicar ou agendar", id="live-apply", compact=True, variant="primary")
                                 yield Button("Cancelar fila", id="live-cancel", compact=True, disabled=True)
-                            yield Static("Com o jogo aberto, mantenha o Astral aberto até sair do jogo.", id="live-result")
                             yield Static("DLSS • INI na próxima abertura / driver pode exigir reinício", classes="section-heading")
                             config = self.mgr.state["dlss"] or {}
                             if "cpu" not in config:
@@ -749,15 +763,16 @@ class AstralApp(App[None]):
                                 yield Switch(id="live-dlss-hud")
                                 yield Static("Indicador DLSS na tela (NVIDIA NGX • mostra preset K/M/L e resolução interna)")
                             yield Static(id="live-compare")
-                            yield Static(id="live-summary")
-                            yield Static(id="live-detected")
                             with Horizontal(classes="switch-row"):
                                 yield Switch(value=True, id="live-auto")
-                                yield Static("INI Auto Reload • reler no Astral, não no jogo")
+                                yield Static("Auto Reload • sincronizar INIs e controles da F8")
+                            with Horizontal(classes="switch-row"):
+                                yield Switch(id="live-watch-profile")
+                                yield Static("Reaplicar perfil ativo ao editar a origem • com backup, só com jogo fechado")
                             with Horizontal(classes="switch-row"):
                                 yield Switch(id="live-keys")
                                 yield Static("Ctrl+Alt: B cores • R reler INIs • T seleção A/B")
-                            yield Button("Recarregar INIs", id="live-reload", compact=True)
+                            yield Button("Reaplicar perfil", id="live-reapply", compact=True)
                             yield Static(id="live-files")
                     if core.own_exe() is not None:
                         with TabPane("Segurança", id="tab-signature"):
@@ -782,6 +797,7 @@ class AstralApp(App[None]):
             for key, base in (("contrast", 100), ("saturation", 100), ("brightness", 0)):
                 if saved.get(key) in range(base - 20, base + 21, 5):
                     self.query_one(f"#live-{key}", Select).value = saved[key]
+        self.query_one("#live-controls").display = False
         self._populate_tree()
         self._populate_options()
         self._populate_tips()
@@ -794,7 +810,7 @@ class AstralApp(App[None]):
             self.action_tab("tab-live")
             self._sync_live_dlss_hud()
             self._refresh_live_driver_state()
-            self.call_after_refresh(self.query_one("#live-model", Select).focus)
+            self.call_after_refresh(self.query_one("#live-dashboard").focus)
         if self.first_message:
             self.notify(self.first_message)
         for problem in self.mgr.problems:
@@ -1258,8 +1274,10 @@ class AstralApp(App[None]):
             self._refresh_other_files()
         elif event.pane.id == "tab-live":
             self._cpu_sample = None
+            self._show_live_panel(False)
+            self._sync_live_f2()
             self._sync_live_dlss_hud()
-            self._refresh_live_driver_state()
+            self._driver_refresh_at = 0.0
             self._reload_live_ini()
             self._live_tick()
         elif event.pane.id == "tab-windows" and self._win_dirty:
@@ -1267,13 +1285,51 @@ class AstralApp(App[None]):
         elif event.pane.id == "tab-signature" and not self._sig_loaded:
             self._start_signature_worker(prompt_first_run=False)
 
+    @on(Button.Pressed, "#live-open-f2")
+    def _open_live_f2(self) -> None:
+        self.action_tab("tab-dlss")
+
+    @on(Button.Pressed, "#live-controls-toggle")
+    def _toggle_live_panel(self) -> None:
+        self._show_live_panel(not self.query_one("#live-controls").display)
+
+    def _show_live_panel(self, controls: bool) -> None:
+        self.query_one("#live-controls").display = controls
+        self.query_one("#live-dashboard").display = not controls
+        self.query_one("#live-controls-toggle", Button).label = "Voltar ao painel" if controls else "Controles"
+
+    def _sync_live_f2(self) -> None:
+        cfg = self._collect_dlss_ui_config()
+        sr, fg = self._selected_driver_presets()
+        nr = self.query_one("#dlss5-neural-preset", Select).value
+        selection = (cfg, sr, fg, nr, self._upscaler_family)
+        if selection == self._last_f2:
+            return
+        self._last_f2 = selection
+        fsr = cfg["profile"] in dlss_profiles.FSR_DEFAULTS
+        model = "FSR" if fsr else dlss_profiles.MODELS[cfg["model"]]
+        generation = {"none": "Off", "fsr": "FSR FI", "dlss": f"DLSS {cfg['frames'] + 1}x"}[cfg["fg"]]
+        self.query_one("#live-f2", Static).update(Text(
+            f"F2 • {dlss_profiles.PRESETS[cfg['profile']]}\n"
+            f"{dlss_profiles.MODE_LABELS[cfg['mode']]}  |  SR {model}  |  FG {generation}\n"
+            f"Driver selecionado: SR {nvidia_drs.SR_PRESET_LABELS[sr]} • FG {nvidia_drs.FG_PRESET_LABELS[fg]}"
+            f" • NR {dlss5_neural.NEURAL_PRESETS[nr].label}"))
+        if self._upscaler_family == "dlss5_neural":
+            self.query_one("#live-nr", Select).value = nr
+        elif not fsr and cfg["fg"] != "fsr":
+            for key in ("mode", "model", "frames"):
+                self.query_one(f"#live-{key}", Select).value = cfg[key]
+            self.query_one("#live-fg", Select).value = fg
+        self._show_live_detection()
+
     def _live_tick(self) -> None:
         visible = self.query_one("#tabs", TabbedContent).active == "tab-live"
         if self.query_one("#live-auto", Switch).value and self._ini_stamp is not None:
             self._reload_live_ini(auto=True)
         if not visible and self._measuring:
             self._stop_measure()
-        if not visible and not self._live_pending:
+        watching = self.query_one("#live-watch-profile", Switch).value
+        if not visible and not self._live_pending and not watching:
             return
         try:
             game = core.running_game_process()
@@ -1283,6 +1339,12 @@ class AstralApp(App[None]):
             self.query_one("#live-stats", Static).update(Text(f"Estado do jogo desconhecido: {error}"))
             return
         if visible:
+            if time.monotonic() >= self._driver_refresh_at:
+                self._driver_refresh_at = time.monotonic() + 5
+                try:
+                    self._refresh_live_driver_state()
+                except (OSError, RuntimeError, ValueError):
+                    self._live_drv_state = None
             load = "medindo..."
             try:
                 idle, total = windows_optimizer.cpu_times()
@@ -1313,6 +1375,8 @@ class AstralApp(App[None]):
             self._ngx_reading_stale = False
         if self._measuring and not game:
             self._stop_measure()
+        if watching and not self._live_pending and not isinstance(self.screen, ModalScreen):
+            self._check_profile_source(game)
         if not game and self._live_pending and not isinstance(self.screen, ModalScreen):
             label, target = self._live_pending
             self._live_pending = None
@@ -1324,6 +1388,7 @@ class AstralApp(App[None]):
                 if isinstance(target, dict):
                     self.mgr.set_dlss(target)
                     self._sync_dlss_controls(target)
+                    self._sync_live_f2()
                 else:
                     self.mgr.apply(target, list(self.mgr.state["options"]), clean_ultra=True)
             except (OSError, ValueError, RuntimeError, core.GameRunning) as error:
@@ -1335,12 +1400,121 @@ class AstralApp(App[None]):
             self.query_one("#live-result", Static).update(Text(message))
             self.query_one("#live-feedback", Static).update(Text(message))
             self._refresh()
+            self._profile_source = None
+            self._reload_live_ini()
+
+    @on(Button.Pressed, "#live-reapply")
+    def _reapply_profile(self) -> None:
+        profile = self.mgr.state["profile"]
+        if not profile:
+            self.notify("Instale um perfil na árvore primeiro.", severity="warning")
+            return
+        self._confirm_live(core.pretty_profile(profile), profile, "Relê os arquivos de origem do perfil ativo e gera os INIs com backup.")
+
+    @on(Switch.Changed, "#live-watch-profile")
+    def _watch_profile(self, event: Switch.Changed) -> None:
+        self._profile_source = self._profile_change = None
+        if event.value:
+            self._live_tick()
+        else:
+            self.query_one("#live-profile-status", Static).update("Monitor de perfil desligado.")
+
+    def _check_profile_source(self, game: str | None) -> None:
+        status = self.query_one("#live-profile-status", Static)
+        profile = self.mgr.state["profile"]
+        if not profile:
+            self._profile_source = None
+            status.update("Sem perfil instalado. Selecione uma variante na árvore.")
+            return
+        folder = self.mgr.root / profile
+        names = (core.INI_NAME, *core.profile_bundle.FILES)
+        try:
+            source = (profile, *(core.sha256(folder / name) for name in names))
+            if not source[1] or not (folder / core.INI_NAME).stat().st_size:
+                raise ValueError("Engine.ini do perfil ausente ou vazio.")
+            if not self._profile_source or self._profile_source[0] != profile:
+                self._profile_dest = tuple(core.sha256(self.mgr.dir / name) for name in names)
+                self._profile_source = source
+                self._profile_change = None
+                status.update(Text(f"Monitorando: {folder}"))
+                return
+            if source == self._profile_source:
+                if self._profile_change:
+                    status.update(Text(f"Monitorando: {folder}"))
+                self._profile_change = None
+                return
+            if source != self._profile_change:
+                self._profile_change = source
+                status.update("Perfil alterado. Aguardando a gravação terminar…")
+                return
+            if game:
+                status.update("Perfil alterado. Aguardando o AION 2 fechar. Desligue o monitor para cancelar.")
+                return
+            if any(old and not new for old, new in zip(self._profile_source[2:], source[2:])):
+                raise ValueError("INI complementar removido. Confira a origem.")
+            if not any(core.line_key(line) for line in core.read_text(folder / core.INI_NAME).splitlines()):
+                raise ValueError("Perfil sem configurações válidas.")
+            dest = tuple(core.sha256(self.mgr.dir / name) for name in names)
+            if dest != self._profile_dest or dest[0] != self.mgr.state["last_sha"]:
+                raise ValueError("Os INIs de destino mudaram. Confira antes de usar Reaplicar perfil.")
+            core.require_game_closed()
+            self.mgr.backup_now("-live")
+            self.mgr.apply(profile, list(self.mgr.state["options"]), preserve_upscaler=True)
+            self._profile_source = source
+            self._profile_change = None
+            self._profile_dest = tuple(core.sha256(self.mgr.dir / name) for name in names)
+            status.update(Text(f"Perfil reaplicado às {datetime.now():%H:%M:%S}: {profile}"))
+            self._reload_live_ini()
+            self._refresh()
+        except (OSError, ValueError, RuntimeError, core.GameRunning) as error:
+            self._profile_change = None
+            status.update(Text(f"Recarga suspensa: {error}", style=YELLOW))
+            with self.query_one("#live-watch-profile", Switch).prevent(Switch.Changed):
+                self.query_one("#live-watch-profile", Switch).value = False
+
+    def _sync_live_disk(self, detected, force) -> None:
+        previous = self._disk_values or {}
+        def controls(values):
+            engine = {k: v for (file, k), v in values.items() if file == self.mgr.ini.name}
+            result = {}
+            for key, field, allowed in (
+                ("r.ngx.dlss.preset", "model", range(16)),
+                ("t.streamline.reflex.mode", "reflex", (0, 1, 3)),
+                ("r.streamline.dlssg.framestogenerate", "frames", range(1, 6)),
+            ):
+                if key in engine and engine[key] in map(str, allowed):
+                    result[field] = int(engine[key])
+            if engine.get("r.streamline.dlssg.enable") == "0":
+                result["frames"] = 0
+            scale = engine.get("r.screenpercentage") or values.get(("GameUserSettings.ini", "sg.resolutionquality"))
+            try:
+                for mode, value in dlss_profiles.MODE_SCALES.items():
+                    if abs(float(scale or 0) - float(value)) < 0.01:
+                        result["mode"] = mode
+                sharp = float(engine.get("r.tonemapper.sharpen", "-1")) * 100
+                if 0 <= sharp <= 100 and round(sharp) % 5 == 0:
+                    result["sharpness"] = round(sharp)
+            except ValueError:
+                pass
+            for cpu, lines in dlss_profiles.LIVE_CPU.items():
+                if lines and all(engine.get(core.line_key(line)) == line.partition("=")[2] for line in lines):
+                    result["cpu"] = cpu
+            return result
+
+        old = controls(previous)
+        current = controls(detected)
+        defaults = dict(model=-1, mode="game", frames=0, reflex=1, sharpness=0, cpu="normal")
+        for field in old.keys() | current.keys():
+            control = self.query_one(f"#live-{field}", Select)
+            if force or (old.get(field) != current.get(field) and
+                         (field not in old or control.value == old[field])):
+                control.value = current.get(field, defaults[field])
 
     @on(Button.Pressed, "#live-reload")
     def _manual_reload(self) -> None:
-        self._reload_live_ini()
+        self._reload_live_ini(force=True)
 
-    def _reload_live_ini(self, *, auto=False) -> None:
+    def _reload_live_ini(self, *, auto=False, force=False) -> None:
         files = (self.mgr.ini, self.mgr.dir / "GameUserSettings.ini", self.mgr.dir / "Scalability.ini")
         panel = self.query_one("#live-files", Static)
         try:
@@ -1380,6 +1554,7 @@ class AstralApp(App[None]):
                     if detected.get((file, key)) != self._disk_values.get((file, key))
                 ]
                 self.query_one("#live-detected", Static).update(Text("Alterações no disco:\n" + "\n".join(changes)))
+            self._sync_live_disk(detected, force or self._disk_values is None)
             self._disk_values = detected
             self._show_live_detection()
             self._ini_stamp = stamp
@@ -1499,13 +1674,19 @@ class AstralApp(App[None]):
         if self._last_ngx_reading is not None:
             tag = f"última {self._last_ngx_reading.captured_at}" if self._ngx_reading_stale else f"ao vivo {self._last_ngx_reading.captured_at}"
             exec_line = f"Modelo em execução (tela NGX {tag}): {self._last_ngx_reading.short_summary()}"
+            letter = dlss_profiles.preset_letter(code)
+            if not self._ngx_reading_stale and letter and self._last_ngx_reading.preset:
+                if letter != self._last_ngx_reading.preset:
+                    exec_line += f"\nSR {letter} não detectado. Alterne o upscaler no menu do jogo e confira de novo."
+                else:
+                    exec_line += "\nSR coincide com a seleção da F8."
         else:
-            exec_line = "Modelo em execução: não verificado pelo Astral • alterne DLSS → outro → DLSS no jogo e confira o indicador NGX."
+            exec_line = "Modelo em execução: não verificado."
         self.query_one("#live-summary", Static).update(Text(
-            f"Solicitado {self._live_slot}: SR {requested} • {config['mode']} • CPU {config['cpu']}\n"
+            f"F8 {self._live_slot}: SR {requested} • {config['mode']} • CPU {config['cpu']}\n"
             f"{drv_line} • Indicador NGX: {hud_state}\n"
             f"Detectado no disco: {width}×{height} • interna {internal}\n"
-            f"Overrides SR no INI: {', '.join(overrides) or 'nenhum'}\n"
+            f"Perfil: {core.pretty_profile(self.mgr.state['profile'])} • INI SR: {', '.join(overrides) or 'sem override'}\n"
             f"{exec_line}"))
 
     @on(Select.Changed, "#live-mode")
@@ -1563,7 +1744,7 @@ class AstralApp(App[None]):
             return
         for key in self._live_keys.pending():
             if key == 0x52:
-                self._reload_live_ini()
+                self._manual_reload()
             elif key == 0x54:
                 self._swap_live_slot()
             else:
@@ -1622,7 +1803,8 @@ class AstralApp(App[None]):
         restore = event.button.id == "live-undo-driver"
         selected = self._live_settings()
         nr = selected["nr"]
-        sr = dlss_profiles.resolve_sr_model(selected)
+        sr = (selected["model"] if selected["model"] in nvidia_drs.SR_PRESET_LABELS
+              else dlss_profiles.resolve_sr_model(selected))
         if not restore and selected["model"] == dlss_profiles.RECOMMENDED_MODEL and sr == nvidia_drs.KEEP_VALUE:
             sr = nvidia_drs.PRESET_LATEST
         fg = selected["fg"]
@@ -1713,6 +1895,9 @@ class AstralApp(App[None]):
             with model_sel.prevent(Select.Changed):
                 model_sel.value = ui_model
             self._live_drv_state = result
+            self.query_one("#drv-sr-preset", Select).value = sr_code
+            self._sync_live_f2()
+            model_sel.value = ui_model
             drv_summary = nvidia_drs.format_profile(result)
             self._set_drv_status(drv_summary, GREEN)
             self._show_live_detection()
