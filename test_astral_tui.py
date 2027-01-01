@@ -26,10 +26,11 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 74), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
             patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
             patch.object(tui.nvidia_drs, "set_dlss_indicator", return_value=True) as set_hud,
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.ngx_overlay_reader, "read_live_overlay", return_value=None),
         ):
             engine = Path(folder) / "Engine.ini"
             original = b"[SystemSettings]\r\nr.ScreenPercentage=75\r\n"
@@ -122,13 +123,23 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(original, engine.read_bytes())
 
     async def test_live_defers_low_ipc_and_cancels_without_touching_ini(self):
+        fake_ngx = tui.ngx_overlay_reader.parse_ngx_lines(
+            [
+                "Render Preset: K",
+                "DLSS v310.9.16 (nvapp_override) D3D12 cubin: fatbin HDR (2561,1441 -> 3840,2160)",
+                "AppID: 141207476 (0x86aa7b4)  UE4 generic plugin",
+                "Autoexposure: ON",
+            ],
+            captured_at="21:55:00",
+        )
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value=None) as game,
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 74), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
             patch.object(tui.windows_optimizer, "DesktopColor") as color,
-            patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=False),
+            patch.object(tui.nvidia_drs, "get_dlss_indicator", return_value=True),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.ngx_overlay_reader, "read_live_overlay", return_value=fake_ngx),
         ):
             engine = Path(folder) / "Engine.ini"
             engine.write_bytes(b"[SystemSettings]\n")
@@ -148,8 +159,14 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
 
                 await pilot.press("f8")
                 await pilot.pause()
+                await app.workers.wait_for_complete()
+                await pilot.pause()
                 self.assertEqual(app.query_one("#tabs").active, "tab-live")
                 self.assertIn("AION2.exe", str(app.query_one("#live-stats").render()))
+                ngx_text = str(app.query_one("#live-ngx-screen").render())
+                self.assertIn("Render Preset: K", ngx_text)
+                self.assertIn("2561×1441 → 3840×2160", ngx_text)
+                self.assertIn("Preset K", str(app.query_one("#live-summary").render()))
                 app.query_one("#live-contrast").value = 110
                 await pilot.click("#live-preview")
                 color.return_value.matrix.assert_called_once_with(contrast=110, saturation=100, brightness=0)
@@ -606,7 +623,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(core, "running_game_process", return_value="AION2.exe"),
-            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 74), None)),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 75), None)),
             patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.dlss_swapper, "find_game_root", return_value=None),

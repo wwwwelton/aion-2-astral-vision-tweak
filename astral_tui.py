@@ -35,6 +35,7 @@ import dlss5_neural
 import dlss_profiles
 import dlss_swapper
 import fsr_swapper
+import ngx_overlay_reader
 import nvidia_drs
 import sibling_ini
 import updater
@@ -354,6 +355,10 @@ class AstralApp(App[None]):
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
     #box-engine-upscaler, #box-drv-dlss45 { height: auto; }
+    #live-ngx-box {
+        height: auto; padding: 0 1; margin-bottom: 1;
+        border: solid $primary 50%;
+    }
     #options-toolbar { height: auto; align: left middle; padding: 0; margin-bottom: 0; }
     #options-toolbar Switch { margin-right: 1; }
     #other-select { width: 1fr; margin-right: 1; }
@@ -435,6 +440,9 @@ class AstralApp(App[None]):
         self._live_other = None
         self._disk_values = None
         self._live_drv_state: dict[str, int] | None = None
+        self._last_ngx_reading: ngx_overlay_reader.NgxOverlayReading | None = None
+        self._ngx_reading_stale: bool = False
+        self._ngx_scan_busy: bool = False
         self._live_samples = {}
         self._measuring = False
         self._neural_env: dlss5_neural.NeuralEnvironment | None = None
@@ -666,6 +674,8 @@ class AstralApp(App[None]):
                     with TabPane("Live Tuning [F8]", id="tab-live"):
                         with VerticalScroll():
                             yield Static("Monitorando...", id="live-stats", classes="section-heading")
+                            with Vertical(id="live-ngx-box"):
+                                yield Static("Tela do AION 2 (NGX ao vivo): aguardando leitura...", id="live-ngx-screen")
                             with Horizontal(classes="switch-row"):
                                 yield Switch(id="live-focus")
                                 yield Static("Turbo por foco CPU/GPU • mesmo serviço da F7, inicia com o Windows")
@@ -1292,6 +1302,15 @@ class AstralApp(App[None]):
                     self._stop_measure()
             self.query_one("#live-stats", Static).update(Text(
                 f"AION 2: {game or 'fechado'}   |   CPU do sistema: {load}   |   Atualização: 2 s"))
+            if game:
+                self._start_ngx_screen_read(game)
+            else:
+                self._last_ngx_reading = None
+                self._ngx_reading_stale = False
+                self._update_ngx_screen_panel(None)
+        elif not game:
+            self._last_ngx_reading = None
+            self._ngx_reading_stale = False
         if self._measuring and not game:
             self._stop_measure()
         if not game and self._live_pending and not isinstance(self.screen, ModalScreen):
@@ -1396,10 +1415,61 @@ class AstralApp(App[None]):
             self.notify(f"Erro ao alterar indicador DLSS: {error}", severity="error")
             return
         self._show_live_detection()
+        self._live_tick()
         state_lbl = "ligado" if want else "desligado"
         self.notify(
             f"Indicador DLSS {state_lbl}. Alterne DLSS no menu do jogo (ou reinicie) para atualizar na tela."
         )
+
+    def _update_ngx_screen_panel(self, game_running: str | None) -> None:
+        hud_on = bool(self.query_one("#live-dlss-hud", Switch).value)
+        text = ngx_overlay_reader.format_live_box(
+            self._last_ngx_reading,
+            game_running=game_running,
+            hud_enabled=hud_on,
+            stale=self._ngx_reading_stale,
+        )
+        style = (
+            TEAL if (self._last_ngx_reading and not self._ngx_reading_stale)
+            else YELLOW if self._last_ngx_reading
+            else MUTED
+        )
+        self.query_one("#live-ngx-screen", Static).update(Text(text, style=style))
+
+    def _start_ngx_screen_read(self, game_running: str) -> None:
+        if self._ngx_scan_busy:
+            return
+        hud_on = bool(self.query_one("#live-dlss-hud", Switch).value)
+        if not hud_on:
+            self._last_ngx_reading = None
+            self._ngx_reading_stale = False
+            self._update_ngx_screen_panel(game_running)
+            return
+        self._ngx_scan_busy = True
+
+        def work() -> None:
+            try:
+                reading = ngx_overlay_reader.read_live_overlay()
+            except OSError:
+                reading = None
+            if self.is_running:
+                self.call_from_thread(self._finish_ngx_screen_read, reading, game_running)
+
+        self.run_worker(work, thread=True)
+
+    def _finish_ngx_screen_read(
+        self,
+        reading: ngx_overlay_reader.NgxOverlayReading | None,
+        game_running: str,
+    ) -> None:
+        self._ngx_scan_busy = False
+        if reading is not None:
+            self._last_ngx_reading = reading
+            self._ngx_reading_stale = False
+        elif self._last_ngx_reading is not None:
+            self._ngx_reading_stale = True
+        self._update_ngx_screen_panel(game_running)
+        self._show_live_detection()
 
     def _show_live_detection(self) -> None:
         if self._disk_values is None:
@@ -1426,12 +1496,17 @@ class AstralApp(App[None]):
             else "Driver NVIDIA (aion2.exe): abra F8/F2 para consultar."
         )
         hud_state = "ON" if self.query_one("#live-dlss-hud", Switch).value else "OFF"
+        if self._last_ngx_reading is not None:
+            tag = f"última {self._last_ngx_reading.captured_at}" if self._ngx_reading_stale else f"ao vivo {self._last_ngx_reading.captured_at}"
+            exec_line = f"Modelo em execução (tela NGX {tag}): {self._last_ngx_reading.short_summary()}"
+        else:
+            exec_line = "Modelo em execução: não verificado pelo Astral • alterne DLSS → outro → DLSS no jogo e confira o indicador NGX."
         self.query_one("#live-summary", Static).update(Text(
             f"Solicitado {self._live_slot}: SR {requested} • {config['mode']} • CPU {config['cpu']}\n"
             f"{drv_line} • Indicador NGX: {hud_state}\n"
             f"Detectado no disco: {width}×{height} • interna {internal}\n"
             f"Overrides SR no INI: {', '.join(overrides) or 'nenhum'}\n"
-            "Modelo em execução: não verificado pelo Astral • alterne DLSS → outro → DLSS no jogo e confira o indicador NGX."))
+            f"{exec_line}"))
 
     @on(Select.Changed, "#live-mode")
     @on(Select.Changed, "#live-model")
