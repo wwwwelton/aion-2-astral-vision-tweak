@@ -2,7 +2,7 @@
 
 Instalador gráfico de terminal (**TUI moderna em Textual**) para aplicar perfis de desempenho, PvP massivo e qualidade máxima (baseados no [Astral Vision](https://www.nexusmods.com/aion2/mods/3), presets `PerfMod` e configurações extraídas dos pacotes do cliente UE `5.3.0`) no **AION 2 Global da Steam**.
 
-Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7`, `W`, `LI` e `R5`), oferece camada independente em **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR`) com escolha entre **Aplicar INI**, **No Driver NVIDIA** e **In-Game Replace 4.5+**, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback e **atualização OTA do executável**.
+Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `7`, `W`, `LI` e `R5`), oferece camada independente em **`DLSS / DLSS 4.5 / FSR [F2]`** separada por família (`Todos` | `DLSS 4.5` | `DLSS` | `FSR` | `DLSS 5 Neural`) com escolha entre **Aplicar INI**, **No Driver NVIDIA** e **In-Game Replace 4.5+**, traz painel **`Live [F8]`** com espelho ao vivo da marca d'água NGX via GDI, controle de driver ao vivo, fila segura e Auto Reload de INIs, gera **Steam Launch Options** prontas para copiar, edita outros `.ini` da pasta e mantém backups automáticos com rollback e **atualização OTA do executável**.
 
 ---
 
@@ -14,7 +14,8 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 - [Definições de cada perfil (`0` a `7`, `R5`, `LI`, `PT` e `W`)](#definições-de-cada-perfil-0-a-7-r5-li-pt-e-w)
 - [Guia das variantes (`TSR`/`TAA`, sombras, nuvens e Lumen)](#guia-das-variantes-tsrtaa-sombras-nuvens-e-lumen)
 - [Opções extras (`Opções [F1]`)](#opções-extras-opções-f1)
-- [DLSS 4.5, DLSS Clássico, FSR e Swapper (`DLSS / DLSS 4.5 / FSR [F2]`)](#dlss-45-dlss-clássico-fsr-e-swapper-dlss--dlss-45--fsr-f2)
+- [DLSS 4.5, DLSS Clássico, FSR, Swapper e Preset Neural DLSS 5 (`DLSS / DLSS 4.5 / FSR [F2]`)](#dlss-45-dlss-clássico-fsr-swapper-e-preset-neural-dlss-5-dlss--dlss-45--fsr-f2)
+- [Live (`Live [F8]`)](#live-live-f8)
 - [Steam Launch Options (`Dicas [F6]`)](#steam-launch-options-dicas-f6)
 - [Memória da GPU e tecla `N`](#memória-da-gpu-e-tecla-n)
 - [Backups, somente leitura e outros `.ini`](#backups-somente-leitura-e-outros-ini)
@@ -239,7 +240,7 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 - **Sombras, vegetação e distância:** VSM `4096 px` em cache com SMRT `8/8` (e `8` amostras por raio), `Nanite.MaxPixelsPerEdge=1` / `8388608` clusters; densidade de vegetação e grama `1`, `foliage.LODDistanceScale=4`, culling `3x`, `foliage.MinLOD=-1`, `DitheredLOD=1` e `grass.DisableDynamicShadows=0`; `r.ViewDistanceScale=2` (`O` permite pedir `10x`).
 - **Atmosfera e imagem:** nuvens volumétricas `@Cine` (`Mode=1`, 384 amostras, 3 cascatas de sombra), neblina volumétrica `GridPixelSize=8`, `GridSizeZ=128`, `Tonemapper.Quality=5`, `BloomQuality=5`, `SSMB.Quality=4`, `Tonemapper.Sharpen=0.2`, sem aberração cromática, motion blur ou DoF.
 - **Anti-aliasing e geração de quadros:** solicita **TSR + Streamline DLSS-G 3x** (`r.AntiAliasingMethod=4`, `r.NGX.DLSS.Enable=0`, `r.Streamline.DLSSG.Enable=1`, `FramesToGenerate=2`, `t.Streamline.Reflex.Mode=1`), preservando a escala de resolução definida no jogo.
-  - **Quer usar DLSS 4.5 + Ray Reconstruction em cima do perfil `7`?** Após instalar o `7- Ultra Realistic`, vá até **DLSS [F2]** e aplique o preset **`Ultra Realistic DLSS (310.6)`** (`Quality`, Modelo `M`, `DenoiserMode=1`, `FG 3x`, `bAllowOTAUpdate=True`), ou marque `[DL]` em **Opções [F1]**.
+  - **Quer usar DLSS 4.5 em cima do perfil `7`?** Após instalar o `7- Ultra Realistic`, vá até **DLSS [F2]** e aplique o preset **`Ultra Realistic DLSS (310.6)`** (`Quality`, Modelo `M`, `FG 3x`, `bAllowOTAUpdate=True`), ou marque `[DL]` em **Opções [F1]**. *(Nota: o NVIDIA App confirma Reconstrução de raios como não compatível no AION 2.)*
 - **INIs complementares, limpeza e segurança:** mescla `[ScalabilityGroups]` em nível `4` (`Cine`) no `GameUserSettings.ini` sem tocar em resolução, áudio, HDR, VSync ou controles (`sg.CloudQuality` e `sg.ModelQuality` só recebem override se já existirem no cliente). Ao confirmar `7`, o instalador limpa a camada DLSS anterior e desmarca `A`, `G`, `H`, `J`, `K` e `T`, salvando backups atômicos `*.astral-ultra-backup-*` para restauração completa ao trocar de perfil, restaurar (`R`) ou desinstalar (`U`).
 
 > **Limites do perfil 7:** o nível `Cinematic` da UE 5.3 foi projetado para Movie Render Queue e tem custo pesado de GPU/VRAM; não força hardware ray tracing, path tracing, LOD0 global nem piscina de VRAM ilimitada. No cliente, FG com TSR pode exigir que DLSS ou FSR esteja selecionado no menu interno do jogo.
@@ -250,7 +251,7 @@ O perfil `7` é independente dos perfis antigos e grava um conjunto coordenado e
 
 Projetado especificamente para a **NVIDIA GeForce RTX 5070 (12 GB GDDR7 Blackwell)** combinando [Engine.ini](R5-%20RTX%205070%20Ultra%20Smooth/Engine.ini), [GameUserSettings.ini](R5-%20RTX%205070%20Ultra%20Smooth/GameUserSettings.ini) e [Scalability.ini](R5-%20RTX%205070%20Ultra%20Smooth/Scalability.ini):
 - **Qualidade Ultra com texturas `@Cine`:** `sg.TextureQuality=4`, `MaterialQualityLevel=4`, `SceneColorFormat=4`, texturas `MipBias=0` / `16x` AF, `r.VT.PoolSizeScale=2.0`, `DropNonRenderedTerrainTexture=false`, Lumen GI & Reflections (`DownsampleFactor=16`, Surface Cache `2048`), Virtual Shadow Maps (`MaxPhysicalPages=2048`, SMRT `4×2`, `ExcludeWPO=1` contra stutter de vento), vegetação densa, nuvens volumétricas (`128` amostras), AIS/FluidFlux (`512 px / 30 Hz`) e HairStrands sem DeepShadow pesado.
-- **DLSS 4.5 (`310.6`) nativo pronto:** `Quality (66,67%)`, **Modelo M (`Preset=13`)**, **Ray Reconstruction (`DenoiserMode=1`)**, **FG 2x** (`FramesToGenerate=1`), **Reflex ON** e `bAllowOTAUpdate=True` (você pode ajustar FG 3x/4x ou desligar depois na aba `DLSS / FSR [F2]`).
+- **DLSS 4.5 (`310.6` / `310.9.16+`) nativo pronto:** `Quality (66,67%)`, **Modelo M (`Preset=13`)**, **FG 2x** (`FramesToGenerate=1`), **Reflex ON** e `bAllowOTAUpdate=True` (você pode ajustar FG 3x/4x ou desligar depois na aba `DLSS / FSR [F2]`).
 - **Anti-stuttering completo:** streaming CPU→GPU amortizado (`AmortizeCPUToGPUCopy=1`, `MaxNumTexturesToStreamPerFrame=4`, `FramesForFullUpdate=2` travados em `[TextureQuality@Cine]`/`@3`), pool dedicado de até **8 GB** para texturas dentro dos 12 GB (`MaxPoolSizeMB=8192`, `Percentage=0.75`, `r.PoolSizeVRAMPercentage=70`, `LoadingRangeRatio=1.0`), PSO assíncrono (`BatchTime=1.5`, `ProxyCreationWhenPSOReady=1`), GC paralelo (`120s`), ObjectPools (`120s`) e `a.ParallelAnim*=1`.
 - **Máxima visão de mobs, NPCs e players:** `ServerVisible=2500/6000`, `MeshVisible=140`, `NormalNPC=-1`, `SkeletalMeshLODRadiusScale=1.5`, `SkeletalMeshLODBias=0`, `r.ViewDistanceScale=5.0` e `r.EmitterSpawnRateScale=1` travados também no `Scalability.ini`.
 
@@ -320,7 +321,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `L` | [Additions.txt](Additions.txt) — *latency* | Ajustes gerais para redução de latência |
 | `G` | [FSR Frame Generation.txt](FSR%20Frame%20Generation.txt) | Ativa `r.FidelityFX.FI.Enabled=1` com composição síncrona; **bloqueada** com perfil `7`, `[DL]` ou camada DLSS ativa (use só 1 gerador por vez) |
 | `F` | [FSR, DLSS, XESS.txt](FSR,%20DLSS,%20XESS.txt) | Base conservadora de estabilidade para FSR; mantém padrões do jogo para DLSS/XeSS |
-| `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `M` (`13`), Ray Recon (`DenoiserMode=1`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
+| `DL` | [Ultra Realistic DLSS 310.6.txt](Ultra%20Realistic%20DLSS%20310.6.txt) | Atalho direto fora dos perfis para **Ultra Realistic DLSS (310.6)**: Quality (`66,67%`), Modelo `M` (`13`), FG 3x (`Frames=2`), Reflex ON, VSync OFF e `bAllowOTAUpdate=True`; bloqueada junto de `G` |
 | `S` | [Reduce Stutters.txt](Reduce%20Stutters.txt) | PSO conservador: apenas precaching de PSO/componentes e shader cache, sem corte de partículas ou logs |
 | `@C` | [UE5.3 Cine.txt](UE5.3%20Cine.txt) | **`@Cine` da UE 5.3** fora dos perfis: aplica Lumen Cinematic, VSM 8/8, Nanite, SSS Burley, `MaterialQualityLevel=4`, `HairStrands.DeepShadow=1`, AIS 1024 px, FluidFlux, vegetação/grama e nuvens `@Cine` sobre as 4 seções principais **sem** substituir upscaler/DLSS |
 | `CPU` | [CPU Extreme Mass Vision.txt](CPU%20Extreme%20Mass%20Vision.txt) | **Redução extrema de CPU + Visão/Mass Combat no máximo** (ideal para Xeon E5-2699 v3 e CPUs com clock baixo): baseado nos INIs reais do cliente AION 2 (`ServerVisible.Length=6000`, `MeshVisible.Count=140`, `NormalNPC.Count=-1`, `ViewDistanceScale=10.0`, `EmitterSpawnRateScale=1`) enquanto corta rigs, pets, IK, física de colisão/dano/ragdoll, `g.char.LightOnPlayer=false`, sombras por personagem, orçamento de animação (`1,5–4 ms` + `URO=1` + `a.ParallelAnim*=1`), `fx.Budget=1 ms` e `MaxSubsteps=2` |
@@ -366,16 +367,6 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 No AION 2 (Unreal Engine 5.3), confira em **F2 → DLSS 5 Neural** as versões locais de `AION2.exe`, Streamline, DLSS SR e SL NR. O Astral consulta o perfil NVIDIA pelo caminho do executável e, se não o localizar, pelo nome `aion2.exe`. Se os valores gravados divergirem do pedido, tenta reverter o perfil. **F3** consulta os módulos carregados pelo cliente aberto. Uma DLL instalada, em cache ou carregada não comprova qual modelo foi executado.
 
 **Catálogo de DLLs:** [SHA256SUMS](dlss_cache/SHA256SUMS) registra 15 versões de SR, 15 de RR, 16 de FG e uma de Neural Rendering. Para verificar uma cópia completa, execute `sha256sum -c dlss_cache/SHA256SUMS` na raiz do projeto pelo WSL. O catálogo não instala DLLs nem verifica o ZIP do aplicativo. Um cache parcial terá arquivos ausentes.
-
-**F8 para CPUs fracas:** Batata reduz detalhes; Low IPC ajusta streaming e mantém muitos personagens visíveis, o que ainda pode pesar em combates. Nenhum perfil muda as instruções por ciclo do processador. Para usar outro perfil, selecione uma variante na árvore ou configure a F2 e escolha a origem na F8. Confirme **Aplicar ou agendar**: com o jogo aberto, o Astral aguarda o encerramento para gravar com backup. A fila guarda um pedido por vez, pode ser cancelada e não sobrevive ao fechamento do Astral. Não troca DLLs nem altera o driver pela fila. A prévia de cor afeta todas as telas e pode não aparecer em tela cheia exclusiva ou HDR.
-
-**F2 configura, F8 acompanha.** Selecione o preset na F2 e pressione F8 (`--live` abre direto). Compare a seleção com os valores do driver, do INI e do indicador NGX. Abrir o painel não grava o perfil. **Controles** reúne cores, CPU, fila e restauração. **Aplicar INI F8** grava ou agenda os ajustes DLSS; para FSR use a opção da F2 na fila. **Voltar ao painel** retorna ao monitor.
-
-**Driver NVIDIA** grava SR, modelo FG e Neural separadamente dos INIs; **Restaurar driver** recupera o estado salvo antes das mudanças da F8. Com o AION 2 aberto, tanto **F2 → No Driver NVIDIA** quanto **F8 → Driver NVIDIA** aplicam overrides no perfil NVIDIA DRS imediatamente sem alterar o `Engine.ini`; para recarregar o preset SR sem reiniciar, alterne **DLSS → outro upscaler → DLSS** no menu do jogo. O switch **Indicador DLSS na tela (NVIDIA NGX)** na **F8** liga/desliga `ShowDlssIndicator` (`1024`) para conferir o preset real (`K`/`M`/`L`) e a resolução interna na tela (requer Administrador; alterne DLSS no menu ou reinicie para atualizar). O seletor A/B guarda duas combinações durante a sessão, sem aplicar automaticamente. Ative os atalhos globais para alternar as cores (`Ctrl+Alt+B`), reler os arquivos (`Ctrl+Alt+R`) e alternar as seleções A/B (`Ctrl+Alt+T`). O Auto Reload atualiza a leitura de `Engine.ini`, `GameUserSettings.ini` e `Scalability.ini` no Astral, sem forçar o cliente a recarregá-los.
-
-**F8 → Liberar menu (INI)** retira do Engine.ini os ajustes de escala, upscaler, modelos, geração de quadros, Reflex e distância que podem conflitar com o menu. Com o cliente aberto, a operação fica na fila até ele sair. Não altera o perfil NVIDIA. A resolução interna mostrada é uma estimativa pelos arquivos, não uma leitura do renderizador. Para comparar A/B, use **Medir CPU A/B** em cada seleção, mantendo a mesma cena por cinco amostras. O resultado é a média da CPU do sistema, não FPS nem IPC.
-
-**Recarga na F8:** Auto Reload sincroniza os controles reconhecidos com os valores dos INIs a cada 2 segundos. **Recarregar INIs** (`Ctrl+Alt+R` com atalhos ativos) também descarta ajustes pendentes nos campos reconhecidos. Para editar um perfil fora do Astral, ative **Reaplicar perfil ativo ao editar a origem** e salve os INIs na pasta indicada. Após duas leituras estáveis e com o jogo fechado, o Astral cria um backup e reaplica o perfil. Se o jogo ou outro editor modificar os arquivos de destino, a recarga automática é suspensa. Revise as diferenças antes de usar **Reaplicar perfil**. Isso não força a Unreal a reler configurações durante a partida.
 
 **Como conferir o DLSS durante o jogo**
 
@@ -427,6 +418,19 @@ No AION 2 (Unreal Engine 5.3), confira em **F2 → DLSS 5 Neural** as versões l
 - **Mass Combat no menu do jogo:** ajuste `Mass Combat Quality`, `View Distance` e `Character Quality` no máximo dentro do AION 2; o **Diagnóstico [F3]** apenas lista versões das DLLs `nvngx*`/`sl.*` do processo Steam em execução e pesquisa nomes de chaves de combate nos `.ini`.
 
 Fontes técnicas: [NVIDIA DLSS SDK Presets](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx_defs.h) · [Streamline DLSS](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md) · [Streamline DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md) · [NVIDIA App Release Highlights](https://www.nvidia.com/pt-br/software/nvidia-app/release-highlights/).
+
+---
+
+## Live (`Live [F8]`)
+
+**F2 configura, F8 acompanha.** Selecione o preset na F2 e pressione `F8` (ou abra direto com `AstralVision.exe --live`). A barra superior oferece **Configurar • F2**, **Controles** / **Voltar ao painel** e **Recarregar INIs**. Abrir o painel não grava arquivos.
+
+- **Painel de acompanhamento:** exibe carga de CPU (a cada 2 s), resumo da seleção atual da F2, estado do perfil NVIDIA DRS (atualizado a cada 5 s), overrides SR detectados nos INIs (`Engine.ini`, `GameUserSettings.ini`, `Scalability.ini`), estimativa de resolução interna pelos arquivos e alterações detectadas no disco.
+- **Espelho ao vivo da marca d'água NGX ([ngx_overlay_reader.py](ngx_overlay_reader.py)):** captura somente o canto inferior esquerdo via `BitBlt` GDI (DPI-aware, somente leitura, sem `OpenProcess`, sem injeção e seguro frente ao NCGuard) e decodifica em Python puro a fonte bitmap 8×13 do indicador oficial NVIDIA NGX (`ShowDlssIndicator=1024`). Mostra `Render Preset`, versão/override (`nvapp_override`), resolução interna → saída, API/HDR, `AppID` e `Autoexposure`, compara o preset reportado pelo NGX com a seleção da F8 (alertando se não coincidir) e preserva a última leitura com horário durante `Alt+Tab`. Nenhuma troca de modelo é indicada como renderização ativa sem confirmação NGX.
+- **Driver NVIDIA ao vivo e indicador NGX (em `Controles`):** **Driver NVIDIA** grava SR, modelo FG e Neural separadamente dos INIs; **Restaurar driver** recupera o estado salvo antes das mudanças da F8. Com o AION 2 aberto, tanto **F2 → No Driver NVIDIA** quanto **F8 → Driver NVIDIA** aplicam overrides no perfil NVIDIA DRS imediatamente sem alterar o `Engine.ini`; para recarregar o preset SR sem reiniciar, alterne **DLSS → outro upscaler → DLSS** no menu do jogo. O switch **Indicador DLSS na tela (NVIDIA NGX)** liga/desliga `ShowDlssIndicator=1024` (`HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore`, requer Administrador; alterne DLSS no menu ou reinicie para atualizar).
+- **Fila segura para perfis e DLSS INI (em `Controles`):** reúne **Turbo por foco CPU/GPU** (mesmo serviço da F7), prévia de cor no desktop (`Magnification.dll`, que afeta todas as telas e pode não aparecer em tela cheia exclusiva ou HDR), presets para CPUs fracas (`Batata` reduz detalhes; `Low IPC` ajusta streaming mantendo muitos personagens visíveis — nenhum perfil altera o IPC do processador) e ajustes DLSS. Confirme **Aplicar ou agendar** ou **Aplicar INI F8** (para FSR use a opção da F2 na fila): com o jogo aberto, o Astral aguarda o encerramento para gravar com backup `-live`. A fila guarda um pedido por vez, pode ser cancelada (**Cancelar fila**) e não sobrevive ao fechamento do Astral; não troca DLLs nem altera o driver pela fila. **Restaurar INI** recupera o último backup F8 do `Engine.ini`, remove as camadas atuais e cancela a fila.
+- **Liberar menu (INI), seletor A/B e atalhos globais:** **Liberar menu (INI)** retira do `Engine.ini` ajustes de escala, upscaler, modelos, geração de quadros, Reflex e distância que podem conflitar com o menu do jogo (fica na fila se o cliente estiver aberto; não altera o perfil NVIDIA). O seletor **A/B** guarda duas combinações na sessão sem aplicar automaticamente; **Medir CPU A/B** calcula a média da CPU do sistema em cinco amostras na mesma cena (não mede FPS nem IPC). Com atalhos globais ativos: `Ctrl+Alt+B` alterna cores, `Ctrl+Alt+R` relê os INIs e `Ctrl+Alt+T` alterna A/B.
+- **Auto Reload e monitor de perfil ativo:** o **Auto Reload** sincroniza os controles reconhecidos com os valores dos INIs a cada 2 s sem forçar a Unreal a reler durante a partida; **Recarregar INIs** (`Ctrl+Alt+R`) também descarta ajustes pendentes nos campos reconhecidos. Para editar um perfil fora do Astral, ative **Reaplicar perfil ativo ao editar a origem** e salve os INIs na pasta de origem: após duas leituras estáveis e com o jogo fechado, o Astral cria um backup `-live` e reaplica o perfil. Se o jogo ou outro editor modificar os arquivos de destino, a recarga automática é suspensa — revise as diferenças antes de usar **Reaplicar perfil**.
 
 ---
 
@@ -507,8 +511,9 @@ Todos os arquivos de configuração do jogo ficam em `%LOCALAPPDATA%\AION2\Saved
 |---|---|
 | `Engine.ini` | Configuração ativa carregada pelo AION 2 |
 | `Engine.ini.original.bak` | Cópia do arquivo original feita na primeira execução (base de cada instalação) |
-| `Engine.ini.backup-*` | Backups manuais (`B`) ou automáticos (`-auto`) quando o arquivo muda fora do instalador |
+| `Engine.ini.backup-*` | Backups manuais (`B`), automáticos (`-auto`) quando o arquivo muda fora do instalador ou da aba `Live [F8]` (`-live`) |
 | `Engine.ini.astralvision.json` | Estado atual (perfil, opções extras, camada DLSS, assinatura e upscaler capturado) |
+| `Engine.ini.astral-dlss5-neural-backup.json` | Backup do estado anterior ao aplicar/restaurar o bloco `DLSS 5 Neural` (`[F2]`) |
 | `GameUserSettings.ini` / `Scalability.ini` | Configurações complementares aplicadas pelos perfis **`7`**, **`R5`**, **`LI`** e **`W`** |
 | `*.astral-ultra-backup-*` | Backups dos INIs complementares salvos antes de aplicar `7`, `R5`, `LI` ou `W` |
 | `Engine.ini.astral-ultra.json` / `*.pending.json` | Registro de overrides e diário de recuperação atômica (não editar) |
@@ -531,15 +536,15 @@ O certificado público vai embutido no `.exe`, enquanto a chave privada permanec
 ## Linha de comando, Python e compilação
 
 ```text
-AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA]
+AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA] [--live]
 AstralVision.exe --check-update | --update
-AstralVision.exe --focus-boost
+AstralVision.exe --focus-boost | --install-focus-boost | --uninstall-focus-boost
 AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | --win-revert
 ```
 
+- `--live`: abre a interface diretamente na aba **Live (`[F8]`)**.
 - `--check-update` consulta a versão oficial mais recente. `--update` baixa, verifica e aplica a atualização.
-
-- `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar.
+- `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar. `--install-focus-boost` / `--uninstall-focus-boost` instalam ou removem o monitor no Startup do Windows.
 - `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
 - Pastas de perfil (`0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
 - Para rodar pelo código-fonte em Python (com a interface Textual listada em [requirements.txt](requirements.txt)):
@@ -550,7 +555,7 @@ AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | 
 
 ### Compilar o executável
 
-Requisitos: Windows, Python 3.14, PowerShell 7 (`pwsh`) e Visual Studio Build Tools com C++. Execute no diretório do repositório:
+Requisitos: Windows, Python 3.14, Windows PowerShell 5.1+ (ou PowerShell 7 `pwsh`) e Visual Studio Build Tools com C++ (MSVC). Execute no diretório do repositório:
 
 ```powershell
 ./build.ps1
@@ -562,5 +567,5 @@ O [build.ps1](build.ps1) compila com Nuitka `--mode=standalone` em `%LOCALAPPDAT
 
 ## Avisos
 
-- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, a atualização OTA do executável, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
+- Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, o painel `Live [F8]` (com espelho NGX via GDI e monitor de perfil), a atualização OTA do executável, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.

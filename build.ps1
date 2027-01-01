@@ -48,11 +48,11 @@ if ($Stage -ne "Sign") {
     $ReqFile = Join-Path $PSScriptRoot "requirements.txt"
     $ReqHash = (Get-FileHash $ReqFile -Algorithm SHA256).Hash
     $PyVer = (& $VenvPython -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" | Out-String).Trim()
-    $DepsStamp = "$PyVer|nuitka==4.4.4|zstandard==0.26.0|$ReqHash"
+    $DepsStamp = "$PyVer|nuitka==4.5.2|zstandard==0.26.0|$ReqHash"
     $StampFile = Join-Path $Venv ".deps.stamp"
     $CurrentStamp = if (Test-Path -LiteralPath $StampFile) { (Get-Content -LiteralPath $StampFile -Raw).Trim() } else { "" }
     if ($CurrentStamp -ne $DepsStamp) {
-        & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.4.4" "zstandard==0.26.0" -r $ReqFile
+        & $VenvPython -m pip install --quiet --disable-pip-version-check --upgrade --upgrade-strategy eager pip "nuitka==4.5.2" "zstandard==0.26.0" -r $ReqFile
         if ($LASTEXITCODE -ne 0) { throw ('Pip installation failed with exit code ' + $LASTEXITCODE) }
         Set-Content -LiteralPath $StampFile -Value $DepsStamp -NoNewline
     }

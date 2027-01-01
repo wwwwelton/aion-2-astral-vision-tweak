@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.78 (01/01/2027)
+
+- **Dependências atualizadas:**
+  - `build.ps1`: atualizado `nuitka` de `4.4.4` para `4.5.2` (com `textual==8.2.8` e `zstandard==0.26.0` confirmados nas versões mais recentes e atualização eager das transitivas no venv de build).
+  - CI (`.github/workflows/release.yml`): atualizado `actions/cache` de `v5` para `v6` (com `actions/checkout@v7` e `actions/setup-python@v7` já nas versões mais recentes).
+- **Documentação atualizada (`README.md` e `Dicas [F6]`):**
+  - Nova seção dedicada **`Live [F8]`** no [README.md](README.md) (corrigindo também a âncora quebrada do sumário de `[F2]`) documentando o painel reorganizado, o espelho ao vivo da marca d'água NGX (`ngx_overlay_reader.py`), Auto Reload, monitor de origem com reaplicação segura (`-live`), fila, driver ao vivo e atalhos globais.
+  - Adicionado tópico **`Live (F8) e Espelho NGX`** na aba interna **`Dicas [F6]`** (`astral_vision.py`) e documentadas as flags de CLI `--live`, `--install-focus-boost` e `--uninstall-focus-boost`.
+  - Removidas referências desatualizadas a `Ray Reconstruction` / `DenoiserMode=1` nos textos de `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth` e `[DL]` no `README.md` (em alinhamento com os presets atuais).
+
+---
+
 ## v1.0.77 (01/01/2027)
 
 - **F8 reorganizada:** painel de acompanhamento (seleção F2, driver NVIDIA, INIs, CPU e indicador NGX) com **Configurar • F2** e **Controles** para cores, CPU, fila e restauração.

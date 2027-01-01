@@ -1555,6 +1555,24 @@ Na aba Windows [F7] (ou item WIN no menu legado), o Astral Vision integra:
      por padrão; +8% a +20% em Xeon Haswell sem MBEC, exige reiniciar e é reversível).
    - Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): opt-in na TUI
      (desmarcado por padrão; +5% a +12% em Haswell, exige reiniciar e é reversível).""",
+    "Live (F8) e Espelho NGX": """\
+F2 configura, F8 acompanha (--live abre direto na aba Live [F8]):
+- Painel principal: mostra carga de CPU (a cada 2 s), seleção atual da F2, estado do
+  perfil NVIDIA DRS (a cada 5 s), overrides nos INIs e alterações detectadas no disco.
+- Espelho ao vivo NGX (BitBlt GDI somente-leitura, sem OpenProcess/injeção, seguro p/ NCGuard):
+  lê a marca d'água oficial NVIDIA NGX (ShowDlssIndicator=1024) no canto inferior esquerdo,
+  exibindo Render Preset, versão/override, resolução interna -> saída, HDR e AppID, e compara
+  com o preset SR escolhido na F8 (preserva a última leitura com horário em Alt+Tab).
+- Botões do topo: 'Configurar • F2', 'Controles' / 'Voltar ao painel' e 'Recarregar INIs'.
+- Em Controles:
+  * Driver NVIDIA ao vivo (SR/FG/Neural) + Restaurar driver sem alterar Engine.ini
+    (para recarregar o preset SR sem reiniciar, alterne DLSS -> outro -> DLSS no jogo).
+  * Switch Indicador DLSS na tela (ShowDlssIndicator=1024; requer Admin).
+  * Fila segura ('Aplicar ou agendar' / 'Cancelar fila' / 'Restaurar INI') com backup -live:
+    aguarda o AION 2 fechar antes de gravar perfis ou ajustes DLSS no Engine.ini.
+  * 'Liberar menu (INI)', cores ao vivo (Magnification.dll), comparador A/B e Medir CPU A/B.
+  * Auto Reload (2 s), atalhos globais opcionais (Ctrl+Alt: B cores, R reler INIs, T A/B)
+    e monitor 'Reaplicar perfil ativo ao editar a origem' (2 leituras estáveis, jogo fechado).""",
     "Steam Launch Options": f"""\
 Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 
@@ -2153,7 +2171,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=f"{APP}: perfis do Engine.ini do AION 2 Global (Steam)")
     parser.add_argument("--ini", help="Caminho do Engine.ini (padrão: %%LOCALAPPDATA%%\\AION2\\Saved_Steam\\Config\\Windows)")
     parser.add_argument("--profiles", help="Pasta com os perfis (padrão: pasta do programa, pasta atual, embutidos)")
-    parser.add_argument("--live", action="store_true", help="Abre diretamente a aba Live Tuning (F8)")
+    parser.add_argument("--live", action="store_true", help="Abre diretamente a aba Live (F8)")
     parser.add_argument("--win-check", action="store_true", help="Mostra diagnóstico de energia/Windows e sai")
     parser.add_argument("--win-apply", action="store_true", help="Aplica otimizações reversíveis do Windows (requer Admin)")
     parser.add_argument("--keep-hvci", action="store_true", help="Com --win-apply, mantém o Isolamento de Núcleo (HVCI)")
