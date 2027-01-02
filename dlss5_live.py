@@ -317,3 +317,199 @@ def status() -> LiveStatus:
 
 def is_active() -> bool:
     return status().state in ("starting", "running", "waiting")
+
+
+# --------------------------------------------------------------------------- #
+# Início automático (com o Astral fechado)
+# --------------------------------------------------------------------------- #
+def _kernel32():
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.OpenMutexW.restype = wintypes.HANDLE
+    kernel32.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.CreateEventW.restype = wintypes.HANDLE
+    kernel32.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.OpenEventW.restype = wintypes.HANDLE
+    kernel32.SetEvent.argtypes = (wintypes.HANDLE,)
+    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return kernel32
+
+
+def auto_installed() -> bool:
+    """Consulta o Agendador de Tarefas: leva tempo, fica fora da thread da tela."""
+    return windows_optimizer._has_scheduled_task(AUTO_TASK)
+
+
+def auto_message() -> str:
+    """O que o processo de segundo plano está fazendo; vazio quando ele não está rodando. Só lê: é barato."""
+    if sys.platform != "win32":
+        return ""
+    kernel32 = _kernel32()
+    handle = kernel32.OpenMutexW(0x00100000, False, _AUTO_MUTEX)  # SYNCHRONIZE
+    if not handle:
+        return ""
+    kernel32.CloseHandle(handle)
+    try:
+        data = (dlss_swapper.cache_dir().parent / "dlss5_live" / "auto.status").read_bytes()[:400]
+    except OSError:
+        data = b""
+    text = "".join(c for c in data.decode("utf-8", errors="replace") if c.isprintable())
+    return text or "Aguardando o AION 2 abrir."
+
+
+def _stop_auto() -> None:
+    kernel32 = _kernel32()
+    handle = kernel32.OpenEventW(0x0002, False, _AUTO_STOP)  # EVENT_MODIFY_STATE
+    if handle:
+        kernel32.SetEvent(handle)
+        kernel32.CloseHandle(handle)
+    deadline = time.monotonic() + 45
+    while auto_message():
+        if time.monotonic() > deadline:
+            raise LiveError(f"O início automático não parou. Feche o {AUTO_EXE} pelo Gerenciador de Tarefas.")
+        time.sleep(0.2)
+
+
+def _run_auto() -> None:
+    try:
+        code = windows_optimizer._run_cmd(["schtasks", "/run", "/tn", AUTO_TASK]).returncode
+    except subprocess.TimeoutExpired as error:
+        raise LiveError("O Windows recusou iniciar a tarefa do início automático.") from error
+    if code != 0:
+        raise LiveError("O Windows recusou iniciar a tarefa do início automático.")
+    deadline = time.monotonic() + 15
+    while not auto_message():
+        if time.monotonic() > deadline:
+            raise LiveError("O início automático foi instalado, mas não iniciou agora. Ele inicia no próximo logon.")
+        time.sleep(0.2)
+
+
+def _copy_auto(source: Path, target: Path) -> None:
+    # O processo antigo solta o .exe um pouco depois de soltar o mutex: tenta de novo por um tempo.
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            shutil.copy2(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+
+
+def _auto_command(preset: str, frame_gen: bool = False) -> list[str]:
+    flags = ["--dlss5-live", "--dlss5-preset", preset, *(["--dlss5-fg"] if frame_gen else []), "--hidden"]
+    source = windows_optimizer._compiled_exe_path()
+    if source is None:  # rodando do código-fonte
+        python = Path(sys.executable)
+        pythonw = python.with_name("pythonw.exe")
+        return [str(pythonw if pythonw.is_file() else python), str(Path(__file__).with_name("astral_vision.py")), *flags]
+    target = dlss_swapper.cache_dir().parent / AUTO_EXE
+    _copy_auto(source, target)
+    return [str(target), *flags]
+
+
+def install_auto(preset: str, frame_gen: bool = False) -> None:
+    """Registra no logon do Windows o processo que liga o motor sempre que o AION 2 abre, e já o inicia."""
+    _preset(preset)
+    _stop_auto()
+    if not windows_optimizer._register_scheduled_task(_auto_command(preset, frame_gen), AUTO_TASK):
+        raise LiveError("O Windows recusou criar a tarefa do início automático.")
+    _run_auto()
+
+
+def uninstall_auto() -> None:
+    windows_optimizer._unregister_scheduled_task(AUTO_TASK)
+    _stop_auto()
+
+
+def refresh_auto() -> None:
+    """Depois de atualizar o Astral, o início automático ainda roda a cópia da versão anterior: troca a cópia."""
+    source = windows_optimizer._compiled_exe_path()
+    target = dlss_swapper.cache_dir().parent / AUTO_EXE
+    if source is None or not target.is_file() or not auto_installed():
+        return
+    if updater.sha256_file(source) == updater.sha256_file(target):
+        return
+    _stop_auto()
+    _copy_auto(source, target)
+    _run_auto()
+
+
+def run_daemon(preset: str, *, frame_gen: bool = False, hidden: bool = False, poll_ms: int = 2000) -> int:
+    """Processo de segundo plano do início automático: liga o motor sempre que a janela do AION 2 aparece."""
+    global _is_daemon
+    if hidden:
+        windows_optimizer.hide_console_window()
+    kernel32 = _kernel32()
+    mutex = kernel32.CreateMutexW(None, False, _AUTO_MUTEX)
+    if not mutex or ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS: já há um rodando
+        if mutex:
+            kernel32.CloseHandle(mutex)
+        return 0
+    stop_event = kernel32.CreateEventW(None, True, False, _AUTO_STOP)
+    if not stop_event:
+        kernel32.CloseHandle(mutex)
+        return 1
+    _is_daemon = True
+    message, shown, printed = "Aguardando o AION 2 abrir.", None, None
+    started, retry_at, failures = False, 0.0, 0
+
+    def publish(status_file: Path) -> None:
+        nonlocal shown, printed
+        if message == shown:
+            return
+        if not hidden and message != printed:
+            printed = message
+            print(message, flush=True)
+        try:
+            status_file.write_text(message, encoding="utf-8")
+            shown = message  # só depois de gravar: uma falha de escrita é repetida na próxima volta
+        except OSError:
+            pass
+
+    try:
+        status_file = _data_dir() / "auto.status"
+        publish(status_file)
+        while kernel32.WaitForSingleObject(stop_event, poll_ms) != 0:  # 0 = pediram para parar
+            current = status()
+            if current.state in ("starting", "running", "waiting"):
+                message = current.message
+                if current.state == "running":
+                    failures = 0
+            else:
+                # Uma falha fica na tela por 30 s antes de tentar de novo: ligar o motor custa segundos.
+                if started and current.state == "failed":
+                    message, retry_at = current.message, time.monotonic() + 30
+                    failures += 1
+                started = False
+                if time.monotonic() >= retry_at:
+                    try:
+                        runtime = runtime_path()
+                        if runtime is None:
+                            message = "Falta a DLL da NVIDIA: abra o Astral e use Baixar DLL (531 MiB)."
+                        elif find_game_window() is None:
+                            message, failures = "Aguardando o AION 2 abrir.", 0
+                        elif failures < 3:  # depois de 3 falhas seguidas, só quando o jogo for reaberto
+                            start(runtime, preset, frame_gen)
+                            started, message = True, status().message
+                    except GameWindowMissing:
+                        message = "Aguardando o AION 2 abrir."
+                    except (LiveError, OSError) as error:
+                        message, retry_at = str(error), time.monotonic() + 30
+                        failures += 1
+            publish(status_file)
+    except LiveError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop()
+        kernel32.CloseHandle(stop_event)
+        kernel32.CloseHandle(mutex)  # a partir daqui o Astral vê o início automático como parado
+    return 0

@@ -113,5 +113,178 @@ class Dlss5LiveTests(unittest.TestCase):
         self.assertEqual(cached, live.runtime_path())
 
 
+class AutoInstallTests(unittest.TestCase):
+    def setUp(self):
+        self.register = self._patch(live.windows_optimizer, "_register_scheduled_task", return_value=True)
+        self.unregister = self._patch(live.windows_optimizer, "_unregister_scheduled_task")
+        self._patch(live.windows_optimizer, "_compiled_exe_path", return_value=None)
+        self.run_cmd = self._patch(live.windows_optimizer, "_run_cmd")
+        self.run_cmd.return_value.returncode = 0
+        self.stop_auto = self._patch(live, "_stop_auto")
+        self._patch(live, "auto_message", return_value="Aguardando o AION 2 abrir.")
+
+    _patch = Dlss5LiveTests._patch
+
+    def test_install_registers_background_command(self):
+        live.install_auto("balanced")
+        command, task = self.register.call_args.args
+        self.assertEqual(["--dlss5-live", "--dlss5-preset", "balanced", "--hidden"], command[-4:])
+        self.assertEqual(live.AUTO_TASK, task)
+
+    def test_install_errors(self):
+        with self.assertRaises(live.LiveError):
+            live.install_auto("inexistente")
+        self.register.assert_not_called()
+        self.register.return_value = False
+        with self.assertRaises(live.LiveError):
+            live.install_auto("balanced")
+        self.run_cmd.assert_not_called()
+
+    def test_frame_gen_flag_in_command(self):
+        self.assertEqual(["--dlss5-fg", "--hidden"], live._auto_command("balanced", True)[-2:])
+        self.assertNotIn("--dlss5-fg", live._auto_command("balanced"))
+
+    def test_copy_retries_after_permission_error(self):
+        with patch.object(live.shutil, "copy2", side_effect=[PermissionError, None]) as copy:
+            live._copy_auto(Path("a"), Path("b"))
+        self.assertEqual(2, copy.call_count)
+
+    def test_uninstall(self):
+        live.uninstall_auto()
+        self.unregister.assert_called_once_with(live.AUTO_TASK)
+        self.stop_auto.assert_called_once_with()
+
+
+class AutoMessageTests(unittest.TestCase):
+    _patch = Dlss5LiveTests._patch
+
+    def test_bad_or_empty_status_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._patch(live.sys, "platform", new="win32")
+            self._patch(live, "_kernel32").return_value.OpenMutexW.return_value = 1  # parece vivo
+            self._patch(live.dlss_swapper, "cache_dir", return_value=Path(tmp) / "dlss_cache")
+            status_file = Path(tmp) / "dlss5_live" / "auto.status"
+            status_file.parent.mkdir()
+            status_file.write_bytes(b"ok\xff\n\x00")
+            self.assertEqual("ok\ufffd", live.auto_message())
+            status_file.write_bytes(b"")
+            self.assertEqual("Aguardando o AION 2 abrir.", live.auto_message())
+
+
+@unittest.skipUnless(sys.platform == "win32", "usa mutex e evento do Windows")
+class DaemonTests(unittest.TestCase):
+    _patch = Dlss5LiveTests._patch
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.runtime = Path(tmp.name) / "nvngx_dlssnr.dll"
+        # Objetos reais do Windows, com nomes próprios: o teste não para o início automático do PC.
+        suffix = uuid.uuid4().hex
+        self._patch(live, "_AUTO_MUTEX", new=f"Local\\AstralTesteMutex{suffix}")
+        self._patch(live, "_AUTO_STOP", new=f"Local\\AstralTesteStop{suffix}")
+        self._patch(live, "_is_daemon", new=False)
+        self._patch(live.dlss_swapper, "cache_dir", return_value=Path(tmp.name) / "dlss_cache")
+        self._patch(live.windows_optimizer, "hide_console_window")
+        self._patch(live, "runtime_path", return_value=self.runtime)
+        self.window = self._patch(live, "find_game_window", return_value=None)
+        self.start = self._patch(live, "start")
+        self.stop = self._patch(live, "stop")
+        self.state = live.LiveStatus("stopped", "Desligado.", 0, 0.0, 0.0, (0, 0), (0, 0))
+        self.status = self._patch(live, "status", side_effect=lambda: self.state)
+
+    def _run(self):
+        result = []
+        thread = threading.Thread(
+            target=lambda: result.append(live.run_daemon("balanced", hidden=True, poll_ms=10)), daemon=True)
+        thread.start()
+        return thread, result
+
+    def _daemon(self):
+        thread, result = self._run()
+        self.addCleanup(thread.join, 1)
+        self.addCleanup(live._stop_auto)  # roda antes do join
+        self._loops(2)
+        return thread, result
+
+    def _wait(self, condition):
+        deadline = time.monotonic() + 1
+        while not condition():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.005)
+
+    def _loops(self, count):
+        target = self.status.call_count + count
+        self._wait(lambda: self.status.call_count >= target)
+
+    def test_waits_for_window_then_starts_once(self):
+        self._daemon()
+        self.start.assert_not_called()
+        self.assertEqual("Aguardando o AION 2 abrir.", live.auto_message())
+
+        def started(*_args):
+            self.state = live.LiveStatus("running", "Ativo.", 1, 60.0, 16.0, (1, 1), (1, 1))
+
+        self.start.side_effect = started
+        self.window.return_value = 1234
+        self._loops(5)
+        self.start.assert_called_once_with(self.runtime, "balanced", False)
+
+    def test_backs_off_after_start_error(self):
+        self.start.side_effect = live.LiveError("falhou")
+        self.window.return_value = 1234
+        self._daemon()
+        self._loops(5)
+        self.start.assert_called_once()
+        self.assertEqual("falhou", live.auto_message())
+
+    def test_gives_up_after_three_failures_until_window_closes(self):
+        offset, skipping = [0.0], [True]
+        real = time.monotonic
+        self._patch(live.time, "monotonic", side_effect=lambda: real() + offset[0])
+
+        def polled():
+            if skipping[0]:
+                offset[0] += 31  # cada volta pula a espera de 30 s
+            return self.state
+
+        self.status.side_effect = polled
+        self.start.side_effect = live.LiveError("falhou")
+        self.window.return_value = 1234
+        thread, _ = self._run()
+        self.addCleanup(thread.join, 1)
+        self.addCleanup(live._stop_auto)
+        self.addCleanup(skipping.__setitem__, 0, False)  # roda antes de parar: o prazo usa o mesmo relógio
+        deadline = real() + 1
+        while self.status.call_count < 8:
+            self.assertLess(real(), deadline)
+            time.sleep(0.005)
+        self.assertEqual(3, self.start.call_count)
+        self.assertEqual("falhou", live.auto_message())
+        self.window.return_value = None
+        target = self.status.call_count + 3
+        while self.status.call_count < target:
+            time.sleep(0.005)
+        self.window.return_value = 1234
+        while self.start.call_count < 4:
+            self.assertLess(real(), deadline + 2)
+            time.sleep(0.005)
+
+    def test_second_daemon_exits(self):
+        self._daemon()
+        second, result = self._run()
+        second.join(1)
+        self.assertEqual([0], result)
+        self.start.assert_not_called()
+
+    def test_stop_event_ends_loop(self):
+        thread, result = self._daemon()
+        live._stop_auto()
+        thread.join(1)
+        self.assertEqual([0], result)
+        self.stop.assert_called_once_with()
+        self.assertEqual("", live.auto_message())
+
+
 if __name__ == "__main__":
     unittest.main()
