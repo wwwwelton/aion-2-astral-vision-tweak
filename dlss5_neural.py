@@ -412,7 +412,7 @@ def inspect_environment(*,
     )
 
 
-def _verify_runtime(path: Path) -> None:
+def verify_runtime(path: Path) -> None:
     if sha256_file(path) != NR_SHA256:
         raise ValueError("SHA-256 inválido para nvngx_dlssnr.dll.")
     dlss_swapper.verify_nvidia_signature(path)
@@ -428,10 +428,8 @@ def _download(url: str, size: int, sha256: str, dest: Path, what: str) -> None:
         raise ValueError(f"SHA-256 inválido para {what}.")
 
 
-def download_missing_runtime(env: NeuralEnvironment) -> Path:
+def download_missing_runtime() -> Path:
     """Baixa somente para o cache. Não instala RTX Remix nem altera o jogo."""
-    if env.win64_dlssnr_path or env.native_dlssnr_path:
-        raise ValueError("O jogo já possui nvngx_dlssnr.dll. Nenhum arquivo substituído.")
     if sys.platform != "win32":
         raise OSError("A validação Authenticode requer Windows.")
     cache = dlss_swapper.cache_dir()
@@ -449,7 +447,7 @@ def download_missing_runtime(env: NeuralEnvironment) -> Path:
                 shutil.copyfileobj(src, out, length=1024 * 1024)
         except (KeyError, zipfile.BadZipFile) as error:
             raise ValueError("Pacote RTX Remix inválido ou sem nvngx_dlssnr.dll.") from error
-        _verify_runtime(dll)
+        verify_runtime(dll)
         dll.replace(target)
     return target
 

@@ -18,3 +18,4 @@ __pycache__/
 # Arquivos .ini brutos extraídos do cliente AION 2 (referência local)
 extracted_aion2_inis/
 /dlss_cache/*.dll
+/dlss5/

@@ -159,6 +159,26 @@ def embedded_root() -> Path:
     return Path(__file__).resolve().parent / EMBEDDED_DIR
 
 
+def prune_old_runtimes(current: Path) -> None:
+    # Cada versão do onefile desempacota em runtime\<versão>; sem isso as antigas se acumulam.
+    if current.parent.name.lower() != "runtime" or current.parent.parent.name.lower() != "astralvision":
+        return
+    version = updater.parse_version(current.name)
+    try:
+        older = [child for child in current.parent.iterdir()
+                 if child.is_dir() and updater.parse_version(child.name) < version]
+    except OSError:
+        return
+    for child in older:
+        # O Windows recusa abrir para escrita um .exe ou .dll carregado: a pasta de uma instância aberta fica.
+        try:
+            for binary in (*child.glob("*.exe"), *child.glob("*.dll")):
+                binary.open("r+b").close()
+        except OSError:
+            continue
+        shutil.rmtree(child, ignore_errors=True)
+
+
 def level_key(folder: Path) -> str:
     return folder.name.split("-", 1)[0]
 
@@ -1479,6 +1499,10 @@ Reaplique o perfil para remover overrides antigos; atualizar o executável não 
 NVIDIA anunciou AION 2 para DLSS 5; a entrevista de setembro de 2026 dizia integração em andamento.
 Na aba [F2], confira as versões detectadas de AION2.exe, Streamline e DLSS.
 O runtime neural em cache não é um plugin da Unreal Engine 5.3. Baixá-lo não ativa DLSS 5.
+Ligar DLSS 5 ao vivo (quadro 4): sem OptiScaler, não grava na pasta do AION 2 nem carrega nada no jogo.
+O Astral captura a janela, roda o modelo DLSS 5 da NVIDIA em cada quadro e mostra numa janela por cima.
+Exige RTX 50 e a DLL de Baixar DLL (531 MiB); custa FPS e adiciona atraso. O NCGuard pode achar
+suspeita uma janela desenhada sobre o jogo: use por sua conta e risco.
 A aba [F3] consulta módulos carregados pelo jogo, não os arquivos em disco.
 - Upscaler SR (A–M) e Frame Gen (A–C) são configurados separadamente em Aplicar INI / Driver / Replace.
 - O seletor 'Preset neural DLSS 5' (NGX Feature 18, separado de SR/RR/FG) permite configurar
@@ -2153,6 +2177,8 @@ def main() -> int:
     parser.add_argument("--check-update", action="store_true", help="Verifica se há release mais recente no GitHub")
     parser.add_argument("--update", action="store_true", help="Baixa, verifica e aplica a última release OTA no Windows")
     args = parser.parse_args()
+    if "__compiled__" in globals():
+        prune_old_runtimes(Path(__file__).resolve().parent)
 
     if not args.hidden:
         enable_vt()

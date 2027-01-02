@@ -1,10 +1,10 @@
 """Auto-updater OTA seguro para o Astral Vision a partir das releases oficiais do GitHub.
 
 - Consulta `releases/latest` de `wwwwelton/aion-2-astral-vision-tweak`.
-- Prefere o ZIP portátil por HTTPS no GitHub; aceita EXE de releases anteriores.
+- Baixa o `AstralVision.exe` da release por HTTPS no GitHub; ainda aceita o ZIP portátil das releases até a v1.0.81.
 - Valida SHA-256 (quando fornecido no digest do asset), proteção contra Zip Slip e thumbprint do certificado fixo das releases.
-- No Windows, aguarda o encerramento dos PIDs atual/pai, sincroniza a pasta estável `AstralVision` via script PowerShell
-  desacoplado e reabre o executável atualizado em novo console.
+- No Windows, aguarda o encerramento dos PIDs atual/pai, troca o executável (ou sincroniza a pasta do ZIP) via script
+  PowerShell desacoplado e reabre o executável atualizado em novo console.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ LATEST_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ZIP_ASSET_NAME = "AstralVision.zip"
 ASSET_NAME = "AstralVision.exe"
 RELEASE_CERT_THUMBPRINT = "C9DED1BED29518F899115B0DB13A5FE46A25DDEA"
-DEFAULT_VERSION = "1.0.81"
+DEFAULT_VERSION = "1.0.82"
 HTTP_TIMEOUT = 20
 ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 

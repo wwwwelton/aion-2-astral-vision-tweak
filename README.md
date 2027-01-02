@@ -28,12 +28,14 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
 
 ### 1. Escolha como baixar
 
-#### Opção A — ZIP portátil (`AstralVision.zip`) — recomendado
+#### Opção A — Executável único (`AstralVision.exe`) — recomendado
 
-**[Baixar AstralVision.zip](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.zip)**
+**[Baixar AstralVision.exe](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases/latest/download/AstralVision.exe)**
 
-- Extraia o ZIP inteiro em uma pasta vazia e abra `AstralVision.exe` nessa pasta. Não precisa instalar Python.
-- Mantenha as DLLs e `profiles/` junto do executável. O programa não se autoextrai ao iniciar. A assinatura não garante que o SmartScreen ou o antivírus deixarão de exibir alertas.
+- Salve o arquivo em uma pasta sua e abra. Não precisa instalar Python.
+- Na primeira abertura de cada versão, o programa desempacota seus componentes uma vez em `%LOCALAPPDATA%\AstralVision\runtime\<versão>` e reutiliza essa pasta nas próximas.
+- Vindo da versão ZIP (v1.0.81 ou anterior): o **Atualizar** troca o `AstralVision.exe` no mesmo lugar. As DLLs antigas e a pasta `profiles` que ficaram ao lado dele não são mais usadas e podem ser apagadas à mão.
+- A versão v1.0.62 e anteriores desempacotavam em uma pasta aleatória do `%TEMP%` a cada abertura, e o Windows Defender as marcava. A atual usa uma pasta fixa. Se o Defender ou o SmartScreen reclamar, confira a assinatura; não desative as proteções do Windows.
 - Para conferir a autenticidade antes de abrir:
   ```powershell
   $assinatura = Get-AuthenticodeSignature .\AstralVision.exe
@@ -41,19 +43,20 @@ Gerencia `Engine.ini` (e `GameUserSettings.ini` + `Scalability.ini` nos perfis `
   $assinatura.SignerCertificate | Format-List Subject, Thumbprint
   ```
   O assinante oficial deve ser `CN=Astral Vision - Release` com thumbprint `C9DED1BED29518F899115B0DB13A5FE46A25DDEA`. Se o SmartScreen bloquear, confirme a assinatura e a origem; não desative SmartScreen/Defender nem use patches para contornar a proteção.
-- Em builds locais, o certificado é diferente do oficial. O arquivo `INSTALL-WINDOWS.txt` identifica o assinante do pacote. Para autenticar um download do GitHub, compare a assinatura com a impressão digital oficial acima, não apenas com o conteúdo do ZIP.
+- Em builds locais, o certificado é diferente do oficial. Para autenticar um download do GitHub, compare a assinatura com a impressão digital oficial acima.
 
 ### Modos de Upscaler / Unreal Engine 5.3 (`DLSS / DLSS 4.5 / FSR [F2]`)
 
 - **`Aplicar INI` (Engine.ini / UE 5.3):** grava apenas CVars suportadas no `Engine.ini` (`[SystemSettings]`, `[ConsoleVariables]`, `[StreamingSettings]` e DX12); não injeta plugins nem altera binários do jogo.
 - **`No Driver NVIDIA` (NVAPI / DRS):** aplica o perfil `Engine.ini` e configura as predefinições de **Super Resolution (`A`–`O` / Mais recente)** e **Frame Generation (`A`/`B`/`C` / Mais recente)** diretamente no perfil oficial `aion2.exe` do driver NVIDIA, sem substituir DLLs do jogo (recomendado com NCGuard).
 - **`In-Game Replace 4.5+` (DLSS Swapper integrado):** visível por padrão em `[F2]`, permite escolher o escopo (`Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`), baixa DLLs oficiais do manifesto `beeradmoore/dlss-swapper`, valida **MD5** e **assinatura Authenticode da NVIDIA**, cria backup `.dlsss` e exige o jogo fechado. *(Opcionalmente, com o switch de opções avançadas ativo em `Opções [F1]`, exibe também o **AMD FSR 4.x Swapper** oficial `GPUOpen FidelityFX-SDK v2.4.0` com validação Authenticode AMD e backup `.fsrbak`.)* **Aviso:** o NCGuard pode bloquear ou sinalizar trocas de DLL na pasta do jogo.
-- **`DLSS 5 Neural` [F2]:** selecione o preset e confira a disponibilidade de `No driver`, `No jogo` ou `Ambos`. Se apenas o driver estiver disponível, a alteração fica no perfil NVIDIA. Isso não adiciona renderização neural ao jogo. O Astral não instala intermediários, não executa overlays e não contorna o anti-cheat. Se a v1.0.80 deixou o OptiScaler na pasta do jogo, o bloco mostra **Remover OptiScaler do jogo**.
+- **`DLSS 5 Neural` [F2]:** selecione o preset e confira a disponibilidade de `No driver`, `No jogo` ou `Ambos`. Se apenas o driver estiver disponível, a alteração fica no perfil NVIDIA. Isso não adiciona renderização neural ao jogo. O Astral não instala intermediários e não contorna o anti-cheat. Se a v1.0.80 deixou o OptiScaler na pasta do jogo, o bloco mostra **Remover OptiScaler do jogo**.
+- **`DLSS 5 ao vivo` [F2, bloco 4]:** mostra o DLSS 5 em uma janela acima do jogo, sem mexer na pasta nem no processo do AION 2. Veja [DLSS 5 ao vivo](#dlss-5-ao-vivo).
 - **Restauração:** use a opção de restaurar no mesmo bloco de `[F2]`. Se a pasta original estiver ausente, recupere-a e tente novamente. Mantenha `Engine.ini.astral-dlss5-neural-backup.json` ao lado do `Engine.ini` até a restauração terminar.
 
 ### Release e OTA
 
-O botão **Atualizar** prioriza `AstralVision.zip`, verifica o SHA-256 quando publicado, extrai o pacote e confere o certificado oficial do executável. O atualizador aguarda o encerramento do aplicativo, copia a pasta completa e reabre a versão atualizada.
+Cada release publica o `AstralVision.exe` diretamente. O botão **Atualizar** baixa o novo executável, confere o certificado oficial, aguarda o aplicativo fechar, substitui o `AstralVision.exe` no mesmo lugar e reabre. A atualização a partir da v1.0.81 e anteriores também funciona.
 
 Use sempre os links de **[Releases](https://github.com/wwwwelton/aion-2-astral-vision-tweak/releases)** ou `latest/download`. Não use DLLs, patches ou arquivos baixados de mirrors para contornar SmartScreen ou o anti-cheat.
 
@@ -103,7 +106,7 @@ A interface principal em **Textual** configura UTF-8 no console do Windows (`CP 
 | `Setas` / `Enter` / Mouse | Navega pelos grupos em **Perfis** (`Desempenho & PvP`, `Qualidade & Realismo`, `Perfis Clássicos (1-5)`) e expande variantes |
 | `I` | Instala o perfil/variante selecionado na árvore |
 | `F1` | Aba **Opções**: ativa/desativa ajustes extras fora dos perfis ou combinados a eles; possui switch *Mostrar opções duplicadas / experimentais* (que também libera o **AMD FSR 4.x Swapper** em `F2`) |
-| `F2` | Aba **DLSS / DLSS 4.5 / FSR**: filtra por família (`Todos` \| `DLSS 4.5` \| `DLSS` \| `FSR`), separa Upscaler e Frame Generation (`Off` / `DLSS FG 2x–6x` / `FSR FI 2x`) e permite aplicar via **Aplicar INI**, **No Driver NVIDIA** (NVAPI/DRS `aion2.exe`) ou **In-Game Replace 4.5+** (DLSS Swapper com escopo `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`, manifesto oficial e restauração `.dlsss`) |
+| `F2` | Aba **DLSS / DLSS 4.5 / FSR**: filtra por família (`Todos` \| `DLSS 4.5` \| `DLSS` \| `FSR`), separa Upscaler e Frame Generation (`Off` / `DLSS FG 2x–6x` / `FSR FI 2x`), tem o **DLSS 5 ao vivo** no bloco 4 e permite aplicar via **Aplicar INI**, **No Driver NVIDIA** (NVAPI/DRS `aion2.exe`) ou **In-Game Replace 4.5+** (DLSS Swapper com escopo `Upscaler + Frame Generation`, `Somente Upscaler` ou `Somente Frame Generation`, manifesto oficial e restauração `.dlsss`) |
 | `F3` | Aba **Diagnóstico**: consulta versões/caminhos das DLLs `nvngx*`/`sl.*`/`amd_fidelityfx*` do processo aberto ou busca chaves de combate nos `.ini` (somente leitura) |
 | `F4` | Aba **Avançado**: visualiza e edita chaves escalares existentes em outros `.ini` da pasta (`GameUserSettings.ini`, `Scalability.ini`, `Input.ini`), com backup por arquivo |
 | `F5` | Aba **Backups**: lista backups disponíveis (`original.bak`, manuais e até 10 `-auto` recentes), cria backup (`B`), restaura selecionado (`R`) e alterna somente leitura (`P`) |
@@ -364,7 +367,7 @@ Fontes oficiais: [AMD FSR UE Plugin](https://gpuopen.com/learn/ue-fsr/) · [NVID
 
 No AION 2 (Unreal Engine 5.3), confira em **F2 → DLSS 5 Neural** as versões locais de `AION2.exe`, Streamline, DLSS SR e SL NR. O Astral consulta o perfil NVIDIA pelo caminho do executável e, se não o localizar, pelo nome `aion2.exe`. Se os valores gravados divergirem do pedido, tenta reverter o perfil. **F3** consulta os módulos carregados pelo cliente aberto. Uma DLL instalada, em cache ou carregada não comprova qual modelo foi executado.
 
-**Catálogo de DLLs:** [SHA256SUMS](dlss_cache/SHA256SUMS) registra 15 versões de SR, 15 de RR, 16 de FG e uma de Neural Rendering. Para verificar uma cópia completa, execute `sha256sum -c dlss_cache/SHA256SUMS` na raiz do projeto pelo WSL. O catálogo não instala DLLs nem verifica o ZIP do aplicativo. Um cache parcial terá arquivos ausentes.
+**Catálogo de DLLs:** [SHA256SUMS](dlss_cache/SHA256SUMS) registra 15 versões de SR, 15 de RR, 16 de FG e uma de Neural Rendering. Para verificar uma cópia completa, execute `sha256sum -c dlss_cache/SHA256SUMS` na raiz do projeto pelo WSL. O catálogo não instala DLLs nem verifica o executável do aplicativo. Um cache parcial terá arquivos ausentes.
 
 **Como conferir o DLSS durante o jogo**
 
@@ -416,6 +419,48 @@ No AION 2 (Unreal Engine 5.3), confira em **F2 → DLSS 5 Neural** as versões l
   - **Distância:** `Sem override`, `2x`, `3x`, `5x` ou `10x`.
   - **Reconstrução de raios (`nvngx_dlssd.dll`) e Modelo FG (`A`/`B`/`C`) no Driver NVIDIA:** o NVIDIA App reporta **Reconstrução de raios = Não compatível** no AION 2 (por isso `r.NGX.DLSS.DenoiserMode=1` foi removido dos presets). Já as **predefinições oficiais do driver NVIDIA** para `aion2.exe` — **Super Resolution** (`0x10E41DF3`, `A`–`O` / `Mais recente`) e **Frame Generation** (`0x10E41DF1`, `Predefinição A/B/C` / `Mais recente`) — podem ser lidas e aplicadas diretamente pela aba **`DLSS / DLSS 4.5 / FSR [F2]`** via `nvapi64.dll` (**sem alterar DLLs do jogo e seguro com NCGuard**).
 - **Mass Combat no menu do jogo:** ajuste `Mass Combat Quality`, `View Distance` e `Character Quality` no máximo dentro do AION 2; o **Diagnóstico [F3]** apenas lista versões das DLLs `nvngx*`/`sl.*` do processo Steam em execução e pesquisa nomes de chaves de combate nos `.ini`.
+
+### DLSS 5 ao vivo
+
+Opção no bloco 4 da aba **`DLSS / DLSS 4.5 / FSR [F2]`**. Não precisa de OptiScaler nem de outra ferramenta. Não grava nada na pasta do AION 2 e não carrega nada dentro do processo do jogo.
+
+**Como funciona:** o Astral captura a janela do jogo por fora, com a API de captura de tela do Windows (a mesma que o OBS usa), roda o modelo DLSS 5 da NVIDIA (`nvngx_dlssnr.dll`) em cada quadro na GPU e mostra o resultado em uma janela exatamente acima do jogo. Mouse e teclado vão direto para o jogo.
+
+**Como usar**
+
+1. Abra o AION 2 em DirectX 12, em janela ou sem bordas.
+2. No Astral, aperte **`Baixar DLL (531 MiB)`** uma vez. A DLL vai só para o cache do Astral.
+3. Escolha o modelo e a resolução dele e aperte **`Ligar DLSS 5 ao vivo`**. O mesmo botão desliga.
+
+- Deixe o Astral aberto enquanto usar. O efeito também desliga quando o Astral ou a janela do jogo fecham.
+- **`Modelo A (qualidade)`** ou **`Modelo B (mais leve)`**: as duas variantes do modelo da NVIDIA.
+- **`Modelo em N% da resolução`** (50, 75 ou 100): resolução em que o modelo roda. Abaixo de 100%, o Astral aplica sobre a imagem original só a mudança que o modelo fez, e o detalhe da imagem continua inteiro.
+- A janela do Astral some e espera quando o jogo é minimizado, perde o foco, fica um segundo sem mandar imagem ou quando a captura vem preta (tela de carregamento, por exemplo).
+- O registro de cada sessão fica em `%LOCALAPPDATA%\AstralVision\dlss5_live\dlss5_live.log`.
+
+**Requisitos:** NVIDIA RTX série 50, Windows 10 2004 ou mais novo (Windows 11 recomendado) e jogo em SDR. HDR não é suportado.
+
+**Custo medido:** milissegundos por quadro na RTX 5070, com imagem de 3840×2160 e a GPU sem jogo rodando.
+
+| Modelo | 100% | 75% | 50% |
+|---|---|---|---|
+| A (qualidade) | 30 | 12,7 | 6,9 |
+| B (mais leve) | 12,5 | 7,7 | 4,5 |
+
+Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Comece em 50%.
+
+**Limites**
+
+- A imagem chega com algum atraso (captura mais modelo).
+- O jogo não entrega os dados de movimento. O movimento é estimado pela própria imagem, e movimentos rápidos podem deixar rastros.
+- A interface do jogo é processada junto com a imagem.
+- A imagem passa pela composição do Windows. G-SYNC/VRR pode não acompanhar a janela do Astral.
+
+**O que foi testado:** o motor foi validado na RTX 5070 (driver 621.47) com uma janela de teste. O modelo carregou e processou os quadros, e a janela do Astral acompanhou minimizar, restaurar, desligar e religar. **Dentro do AION 2 ainda não foi testado:** não há garantia de que o NCGuard deixe a captura funcionar nem de que o resultado agrade.
+
+**Driver da NVIDIA:** o driver segura em poucos quadros por segundo (20 no PC de teste) os programas que não são donos da janela em foco, e a janela do Astral nunca recebe o foco. Enquanto ela está na tela, o Astral responde ao driver, dentro do próprio processo do Astral, que a janela em foco é a dele. O jogo e o processo dele não são tocados.
+
+**Anti-cheat:** o recurso não toca nos arquivos nem no processo do jogo, e o Astral não esconde a janela de capturas de tela nem do anti-cheat. Mesmo assim, ele captura a janela do jogo e desenha outra por cima, o mesmo tipo de janela que programas de trapaça usam, e o NCGuard pode detectar isso. A NCSOFT não autoriza nem proíbe especificamente este tipo de ferramenta, e não encontramos caso confirmado de punição. Mas a [política de operação](https://www.plaync.com/policy/operation/aion2global) prevê banimento permanente, em todos os jogos da NC, por "programas não autorizados" já na primeira vez, e quem decide o que se enquadra é ela. A própria NC avisa que [programas sobrepostos à tela podem travar o jogo](https://help.plaync.com/faq/aion2global?faqNo=7248). Use por sua conta e risco.
 
 Fontes técnicas: [NVIDIA DLSS SDK Presets](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx_defs.h) · [Streamline DLSS](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md) · [Streamline DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md) · [NVIDIA App Release Highlights](https://www.nvidia.com/pt-br/software/nvidia-app/release-highlights/).
 
@@ -547,7 +592,7 @@ Requisitos: Windows, Python 3.14, Windows PowerShell 5.1+ (ou PowerShell 7 `pwsh
 ./build.ps1
 ```
 
-O [build.ps1](build.ps1) compila com Nuitka `--mode=standalone` em `%LOCALAPPDATA%\AstralVisionBuild`, assina o executável com certificado local e carimbo DigiCert e gera `AstralVision.zip` na raiz do projeto. O [workflow de release](.github/workflows/release.yml) testa, assina o executável com o certificado oficial e publica o ZIP a cada push em `main`.
+O [build.ps1](build.ps1) compila o motor nativo ([engine/astral_dlss5.cpp](engine/astral_dlss5.cpp)) com MSVC por meio de [engine/build.ps1](engine/build.ps1), gera o executável único com Nuitka `--mode=onefile`, assina com certificado local e carimbo DigiCert e deixa `AstralVision.exe` na raiz do projeto. O [workflow de release](.github/workflows/release.yml) testa, assina o executável com o certificado oficial e publica o `AstralVision.exe` a cada push em `main`.
 
 ---
 
@@ -555,3 +600,4 @@ O [build.ps1](build.ps1) compila com Nuitka `--mode=standalone` em `%LOCALAPPDAT
 
 - Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, a atualização OTA do executável, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.
+- O **DLSS 5 ao vivo** captura a janela do jogo e desenha outra por cima. O NCGuard pode detectar isso, e a NCSOFT prevê banimento permanente por "programas não autorizados". Ainda não foi testado dentro do AION 2; use por sua conta e risco.

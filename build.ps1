@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Assina AstralVision.exe e distribui runtime, módulos e perfis no ZIP portátil.
+    Compila e assina o AstralVision.exe: um único executável com runtime, módulos, motor e perfis.
 .DESCRIPTION
     Build local: assina com certificado de assinatura de código deste PC com carimbo de tempo da DigiCert.
     Build de release (-Release): assina com o certificado fixo das releases vindo dos Secrets do repositório
@@ -57,7 +57,7 @@ if ($Stage -ne "Sign") {
         Set-Content -LiteralPath $StampFile -Value $DepsStamp -NoNewline
     }
 
-    # Perfis e opções distribuídos na pasta profiles ao lado do executável.
+    # Perfis e opções embutidos no executável, na pasta profiles ao lado dos módulos.
     $Data = Join-Path $BuildDir "data\profiles"
     if (Test-Path $Data) {
         Remove-Item $Data -Recurse -Force
@@ -79,6 +79,17 @@ if ($Stage -ne "Sign") {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $File) -Destination $Data
     }
     Get-ChildItem $Data -Recurse -Force -Filter desktop.ini | Remove-Item -Force
+
+    # --- Motor nativo do DLSS 5 ao vivo (vai embutido como dlss5\astral_nvngx.dll)
+    $EngineDir = Join-Path $BuildDir "engine\dlss5"
+    if (Test-Path -LiteralPath $EngineDir) {
+        Remove-Item -LiteralPath $EngineDir -Recurse -Force
+    }
+    # Out-Host: os erros do compilador precisam aparecer no log do build.
+    & (Join-Path $PSScriptRoot "engine\build.ps1") -OutDir $EngineDir | Out-Host
+    if (-not (Test-Path -LiteralPath (Join-Path $EngineDir "astral_nvngx.dll") -PathType Leaf)) {
+        throw "Motor nativo não foi gerado em: $EngineDir"
+    }
 
     # --- Compilação (somente widgets Textual realmente usados; evita 397 arquivos C de pygments/markdown_it)
     $Jobs = [Math]::Max(1, [Math]::Min(8, [Environment]::ProcessorCount))
@@ -109,16 +120,18 @@ if ($Stage -ne "Sign") {
         "textual.widgets.option_list",
         "textual.widgets.selection_list"
     )
-    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss5_neural", "--include-module=dlss_swapper", "--include-module=fsr_swapper", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
+    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss5_neural", "--include-module=dlss5_live", "--include-module=dlss_swapper", "--include-module=fsr_swapper", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
     foreach ($Mod in $WidgetModules) {
         $IncludeArgs += "--include-module=$Mod"
     }
-    $DistDir = Join-Path $Output "astral_vision.dist"
-    if (Test-Path -LiteralPath $DistDir) {
-        Remove-Item -LiteralPath $DistDir -Recurse -Force
+    $OldExe = Join-Path $Output $ExeName
+    if (Test-Path -LiteralPath $OldExe) {
+        Remove-Item -LiteralPath $OldExe -Force
     }
+    # Extrai uma vez por versão em %LOCALAPPDATA%: a autoextração em %TEMP% era marcada pelo Windows Defender.
     & $VenvPython -m nuitka `
-        --mode=standalone `
+        --mode=onefile `
+        "--onefile-tempdir-spec={CACHE_DIR}/AstralVision/runtime/{VERSION}" `
         --msvc=latest `
         --assume-yes-for-downloads `
         --windows-console-mode=force `
@@ -152,6 +165,7 @@ if ($Stage -ne "Sign") {
         --product-version=$Version `
         --file-version=$Version `
         "--include-data-dir=$Data=profiles" `
+        "--include-raw-dir=$EngineDir=dlss5" `
         (Join-Path $PSScriptRoot "astral_vision.py")
     if ($LASTEXITCODE -ne 0) { throw ('Nuitka compilation failed with exit code ' + $LASTEXITCODE) }
 }
@@ -186,8 +200,7 @@ if ($CertThumbprint) {
     }
 }
 
-$DistDir = Join-Path $Output "astral_vision.dist"
-$Built = Join-Path $DistDir $ExeName
+$Built = Join-Path $Output $ExeName
 if (-not (Test-Path -LiteralPath $Built)) {
     throw "Executável compilado não encontrado em: $Built"
 }
@@ -204,26 +217,16 @@ if (-not $Signature.TimeStamperCertificate) {
     throw "O carimbo de tempo da DigiCert não foi aplicado."
 }
 
-@(
-    "Extraia o ZIP inteiro antes de abrir AstralVision.exe. Mantenha as DLLs e profiles/ ao lado dele."
-    "Assinante: $($Cert.Subject)"
-    "Thumbprint: $($Cert.Thumbprint)"
-    "Confira a assinatura com Get-AuthenticodeSignature .\AstralVision.exe"
-    "Em caso de alerta, verifique a origem. Não desative as proteções do Windows."
-) | Set-Content -LiteralPath (Join-Path $DistDir "INSTALL-WINDOWS.txt") -Encoding utf8
-
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$Artifact = Join-Path $PSScriptRoot "AstralVision.zip"
-$TempZip = Join-Path $PSScriptRoot ([IO.Path]::GetRandomFileName())
+$Artifact = Join-Path $PSScriptRoot $ExeName
+$TempExe = Join-Path $PSScriptRoot ([IO.Path]::GetRandomFileName())
 try {
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($DistDir, $TempZip)
-    Move-Item -LiteralPath $TempZip -Destination $Artifact -Force
+    Copy-Item -LiteralPath $Built -Destination $TempExe
+    Move-Item -LiteralPath $TempExe -Destination $Artifact -Force
 } finally {
-    if (Test-Path -LiteralPath $TempZip) { Remove-Item -LiteralPath $TempZip }
+    if (Test-Path -LiteralPath $TempExe) { Remove-Item -LiteralPath $TempExe }
 }
 [pscustomobject]@{
-    PacoteZip  = $Artifact
-    Executavel = $Built
+    Executavel = $Artifact
     TamanhoMB  = [math]::Round((Get-Item $Artifact).Length / 1MB, 1)
     Assinante  = $Cert.Subject
     Thumbprint = $Cert.Thumbprint

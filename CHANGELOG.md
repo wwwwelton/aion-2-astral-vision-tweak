@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.82 (02/01/2027)
+
+- **DLSS 5 ao vivo (F2, bloco 4).** O Astral captura a janela do AION 2 por fora, roda o modelo DLSS 5 da NVIDIA em cada quadro e mostra o resultado em uma janela acima do jogo. Não usa OptiScaler, não grava na pasta do jogo e não carrega nada no processo dele. Há dois modelos (A, de qualidade, e B, mais leve) e três resoluções para o modelo (50, 75 e 100%). Exige RTX série 50, Windows 10 2004 ou mais novo e jogo em SDR. Custa FPS e adiciona atraso.
+- **O que foi e o que não foi testado.** O motor foi validado na RTX 5070 com uma janela de teste: em 3840×2160, o modelo A a 50% levou 6,9 ms por quadro com a GPU livre. Dentro do AION 2 ainda não foi testado. O NCGuard pode detectar a janela sobreposta, e a NCSOFT prevê banimento permanente por "programas não autorizados": use por sua conta e risco.
+- **Executável único.** A release volta a publicar só o `AstralVision.exe`, sem ZIP. Ele desempacota uma vez por versão em `%LOCALAPPDATA%\AstralVision\runtime\<versão>` e apaga as versões anteriores dessa pasta. A atualização a partir da v1.0.81 e anteriores troca o executável no mesmo lugar; as DLLs antigas e a pasta `profiles` podem ser apagadas à mão.
+- **Monitor de Foco:** a instalação passa a copiar só o `AstralVision.exe`. Antes copiava tudo o que estivesse na pasta dele.
+
+---
+
 ## v1.0.81 (02/01/2027)
 
 - **OptiScaler removido do Astral.** A F2 não instala mais o OptiScaler no jogo, o botão **Via OptiScaler** saiu e o pacote volta a ter cerca de 17 MB. No teste com o AION 2, o passe DLSS 5 chegou a iniciar e a sessão do jogo terminou em seguida. Quem instalou pela v1.0.80 encontra **Remover OptiScaler do jogo** no bloco 4 da F2.

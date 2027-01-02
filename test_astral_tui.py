@@ -22,6 +22,80 @@ REPO = Path(__file__).resolve().parent
 
 
 class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
+    async def test_dlss5_live_toggle(self):
+        live = tui.dlss5_live
+        stopped = live.LiveStatus("stopped", "Desligado.", 0, 0.0, 0.0, (0, 0), (0, 0))
+        running = live.LiveStatus("running", "Ativo no teste.", 1, 60.0, 5.0, (1920, 1080), (1920, 1080))
+        runtime = Path("nvngx_dlssnr.dll")
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(core, "require_game_closed"),
+            patch.object(tui.dlss_swapper, "scan_installed_dlls", return_value=[]),
+            patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
+            patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.dlss_swapper, "find_game_root", return_value=None),
+            patch.object(tui.updater, "check_for_update", return_value=(False, (1, 0, 49), None)),
+            patch.object(core.windows_optimizer, "focus_boost_service_status", return_value={
+                "installed": False, "startup_cmd": None, "running": False,
+                "pid": None, "boost_active": False, "status": "Desligado",
+            }),
+            patch.object(tui.AstralApp, "_inspect_neural_env_sync"),
+            patch.object(tui.AstralApp, "_set_neural_env"),
+            patch.object(tui.AstralApp, "_start_signature_worker"),
+            patch.object(live, "available", return_value=True) as available,
+            patch.object(live, "runtime_path", return_value=runtime) as runtime_path,
+            patch.object(live, "start") as start,
+            patch.object(live, "stop") as stop,
+            patch.object(live, "status", return_value=stopped) as status,
+            patch.object(live, "is_active", return_value=False) as is_active,
+        ):
+            engine = Path(folder) / "Engine.ini"
+            engine.write_bytes(b"[Core.System]\r\nPaths=keep\r\n")
+            mgr = core.Manager(engine, REPO, core.Gpu("RTX 5070", 11943))
+            mgr.ensure_original()
+            app = tui.AstralApp(mgr)
+            async with app.run_test(size=(120, 36)) as pilot:
+                await pilot.press("f2")
+                await pilot.pause(0.2)
+                await pilot.click("#fam-dlss5-neural")
+                await pilot.pause(0.2)
+                button = app.query_one("#dlss5-live-toggle")
+                text = app.query_one("#dlss5-live-status")
+                self.assertLessEqual(button.region.right, button.parent.region.right)
+
+                async def click():
+                    button.scroll_visible(animate=False)
+                    await pilot.pause(0.2)
+                    self.assertTrue(await pilot.click("#dlss5-live-toggle"))
+                    await app.workers.wait_for_complete()
+                    await pilot.pause(0.2)
+
+                await click()
+                start.assert_called_once_with(runtime, scale=50, preset=1)
+                status.return_value, is_active.return_value = running, True
+                app._refresh_live_ui()
+                await pilot.pause(0.2)
+                self.assertIn("Desligar", str(button.label))
+                self.assertIn("Ativo no teste.", str(text.render()))
+
+                await click()
+                stop.assert_called_once_with()
+                status.return_value, is_active.return_value = stopped, False
+
+                start.side_effect = live.LiveError("falhou aqui")
+                await click()
+                self.assertIn("falhou aqui", str(text.render()))
+
+                start.reset_mock()
+                runtime_path.return_value = None
+                await click()
+                start.assert_not_called()
+                self.assertIn("Baixar DLL", str(text.render()))
+
+                available.return_value = False
+                app._refresh_live_ui()
+                self.assertTrue(button.disabled)
+
     async def test_tree_options_dlss_diag_and_bundle_install_uninstall(self):
         with (
             tempfile.TemporaryDirectory() as folder,

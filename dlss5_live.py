@@ -1,0 +1,278 @@
+"""DLSS 5 ao vivo: liga o motor nativo que trata a imagem da janela do AION 2 por fora do jogo.
+
+O motor captura a janela, roda o modelo DLSS-NR e mostra o resultado numa janela por cima.
+Nada é gravado na pasta do jogo e nada é carregado no processo dele.
+"""
+from __future__ import annotations
+
+import atexit
+import ctypes
+import subprocess
+import sys
+from ctypes import wintypes
+from dataclasses import dataclass
+from pathlib import Path
+
+import dlss5_neural
+import dlss_swapper
+from windows_optimizer import GAME_EXES
+
+ENGINE_FILE = "astral_nvngx.dll"
+SCALES = (100, 75, 50)  # resolução do modelo, em % da imagem
+# Valor que o runtime da NVIDIA recebe -> nome na tela. O A custa mais que o dobro do B.
+MODELS = {1: "Modelo A (qualidade)", 2: "Modelo B (mais leve)"}
+
+_STATES = ("stopped", "starting", "running", "waiting", "failed", "game_closed")
+
+_FAILURES = {
+    1: "Nenhuma placa NVIDIA encontrada.",
+    2: "Não foi possível iniciar o Direct3D na placa de vídeo.",
+    3: "A nvngx_dlssnr.dll não carregou.",
+    4: "O modelo DLSS 5 recusou iniciar nesta placa ou neste driver.",
+    5: "O modelo DLSS 5 não aceitou esta resolução.",
+    6: "Não foi possível capturar a janela do AION 2.",
+    7: "Não foi possível criar a janela por cima do jogo.",
+    8: "O modelo DLSS 5 falhou ao processar um quadro.",
+    9: "A placa de vídeo parou de responder.",
+    10: "Erro interno do motor do DLSS 5.",
+}
+
+_engine = None
+_atexit_registered = False
+_runtime_hold = None  # handle que impede trocar a DLL da NVIDIA enquanto o motor a usa
+
+
+class LiveError(Exception):
+    """Falha ao ligar o DLSS 5 ao vivo; a mensagem já está pronta para exibir."""
+
+
+@dataclass(frozen=True)
+class LiveStatus:
+    state: str  # "stopped" | "starting" | "running" | "waiting" | "failed" | "game_closed"
+    message: str
+    frames: int
+    fps: float
+    frame_ms: float
+    size: tuple[int, int]
+    model_size: tuple[int, int]
+
+
+class _Status(ctypes.Structure):  # AvStatus do motor
+    _fields_ = [
+        ("state", ctypes.c_int32),
+        ("stage", ctypes.c_int32),
+        ("code", ctypes.c_uint32),
+        ("width", ctypes.c_uint32),
+        ("height", ctypes.c_uint32),
+        ("model_width", ctypes.c_uint32),
+        ("model_height", ctypes.c_uint32),
+        ("frames", ctypes.c_uint32),
+        ("fps", ctypes.c_float),
+        ("frame_ms", ctypes.c_float),
+    ]
+
+
+class _ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W
+    _fields_ = [
+        ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+def engine_path() -> Path:
+    return Path(__file__).resolve().parent / "dlss5" / ENGINE_FILE
+
+
+def available() -> bool:
+    return sys.platform == "win32" and engine_path().is_file()
+
+
+def runtime_path() -> Path | None:
+    """Só a cópia do cache do Astral, a única com SHA-256 fixado."""
+    path = dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME
+    return path if path.is_file() else None
+
+
+def _load_engine():
+    global _engine
+    if _engine is None:
+        # 0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32: as dependências do motor só vêm do System32.
+        engine = ctypes.CDLL(str(engine_path()), winmode=0x800)
+        engine.av_start.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+        engine.av_start.restype = ctypes.c_int
+        engine.av_stop.argtypes = ()
+        engine.av_stop.restype = None
+        engine.av_status.argtypes = (ctypes.POINTER(_Status),)
+        engine.av_status.restype = None
+        _engine = engine
+    return _engine
+
+
+def _game_pids() -> set[int]:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    entry_ptr = ctypes.POINTER(_ProcessEntry)
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, entry_ptr)
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, entry_ptr)
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    pids: set[int] = set()
+    entry = _ProcessEntry()
+    entry.dwSize = ctypes.sizeof(_ProcessEntry)
+    try:
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.szExeFile.lower() in GAME_EXES:
+                pids.add(entry.th32ProcessID)
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return pids
+
+
+def _release_runtime() -> None:
+    global _runtime_hold
+    if _runtime_hold is not None:
+        ctypes.WinDLL("kernel32").CloseHandle(wintypes.HANDLE(_runtime_hold))
+        _runtime_hold = None
+
+
+def _hold_runtime(path: Path) -> None:
+    """Abre a DLL sem permitir escrita nem exclusão: o arquivo verificado é o que o motor carrega."""
+    global _runtime_hold
+    _release_runtime()
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel32.CreateFileW(str(path), 0x80000000, 0x1, None, 3, 0, None)  # leitura, FILE_SHARE_READ, OPEN_EXISTING
+    if handle in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    _runtime_hold = handle
+
+
+def find_game_window() -> int | None:
+    """HWND da janela principal do AION 2 (a de maior área); não abre o processo do jogo."""
+    if sys.platform != "win32":
+        return None
+    pids = _game_pids()
+    if not pids:
+        return None
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = (enum_proc, wintypes.LPARAM)
+    user32.EnumWindows.restype = wintypes.BOOL
+    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.GetClientRect.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.IsIconic.restype = wintypes.BOOL
+
+    best: int | None = None
+    best_area = 0
+
+    def visit(hwnd, _lparam):
+        nonlocal best, best_area
+        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):  # GW_OWNER
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        rect = wintypes.RECT()
+        if pid.value in pids and user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            width, height = rect.right - rect.left, rect.bottom - rect.top
+            # Minimizada a janela não tem área: vale mesmo assim, o motor espera ela voltar.
+            area = 1 if user32.IsIconic(hwnd) else width * height if width >= 200 and height >= 150 else 0
+            if area > best_area:
+                best, best_area = hwnd, area
+        return True
+
+    user32.EnumWindows(enum_proc(visit), 0)
+    return best
+
+
+def start(runtime: Path, *, scale: int = 100, preset: int = 0) -> None:
+    global _atexit_registered
+    if not available():
+        raise LiveError("Esta versão do programa não inclui o motor nativo do DLSS 5 ao vivo.")
+    if scale not in SCALES:
+        raise LiveError(f"Escala do modelo inválida: {scale}%.")
+    # A DLL é carregada num processo elevado: só o arquivo exato da NVIDIA (SHA-256 e assinatura), e ele
+    # fica travado contra troca da verificação até o motor parar.
+    runtime = runtime.resolve()
+    try:
+        _hold_runtime(runtime)
+        dlss5_neural.verify_runtime(runtime)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        _release_runtime()
+        raise LiveError(f"A {runtime.name} não passou na verificação: {error}") from error
+    try:
+        hwnd = find_game_window()
+        if hwnd is None:
+            raise LiveError("Abra o AION 2 antes de ligar o DLSS 5 ao vivo.")
+        data_dir = dlss_swapper.cache_dir().parent / "dlss5_live"
+        # O processo é elevado: um atalho de pasta plantado ali desviaria o log e os arquivos do modelo.
+        if data_dir.is_symlink() or data_dir.is_junction():
+            raise LiveError(f"A pasta {data_dir} é um atalho. Apague-a e tente de novo.")
+        data_dir.mkdir(parents=True, exist_ok=True)
+        result = _load_engine().av_start(str(runtime), str(data_dir), hwnd, scale, preset)
+    except OSError as error:
+        _release_runtime()
+        raise LiveError(f"Não foi possível ligar o DLSS 5 ao vivo: {error}") from error
+    except LiveError:
+        _release_runtime()
+        raise
+    if result == 1:
+        raise LiveError("O DLSS 5 ao vivo já está ligado.")
+    if result == 2:
+        _release_runtime()
+        raise LiveError("O motor do DLSS 5 recusou os argumentos.")
+    if not _atexit_registered:
+        atexit.register(stop)
+        _atexit_registered = True
+
+
+def stop() -> None:
+    if _engine is not None:
+        _engine.av_stop()
+    _release_runtime()
+
+
+def status() -> LiveStatus:
+    raw = _Status()  # zerado = parado
+    if _engine is not None:
+        _engine.av_status(ctypes.byref(raw))
+    state = _STATES[raw.state]
+    if state == "stopped":
+        message = "Desligado."
+    elif state == "starting":
+        message = "Iniciando: carregando o modelo DLSS 5 na GPU..."
+    elif state == "running":
+        message = (f"Ativo: imagem {raw.width}x{raw.height}, modelo {raw.model_width}x{raw.model_height}, "
+                   f"{raw.fps:.0f} quadros/s, {raw.frame_ms:.1f} ms por quadro.")
+    elif state == "waiting":
+        message = "Em espera: o AION 2 está minimizado, sem foco ou a captura veio preta."
+    elif state == "game_closed":
+        message = "Desligado: a janela do AION 2 foi fechada."
+    else:
+        reason = _FAILURES.get(raw.stage, "O DLSS 5 ao vivo falhou.")
+        message = f"{reason} (código 0x{raw.code:08X})"
+    return LiveStatus(state, message, raw.frames, raw.fps, raw.frame_ms,
+                      (raw.width, raw.height), (raw.model_width, raw.model_height))
+
+
+def is_active() -> bool:
+    return status().state in ("starting", "running", "waiting")

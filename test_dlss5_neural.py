@@ -47,22 +47,21 @@ class Dlss5NeuralTests(unittest.TestCase):
             patch.object(nr, "NR_SHA256", hashlib.sha256(payload).hexdigest()),
         ):
             root = Path(tmp)
-            env = nr.inspect_environment(game_root=root, drs_probe=_sample_drs_probe())
             target = root / nr.NR_FILENAME
             target.write_bytes(b"old")
             for field in ("REMIX_SHA256", "NR_SHA256"):
                 with patch.object(nr, field, "bad"), self.assertRaises(ValueError):
-                    nr.download_missing_runtime(env)
+                    nr.download_missing_runtime()
                 self.assertEqual(b"old", target.read_bytes())
             verify.side_effect = ValueError("assinatura")
             with self.assertRaisesRegex(ValueError, "assinatura"):
-                nr.download_missing_runtime(env)
+                nr.download_missing_runtime()
             self.assertEqual(b"old", target.read_bytes())
             verify.side_effect = None
-            self.assertEqual(payload, nr.download_missing_runtime(env).read_bytes())
+            self.assertEqual(payload, nr.download_missing_runtime().read_bytes())
             self.assertEqual([target], list(root.iterdir()))
             fetch.reset_mock()
-            self.assertEqual(target, nr.download_missing_runtime(env))
+            self.assertEqual(target, nr.download_missing_runtime())
             fetch.assert_not_called()
 
     def test_optiscaler_removal_deletes_only_manifest_files(self):
@@ -341,9 +340,6 @@ class Dlss5NeuralTests(unittest.TestCase):
                     drs_probe=_sample_drs_probe(),
                 )
             self.assertTrue(nr.evaluate_method_support("preset_a", "in_game", env_3108)[0])
-            with patch.object(nr.urllib.request, "urlopen") as fetch, self.assertRaisesRegex(ValueError, "já possui"):
-                nr.download_missing_runtime(env_3108)
-            fetch.assert_not_called()
             ok_b_old, why_b_old = nr.evaluate_method_support("preset_b", "in_game", env_3108)
             self.assertFalse(ok_b_old)
             self.assertIn("310.9.16.0", why_b_old)

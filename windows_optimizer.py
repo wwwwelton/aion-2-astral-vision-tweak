@@ -737,10 +737,7 @@ def _build_focus_launch_args(base_dir: Path) -> list[str]:
         base_dir.mkdir(parents=True, exist_ok=True)
         if src != dst:
             try:
-                if any(src.parent.glob("python3*.dll")):
-                    shutil.copytree(src.parent, base_dir, dirs_exist_ok=True)
-                else:
-                    shutil.copy2(src, dst)
+                shutil.copy2(src, dst)
             except OSError:
                 dst = src
         return [str(dst), "--focus-boost", "--hidden"]

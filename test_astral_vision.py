@@ -849,6 +849,25 @@ class NewProfilesAndModernTui(unittest.TestCase):
                 self.assertEqual("HOME", av.read_key())
                 self.assertEqual("END", av.read_key())
 
+    def test_prune_old_runtimes_only_touches_older_versions_in_the_onefile_layout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder) / "AstralVision" / "runtime"
+            old, current, newer = runtime / "1.0.81.0", runtime / "1.0.82.0", runtime / "1.0.100.0"
+            others = [Path(folder) / "Other" / "runtime", Path(folder) / "AstralVision" / "bin"]
+            for path in (old, current, newer, *(base / name for base in others for name in ("1.0.1.0", "1.0.2.0"))):
+                path.mkdir(parents=True)
+                (path / "file").write_text("x")
+            (runtime / "stray.txt").write_text("x")
+
+            av.prune_old_runtimes(current)
+            for base in others:
+                av.prune_old_runtimes(base / "1.0.2.0")
+
+            self.assertEqual(["1.0.100.0", "1.0.82.0", "stray.txt"], sorted(p.name for p in runtime.iterdir()))
+            self.assertTrue((current / "file").exists())
+            for base in others:
+                self.assertTrue((base / "1.0.1.0" / "file").exists())
+
     def test_steam_launch_options_tip_covers_weak_and_xeon_cpus(self):
         tip = av.TIPS["Steam Launch Options"]
         for expected in ("-nothreadtimeout", "-AsyncLoadingThread", "-foregroundworkers=",

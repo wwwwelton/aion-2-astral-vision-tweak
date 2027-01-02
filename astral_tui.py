@@ -31,6 +31,7 @@ from textual.widgets import (
 from textual.widgets.selection_list import Selection
 
 import astral_vision as core
+import dlss5_live
 import dlss5_neural
 import dlss_profiles
 import dlss_swapper
@@ -76,6 +77,8 @@ FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
 DLSS5_NEURAL_PRESET_CHOICES = [(spec.label, key) for key, spec in dlss5_neural.NEURAL_PRESETS.items()]
+DLSS5_LIVE_SCALE_CHOICES = [(f"Modelo em {scale}% da resolução", scale) for scale in dlss5_live.SCALES]
+DLSS5_LIVE_MODEL_CHOICES = [(label, value) for value, label in dlss5_live.MODELS.items()]
 DLSS5_NEURAL_METHOD_CHOICES = [(label, key) for key, label in dlss5_neural.APPLICATION_METHODS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
@@ -351,6 +354,11 @@ class AstralApp(App[None]):
     #dlss5-neural-desc, #dlss5-neural-compat { color: $foreground-muted; margin-top: 0; }
     #dlss5-neural-method-hint { margin-top: 0; margin-bottom: 0; }
     #dlss5-neural-result { margin-top: 0; }
+    #dlss5-live-heading { margin-top: 1; color: $secondary; text-style: bold; }
+    #dlss5-live-warning { color: $warning; }
+    #dlss5-live-scale { width: 34; margin-right: 1; }
+    #dlss5-live-model { width: 28; margin-right: 1; }
+    #dlss5-live-status { margin-top: 0; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
     #box-engine-upscaler, #box-drv-dlss45 { height: auto; }
@@ -425,6 +433,8 @@ class AstralApp(App[None]):
         self._upscaler_family: str = "all"
         self._neural_env: dlss5_neural.NeuralEnvironment | None = None
         self._neural_busy: bool = False
+        self._live_busy = False
+        self._live_error: str | None = None
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -586,6 +596,35 @@ class AstralApp(App[None]):
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Verificar compatibilidade", id="dlss5-neural-refresh", compact=True)
                                     yield Button("Baixar DLL (531 MiB)", id="dlss5-neural-download", compact=True)
+                                yield Static(
+                                    "DLSS 5 ao vivo (sem OptiScaler): o modelo roda por fora, sobre a imagem do jogo. "
+                                    "Nada é gravado na pasta do AION 2 nem carregado dentro dele.",
+                                    id="dlss5-live-heading",
+                                )
+                                yield Static(
+                                    "Risco NCGuard: o Astral captura a janela do jogo e desenha outra por cima dela, o mesmo "
+                                    "tipo de janela que programas de trapaça usam. A NCSOFT não autoriza este recurso e pune "
+                                    "\"programas não autorizados\" com banimento permanente. Use por sua conta. "
+                                    "Custa FPS e acrescenta atraso na imagem.",
+                                    id="dlss5-live-warning",
+                                )
+                                with Horizontal(classes="toolbar"):
+                                    yield Select(
+                                        DLSS5_LIVE_MODEL_CHOICES,
+                                        value=1,
+                                        id="dlss5-live-model",
+                                        allow_blank=False,
+                                    )
+                                    yield Select(
+                                        DLSS5_LIVE_SCALE_CHOICES,
+                                        value=50,
+                                        id="dlss5-live-scale",
+                                        allow_blank=False,
+                                    )
+                                with Horizontal(classes="toolbar"):
+                                    yield Button("Ligar DLSS 5 ao vivo", id="dlss5-live-toggle",
+                                                 compact=True, variant="success")
+                                yield Static(id="dlss5-live-status")
                                 # Só aparece se a v1.0.80 deixou o OptiScaler na pasta do jogo.
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Remover OptiScaler do jogo", id="dlss5-neural-uninstall",
@@ -678,6 +717,8 @@ class AstralApp(App[None]):
         self._refresh_neural_ui()
         self._update_focus_boost_ui()
         self.set_interval(2.0, self._update_focus_boost_ui)
+        self._refresh_live_ui()
+        self.set_interval(1.0, self._refresh_live_ui)
         self._refresh(refresh_heavy=True)
         if self.first_message:
             self.notify(self.first_message)
@@ -685,6 +726,62 @@ class AstralApp(App[None]):
             self.notify(problem, severity="warning")
         self._start_signature_worker(prompt_first_run=True)
         self._start_update_check(silent=True)
+
+    def on_unmount(self) -> None:
+        dlss5_live.stop()
+
+    def _refresh_live_ui(self) -> None:
+        if not self.is_running:
+            return
+        status = dlss5_live.status()
+        available = dlss5_live.available()
+        message = status.message
+        style = {"running": GREEN, "starting": YELLOW, "waiting": YELLOW, "failed": RED}.get(status.state, MUTED)
+        if self._live_error and not dlss5_live.is_active():
+            message, style = self._live_error, RED
+        elif not available:
+            message, style = "Motor nativo ausente nesta execução. Use o AstralVision.exe.", MUTED
+        # screen_stack[0]: o temporizador continua rodando com um modal aberto por cima.
+        screen = self.screen_stack[0]
+        screen.query_one("#dlss5-live-status", Static).update(Text(message, style=style))
+        button = screen.query_one("#dlss5-live-toggle", Button)
+        button.label = "Desligar DLSS 5 ao vivo" if dlss5_live.is_active() else "Ligar DLSS 5 ao vivo"
+        button.disabled = self._live_busy or not available
+
+    @on(Button.Pressed, "#dlss5-live-toggle")
+    def on_dlss5_live_toggle(self) -> None:
+        if self._live_busy:
+            return
+        self._live_busy = True
+        self._live_error = None
+        self._refresh_live_ui()
+        scale = self.query_one("#dlss5-live-scale", Select).value
+        preset = self.query_one("#dlss5-live-model", Select).value
+
+        def work() -> None:
+            error = None
+            try:
+                if dlss5_live.is_active():
+                    dlss5_live.stop()
+                else:
+                    runtime = dlss5_live.runtime_path()
+                    if runtime is None:
+                        error = "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
+                    else:
+                        dlss5_live.start(runtime, scale=scale, preset=preset)
+            except (dlss5_live.LiveError, OSError) as exc:
+                error = str(exc)
+            if self.is_running:
+                self.call_from_thread(self._finish_live_action, error)
+
+        self.run_worker(work, thread=True)
+
+    def _finish_live_action(self, error: str | None) -> None:
+        self._live_busy = False
+        self._live_error = error
+        self._refresh_live_ui()
+        if error:
+            self.notify(error, severity="error", markup=False)
 
     def _update_focus_boost_ui(self) -> None:
         if not self.is_running:
@@ -1261,11 +1358,10 @@ class AstralApp(App[None]):
 
         env = self._neural_env
         download = self.query_one("#dlss5-neural-download", Button)
-        download.display = bool(env and not env.native_dlssnr_path and not env.win64_dlssnr_path)
+        # O DLSS 5 ao vivo usa a cópia do cache mesmo quando o jogo já tem a DLL.
         download.disabled = self._neural_busy
-        if download.display:
-            cached = (dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME).is_file()
-            download.label = "Verificar DLL em cache" if cached else "Baixar DLL (531 MiB)"
+        cached = (dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME).is_file()
+        download.label = "Verificar DLL em cache" if cached else "Baixar DLL (531 MiB)"
         remove = self.query_one("#dlss5-neural-uninstall", Button)
         remove.display = bool(env and env.optiscaler_managed)
         remove.disabled = self._neural_busy
@@ -1337,7 +1433,7 @@ class AstralApp(App[None]):
         def work() -> None:
             env = self._inspect_neural_env_sync()
             try:
-                path = dlss5_neural.download_missing_runtime(env)
+                path = dlss5_neural.download_missing_runtime()
             except (OSError, ValueError) as error:
                 message = f"Falha no download neural: {error}"
                 failed = True
