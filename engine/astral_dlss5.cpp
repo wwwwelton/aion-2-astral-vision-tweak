@@ -407,9 +407,23 @@ float4 ComposePS(Screen i) : SV_Target {
         float3 change = result - given;
         // B.x = 2: a captura é mais nova do que a imagem que o modelo tratou. Onde as duas já não batem
         // (algo se moveu), a mudança do modelo não entra: ficaria um fantasma no lugar antigo.
+        // Vale a maior diferença da vizinhança (A.xy = distância): só com o próprio ponto, a borda de
+        // quem se moveu deixava um contorno onde a cor nova parecia com a antiga.
         if (B.x == 2) {
-            float3 gap = abs(now - given);
-            change *= 1 - saturate((max(gap.r, max(gap.g, gap.b)) - 0.08) * 8);
+            static const float2 kTaps[5] = {float2(0, 0), float2(1, 1), float2(-1, 1), float2(1, -1), float2(-1, -1)};
+            float gap = 0;
+            float3 lo = 1, hi = 0;
+            for (int k = 0; k < 5; ++k) {
+                float2 uv = i.uv + kTaps[k] * A.xy;
+                float3 was = T1.SampleLevel(Lin, uv, 0).rgb, d = abs(T0.SampleLevel(Lin, uv, 0).rgb - was);
+                gap = max(gap, max(d.r, max(d.g, d.b)));
+                lo = min(lo, was);
+                hi = max(hi, was);
+            }
+            // O modelo junta vários quadros e às vezes devolve o rastro de algo que já saiu dali (um número
+            // de dano, um aviso): o resultado não pode fugir muito das cores que a vizinhança tinha na entrada.
+            change = clamp(result, lo - A.z, hi + A.z) - given;
+            change *= 1 - saturate((gap - 0.08) * 8);
         }
         result = saturate(now + change);
     }
@@ -790,7 +804,9 @@ struct Engine {
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(index);
         D3D12_VIEWPORT viewport{0, 0, float(w), float(h), 0, 1};
         D3D12_RECT scissor{0, 0, LONG(w), LONG(h)};
-        const uint32_t constants[8] = {0, 0, 0, 0, 2u, 0, 0, 0};
+        const float reach[3] = {1.5f / nw, 1.5f / nh, 0.12f};  // um ponto e meio do modelo para cada lado; folga do rastro
+        uint32_t constants[8] = {0, 0, 0, 0, 2u, 0, 0, 0};
+        memcpy(constants, reach, sizeof(reach));
         ID3D12DescriptorHeap* heaps[] = {heap.get()};
         list2->SetDescriptorHeaps(1, heaps);
         list2->SetGraphicsRootSignature(root.get());
@@ -1473,7 +1489,7 @@ struct Engine {
 
     void Loop() {
         if (!InitGpu() || !InitNgx() || !InitOverlay() || !InitCapture()) return;
-        ULONGLONG last_front = 0, last_frame = GetTickCount64(), second_start = last_frame, report_start = last_frame;
+        ULONGLONG last_front = 0, last_frame = GetTickCount64(), second_start = last_frame, report_start = last_frame, last_done = last_frame;
         LARGE_INTEGER frequency;
         QueryPerformanceFrequency(&frequency);
         tick_ms = 1000.0 / double(frequency.QuadPart);
@@ -1525,6 +1541,8 @@ struct Engine {
             HANDLE handles[2] = {frame_event, stop};
             if (MsgWaitForMultipleObjects(2, handles, FALSE, 100, QS_ALLINPUT) != WAIT_OBJECT_0) continue;
             if (!TakeFrame(origin)) continue;
+            // Mede a espera entre um quadro e o próximo; um quadro do modelo pode levar mais que isso sozinho.
+            const bool resumed = GetTickCount64() - last_done > 2000;
             LARGE_INTEGER before, after;
             QueryPerformanceCounter(&before);
             if (!Frame()) return;
@@ -1538,7 +1556,8 @@ struct Engine {
             RECT rect{origin.x, origin.y, origin.x + LONG(w), origin.y + LONG(h)};
             Place(rect);
 
-            if (GetTickCount64() - second_start > 2000) {  // voltou de uma espera: a contagem recomeça
+            last_done = GetTickCount64();
+            if (resumed) {  // voltou de uma espera: a contagem recomeça
                 second_start = report_start = GetTickCount64();
                 second_ms = report_ms = report_gpu = 0;
                 second_frames = second_shown = report_frames = report_shown = 0;

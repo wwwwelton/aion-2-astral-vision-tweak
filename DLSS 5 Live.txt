@@ -1,0 +1,11 @@
+Game side of DLSS 5 live: the overlay only sees the final image, so the game should not spend GPU on
+frames the monitor never shows, nor add screen effects that confuse the model and leave trails.
+Caps the game at 60 rendered frames per second and turns off motion blur, film grain and color fringe.
+Raise t.MaxFPS to your monitor's refresh rate if it is above 60 Hz. Needs a game restart.
+
+t.MaxFPS=60
+r.MotionBlurQuality=0
+r.FilmGrain=0
+r.SceneColorFringeQuality=0
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3

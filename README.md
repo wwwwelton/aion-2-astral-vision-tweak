@@ -330,6 +330,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `J` | [Foliage Reflections.txt](Foliage%20Reflections.txt) | Zera limite de roughness em reflexos dedicados da vegetação |
 | `K` | [Crowd Shadows.txt](Crowd%20Shadows.txt) | Retira geometria não Nanite das *coarse pages* de sombra (pode reduzir sombras na neblina) |
 | `TX` | [Sharp Textures.txt](Sharp%20Textures.txt) | Texturas mais nítidas: filtro anisotrópico 16x (`r.MaxAnisotropy`, `r.VT.MaxAnisotropy`) e sem viés de mip. Não mexe no pool de memória de texturas |
+| `D5` | [DLSS 5 Live.txt](DLSS%205%20Live.txt) | Lado do jogo do [DLSS 5 ao vivo](#dlss-5-ao-vivo): limita o jogo a 60 quadros renderizados por segundo (`t.MaxFPS=60`) e desliga borrão de movimento, granulação e franja de cor, para sobrar GPU para o modelo e diminuir rastros. Em monitor acima de 60 Hz, suba o `t.MaxFPS` no arquivo |
 | `O` | [Extended Distance.txt](Extended%20Distance.txt) | Força `r.ViewDistanceScale=10` (alto custo de CPU/GPU; `T` tem prioridade se ambos estiverem ligados) |
 | `T` | [Distance View Low.txt](Distance%20View%20Low.txt) | Reduz alcance de players, mobs, objetos, vegetação, luzes e decalques (**pode ocultar indicadores de combate**; vence `O`) |
 | `N` | Sem arquivo (interna) | **Memória pelo jogo/original:** remove overrides de pools/streaming dos perfis e devolve controle ao backup original |

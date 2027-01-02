@@ -134,6 +134,7 @@ OPTION_FILES = (
     ("J", "Foliage Reflections.txt", "Reflexos mais leves na vegetação"),
     ("K", "Crowd Shadows.txt", "Sombras mais leves em multidões"),
     ("TX", "Sharp Textures.txt", "Texturas mais nítidas (filtro anisotrópico 16x)"),
+    ("D5", "DLSS 5 Live.txt", "Jogo preparado para o DLSS 5 ao vivo (60 FPS, sem borrão de movimento)"),
     ("O", "Extended Distance.txt", "Ver muito mais longe (10x — pesado)"),
     ("T", "Distance View Low.txt", "Reduzir distância de visão (+FPS)"),
     ("X", "Experimental.txt", "Menos travadas usando mais memória (8 GB+ VRAM)"),

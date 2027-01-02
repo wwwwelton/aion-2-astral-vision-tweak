@@ -117,6 +117,7 @@ OPTION_FRIENDLY_HELP = {
     "J": "Simplifica reflexos em folhas e arbustos para ganhar FPS.",
     "K": "Reduz sombras distantes em multidões para aliviar FPS em eventos/PvP.",
     "TX": "Deixa as texturas mais nítidas vistas de lado e ao longe (filtro 16x). Custo pequeno de GPU.",
+    "D5": "Limita o jogo a 60 FPS e tira borrão de movimento e granulação: sobra GPU para o DLSS 5 ao vivo.",
     "O": "Aumenta bastante o alcance de visão (10x). Pesado em PCs fracos.",
     "T": "Diminui o alcance de visão para ganhar FPS (pode esconder detalhes ao longe).",
     "X": "Usa mais memória de vídeo (recomendado 8 GB+) para diminuir travadas.",

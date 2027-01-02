@@ -27,7 +27,7 @@ LATEST_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ZIP_ASSET_NAME = "AstralVision.zip"
 ASSET_NAME = "AstralVision.exe"
 RELEASE_CERT_THUMBPRINT = "C9DED1BED29518F899115B0DB13A5FE46A25DDEA"
-DEFAULT_VERSION = "1.0.87"
+DEFAULT_VERSION = "1.0.88"
 HTTP_TIMEOUT = 20
 ALLOWED_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 

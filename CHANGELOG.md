@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.88 (02/01/2027)
+
+- **Anti-fantasma mais forte no DLSS 5 ao vivo.** Com a caixa **Acompanhar os quadros do jogo** marcada, o efeito do modelo agora sai também em volta de tudo que se moveu desde o quadro que o modelo tratou, e não só no ponto exato. O resultado do modelo também fica preso às cores que a vizinhança tinha na entrada, para não trazer de volta o rastro de um número de dano ou aviso que já saiu dali.
+- **Nova opção `D5`: jogo preparado para o DLSS 5 ao vivo.** Limita o AION 2 a 60 quadros renderizados por segundo e desliga borrão de movimento, granulação e franja de cor. Medido numa área pesada em 3840×2160 na RTX 5070, com o jogo sem limite: o modelo em Qualidade máxima levou cerca de 3 segundos por quadro, porque o jogo ocupa a GPU inteira. O ganho da opção ainda não foi medido; vale depois de reiniciar o jogo.
+- **Correção:** com o modelo levando mais de 2 segundos por quadro, a tela do Astral mostrava 0 quadros/s e o registro ficava sem a linha de desempenho.
+
+---
+
 ## v1.0.87 (02/01/2027)
 
 - **Overlay ligado aos quadros do jogo.** A geração de quadros própria do Astral saiu: borrava a imagem. No lugar, com a caixa **Acompanhar os quadros do jogo** marcada (padrão), cada quadro que o jogo mostra vai à tela na hora, inclusive os que o gerador de quadros do próprio jogo cria, somado ao efeito do último quadro que o modelo terminou. Testado dentro do AION 2 em 3840×2160 na RTX 5070: Qualidade máxima do DLSS 5 mostra cerca de 53 quadros por segundo com o modelo a 6 (sem a caixa, só os 6 do modelo iriam à tela), e Equilibrado mostra 60 com o modelo a 21, sem borrão. Onde algo se moveu desde o quadro do modelo, o efeito não entra, para não deixar fantasma.
