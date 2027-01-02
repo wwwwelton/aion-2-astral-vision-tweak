@@ -7,21 +7,26 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import shutil
 import subprocess
 import sys
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
 import dlss5_neural
 import dlss_swapper
-from windows_optimizer import GAME_EXES
+import updater
+import windows_optimizer
 
 ENGINE_FILE = "astral_nvngx.dll"
-SCALES = (100, 75, 50)  # resolução do modelo, em % da imagem
-# Valor que o runtime da NVIDIA recebe -> nome na tela. O A custa mais que o dobro do B.
-MODELS = {1: "Modelo A (qualidade)", 2: "Modelo B (mais leve)"}
-
+# Início automático: um processo de segundo plano, registrado no logon do Windows, liga o motor sempre que
+# o AION 2 abre. Roda de uma cópia própria do .exe, que a atualização do Astral não precisa trocar em uso.
+AUTO_TASK = "AstralVisionDlss5Live"
+AUTO_EXE = "AstralVisionDlss5.exe"
+_AUTO_MUTEX = "Local\\AstralVisionDlss5Live"     # existe enquanto o processo de segundo plano está vivo
+_AUTO_STOP = "Local\\AstralVisionDlss5LiveStop"  # evento que pede para ele sair
 _STATES = ("stopped", "starting", "running", "waiting", "failed", "game_closed")
 
 _FAILURES = {
@@ -39,11 +44,33 @@ _FAILURES = {
 
 _engine = None
 _atexit_registered = False
+_is_daemon = False  # este processo é o do início automático
 _runtime_hold = None  # handle que impede trocar a DLL da NVIDIA enquanto o motor a usa
 
 
 class LiveError(Exception):
     """Falha ao ligar o DLSS 5 ao vivo; a mensagem já está pronta para exibir."""
+
+
+class GameWindowMissing(LiveError):
+    """A janela do AION 2 não foi encontrada."""
+
+
+@dataclass(frozen=True)
+class LivePreset:
+    label: str   # texto do seletor
+    model: int   # 1 = modelo A (qualidade), 2 = modelo B (mais leve)
+    scale: int   # resolução do modelo, em % da imagem
+
+
+PRESETS: dict[str, LivePreset] = {
+    "ultra_performance": LivePreset("Ultra desempenho (modelo B em 33%)", 2, 33),
+    "performance": LivePreset("Desempenho (modelo B em 50%)", 2, 50),
+    "balanced": LivePreset("Equilibrado (modelo A em 50%)", 1, 50),
+    "quality": LivePreset("Qualidade (modelo A em 75%)", 1, 75),
+    "ultra_quality": LivePreset("Qualidade máxima (modelo A em 100%)", 1, 100),
+}
+DEFAULT_PRESET = "performance"
 
 
 @dataclass(frozen=True)
@@ -101,7 +128,8 @@ def _load_engine():
     if _engine is None:
         # 0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32: as dependências do motor só vêm do System32.
         engine = ctypes.CDLL(str(engine_path()), winmode=0x800)
-        engine.av_start.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+        engine.av_start.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                                   ctypes.c_int)
         engine.av_start.restype = ctypes.c_int
         engine.av_stop.argtypes = ()
         engine.av_stop.restype = None
@@ -131,7 +159,7 @@ def _game_pids() -> set[int]:
     try:
         found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while found:
-            if entry.szExeFile.lower() in GAME_EXES:
+            if entry.szExeFile.lower() in windows_optimizer.GAME_EXES:
                 pids.add(entry.th32ProcessID)
             found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
@@ -204,12 +232,29 @@ def find_game_window() -> int | None:
     return best
 
 
-def start(runtime: Path, *, scale: int = 100, preset: int = 0) -> None:
+def _data_dir() -> Path:
+    """Pasta do log do motor e do estado do início automático."""
+    path = dlss_swapper.cache_dir().parent / "dlss5_live"
+    # O processo é elevado: um atalho de pasta plantado ali desviaria o log e os arquivos do modelo.
+    if path.is_symlink() or path.is_junction():
+        raise LiveError(f"A pasta {path} é um atalho. Apague-a e tente de novo.")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _preset(key: str) -> LivePreset:
+    if key not in PRESETS:
+        raise LiveError(f"Predefinição inválida: {key}.")
+    return PRESETS[key]
+
+
+def start(runtime: Path, preset: str = DEFAULT_PRESET, frame_gen: bool = False) -> None:
     global _atexit_registered
     if not available():
         raise LiveError("Esta versão do programa não inclui o motor nativo do DLSS 5 ao vivo.")
-    if scale not in SCALES:
-        raise LiveError(f"Escala do modelo inválida: {scale}%.")
+    if not _is_daemon and auto_message():
+        raise LiveError("O início automático já cuida do DLSS 5 ao vivo. Desative-o para ligar por aqui.")
+    chosen = _preset(preset)
     # A DLL é carregada num processo elevado: só o arquivo exato da NVIDIA (SHA-256 e assinatura), e ele
     # fica travado contra troca da verificação até o motor parar.
     runtime = runtime.resolve()
@@ -222,13 +267,9 @@ def start(runtime: Path, *, scale: int = 100, preset: int = 0) -> None:
     try:
         hwnd = find_game_window()
         if hwnd is None:
-            raise LiveError("Abra o AION 2 antes de ligar o DLSS 5 ao vivo.")
-        data_dir = dlss_swapper.cache_dir().parent / "dlss5_live"
-        # O processo é elevado: um atalho de pasta plantado ali desviaria o log e os arquivos do modelo.
-        if data_dir.is_symlink() or data_dir.is_junction():
-            raise LiveError(f"A pasta {data_dir} é um atalho. Apague-a e tente de novo.")
-        data_dir.mkdir(parents=True, exist_ok=True)
-        result = _load_engine().av_start(str(runtime), str(data_dir), hwnd, scale, preset)
+            raise GameWindowMissing("Abra o AION 2 antes de ligar o DLSS 5 ao vivo.")
+        result = _load_engine().av_start(str(runtime), str(_data_dir()), hwnd, chosen.scale, chosen.model,
+                                         int(frame_gen))
     except OSError as error:
         _release_runtime()
         raise LiveError(f"Não foi possível ligar o DLSS 5 ao vivo: {error}") from error

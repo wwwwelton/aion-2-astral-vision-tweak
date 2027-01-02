@@ -635,17 +635,17 @@ def _write_focus_status(base_dir: Path, *, running: bool, boost_active: bool, st
     focus_status_path(base_dir).write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _has_scheduled_focus_task() -> bool:
+def _has_scheduled_task(task_name: str = RUN_STARTUP_NAME) -> bool:
     if sys.platform != "win32":
         return False
     try:
-        res = _run_cmd(["schtasks", "/query", "/tn", RUN_STARTUP_NAME])
+        res = _run_cmd(["schtasks", "/query", "/tn", task_name])
         return res.returncode == 0
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-def _register_scheduled_focus_task(cmd_args: list[str]) -> bool:
+def _register_scheduled_task(cmd_args: list[str], task_name: str = RUN_STARTUP_NAME) -> bool:
     """Registra tarefa de logon com RunLevel Highest (compatível com .exe que exige UAC)."""
     if sys.platform != "win32" or not cmd_args:
         return False
@@ -653,26 +653,27 @@ def _register_scheduled_focus_task(cmd_args: list[str]) -> bool:
     arg_str = subprocess.list2cmdline(cmd_args[1:]) if len(cmd_args) > 1 else ""
     ps_exe = exe.replace("'", "''")
     ps_arg = arg_str.replace("'", "''")
+    ps_name = task_name.replace("'", "''")
     script = (
         f"$a = New-ScheduledTaskAction -Execute '{ps_exe}' -Argument '{ps_arg}';"
         "$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
         "$p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest;"
         "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
-        "-ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew;"
-        f"Register-ScheduledTask -TaskName '{RUN_STARTUP_NAME}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null"
+        "-ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -Priority 4;"
+        f"Register-ScheduledTask -TaskName '{ps_name}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null"
     )
     try:
         return _run_cmd(["powershell", "-NoProfile", "-Command", script], timeout=15).returncode == 0
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-def _unregister_scheduled_focus_task() -> None:
+def _unregister_scheduled_task(task_name: str = RUN_STARTUP_NAME) -> None:
     if sys.platform != "win32":
         return
     try:
-        _run_cmd(["schtasks", "/delete", "/tn", RUN_STARTUP_NAME, "/f"])
-    except OSError:
+        _run_cmd(["schtasks", "/delete", "/tn", task_name, "/f"])
+    except (OSError, subprocess.TimeoutExpired):
         pass
 
 
@@ -680,7 +681,7 @@ def focus_boost_service_status(base_dir: Path | None = None) -> dict:
     """Retorna estado real do serviço em segundo plano + registro de Startup (Task Scheduler ou Run)."""
     bdir = base_dir or app_data_dir()
     startup_ex, startup_cmd, _ = reg_read("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
-    task_installed = _has_scheduled_focus_task()
+    task_installed = _has_scheduled_task()
     pid: int | None = None
     running = False
     pfile = focus_pid_path(bdir)
@@ -762,7 +763,7 @@ def install_focus_boost_service(base_dir: Path | None = None) -> str:
 
     cmd_args = _build_focus_launch_args(bdir)
     used_scheduler = False
-    if is_admin() and _register_scheduled_focus_task(cmd_args):
+    if is_admin() and _register_scheduled_task(cmd_args):
         # Remove entrada HKCU\Run obsoleta (o Windows bloqueia .exe com UAC na chave Run)
         reg_delete("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
         startup_label = "Agendador de Tarefas (logon)"
@@ -815,7 +816,7 @@ def uninstall_focus_boost_service(base_dir: Path | None = None) -> str:
         raise OSError("Serviço de Monitor de Foco disponível apenas no Windows.")
     bdir = base_dir or app_data_dir()
     reg_delete("HKCU", RUN_STARTUP_KEY, RUN_STARTUP_NAME)
-    _unregister_scheduled_focus_task()
+    _unregister_scheduled_task()
     st = focus_boost_service_status(bdir)
     if st["running"] and st["pid"]:
         bdir.mkdir(parents=True, exist_ok=True)

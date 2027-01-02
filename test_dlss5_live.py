@@ -1,6 +1,10 @@
 """Testes do DLSS 5 ao vivo (dlss5_live) com um motor falso, sem GPU nem jogo."""
+import sys
 import tempfile
+import threading
+import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -39,6 +43,7 @@ class Dlss5LiveTests(unittest.TestCase):
         self._patch(live, "_hold_runtime")
         self._patch(live.dlss_swapper, "cache_dir", return_value=self.cache)
         self._patch(live.atexit, "register")
+        self._patch(live, "auto_message", return_value="")  # o início automático real do PC não interfere
         self._patch(live, "_engine", new=self.engine)
         self._patch(live, "_atexit_registered", new=False)
 
@@ -62,10 +67,19 @@ class Dlss5LiveTests(unittest.TestCase):
         self.assertIn("(código 0x00000005)", live.status().message)
 
     def test_start_passes_arguments(self):
-        live.start(self.runtime, scale=75, preset=2)
+        live.start(self.runtime, "quality")
         data_dir = self.root / "dlss5_live"
         self.assertTrue(data_dir.is_dir())
-        self.assertEqual([(str(self.runtime.resolve()), str(data_dir), 1234, 75, 2)], self.engine.started)
+        self.assertEqual([(str(self.runtime.resolve()), str(data_dir), 1234, 75, 1, 0)], self.engine.started)
+
+    def test_start_default_and_unknown_preset(self):
+        with self.assertRaises(live.LiveError):
+            live.start(self.runtime, "inexistente")
+        self.assertEqual([], self.engine.started)
+        live.start(self.runtime)
+        self.assertEqual((50, 2), self.engine.started[0][3:5])
+        live.start(self.runtime, frame_gen=True)
+        self.assertEqual(1, self.engine.started[1][5])
 
     def test_start_errors(self):
         self.available.return_value = False
