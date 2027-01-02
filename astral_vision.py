@@ -33,6 +33,7 @@ import profile_bundle
 import config_lock
 import updater
 import windows_optimizer
+import dlss5_live
 
 APP = "Astral Vision"
 INI_NAME = "Engine.ini"
@@ -1503,6 +1504,9 @@ Ligar DLSS 5 ao vivo (quadro 4): sem OptiScaler, não grava na pasta do AION 2 n
 O Astral captura a janela, roda o modelo DLSS 5 da NVIDIA em cada quadro e mostra numa janela por cima.
 Exige RTX 50 e a DLL de Baixar DLL (531 MiB); custa FPS e adiciona atraso. O NCGuard pode achar
 suspeita uma janela desenhada sobre o jogo: use por sua conta e risco.
+Há presets prontos, de 'Ultra desempenho' a 'Qualidade máxima'.
+'Ligar sozinho com o AION 2': processo de fundo no logon liga o DLSS 5 ao vivo quando o jogo abre,
+mesmo com o Astral fechado. 'Desativar início automático' remove esse processo.
 A aba [F3] consulta módulos carregados pelo jogo, não os arquivos em disco.
 - Upscaler SR (A–M) e Frame Gen (A–C) são configurados separadamente em Aplicar INI / Driver / Replace.
 - O seletor 'Preset neural DLSS 5' (NGX Feature 18, separado de SR/RR/FG) permite configurar
@@ -2171,6 +2175,11 @@ def main() -> int:
     parser.add_argument("--win-revert", action="store_true", help="Reverte o backup de otimizações do Windows (requer Admin)")
     parser.add_argument("--win-result", help=argparse.SUPPRESS)
     parser.add_argument("--focus-boost", action="store_true", help="Monitora o foco do AION 2 e aplica energia máxima CPU+GPU")
+    parser.add_argument("--dlss5-live", action="store_true", help="Liga o DLSS 5 ao vivo sempre que o AION 2 abrir (fica em segundo plano)")
+    parser.add_argument("--dlss5-preset", choices=list(dlss5_live.PRESETS), default=dlss5_live.DEFAULT_PRESET,
+                        help="Preset do DLSS 5 ao vivo")
+    parser.add_argument("--dlss5-fg", action="store_true",
+                        help="com --dlss5-live: gera um quadro intermediário entre os quadros do modelo")
     parser.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-focus-boost", action="store_true", help="Instala e inicia o Monitor de Foco no Startup do Windows")
     parser.add_argument("--uninstall-focus-boost", action="store_true", help="Para e remove o Monitor de Foco do Startup do Windows")
@@ -2256,6 +2265,8 @@ def main() -> int:
         except Exception as error:
             print(f"Erro: {error}", file=sys.stderr)
             return 1
+    if args.dlss5_live:
+        return dlss5_live.run_daemon(args.dlss5_preset, frame_gen=args.dlss5_fg, hidden=args.hidden)
     if args.focus_boost:
         def _log_change(_active: bool, status: str) -> None:
             if not args.hidden:

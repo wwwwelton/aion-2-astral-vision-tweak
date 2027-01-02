@@ -405,16 +405,24 @@ float4 ComposePS(Screen i) : SV_Target {
         result = saturate(T0.SampleLevel(Pt, i.uv, 0).rgb + result - T1.SampleLevel(Lin, i.uv, 0).rgb);
     return float4(result, 1);
 }
+
+// Quadro gerado, a meio caminho entre dois quadros do modelo: T0 = o mais novo, T1 = o anterior,
+// T2 = movimento do novo para o anterior. A.xy = metade do movimento, em fração da imagem.
+float4 InterpPS(Screen i) : SV_Target {
+    float2 half_way = T2.SampleLevel(Lin, i.uv, 0).xy * A.xy;
+    return float4(0.5 * (T0.SampleLevel(Lin, i.uv - half_way, 0).rgb + T1.SampleLevel(Lin, i.uv + half_way, 0).rgb), 1);
+}
 )hlsl";
 
-enum Pso { kPrepare, kZero, kLuma, kDown, kDiff, kSearch, kRefine, kMedian, kFinish, kComputeCount, kCompose = kComputeCount, kPsoCount };
+enum Pso { kPrepare, kZero, kLuma, kDown, kDiff, kSearch, kRefine, kMedian, kFinish, kComputeCount, kCompose = kComputeCount, kInterp, kPsoCount };
 const char* const kEntries[kComputeCount] = {"Prepare", "Zero", "Luma", "Down", "Diff", "Search", "Refine", "Median", "Finish"};
 
 constexpr int kLevels = 4;   // níveis da pirâmide de movimento
 constexpr int kPerPass = 5;  // 4 texturas de leitura + 1 de escrita por passe
 enum Pass {
     pPrepare, pZeroColor, pZeroMotion, pLuma, pDown1, pDown2, pDown3, pDiff, pSearch,
-    pRefine0, pRefine1, pRefine2, pMedian, pFinish, pCompose, pCount
+    pRefine0, pRefine1, pRefine2, pMedian, pFinish, pCompose,
+    pInterp0, pInterp1, pInterp2, pShow0, pShow1, pShow2, pCount
 };
 
 constexpr float kStillBonus = 0.004f;   // cerca de 1/255: abaixo disso é ruído, fica parado
@@ -511,6 +519,7 @@ bool AllowFastUpdates(Session&, long) { return false; }
 struct Latest {
     std::mutex mu;
     wgc::Direct3D11CaptureFrame frame{nullptr};
+    std::atomic<unsigned> arrived{0};  // quadros que a captura entregou, para o registro de desempenho
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -520,6 +529,7 @@ struct Engine {
     std::wstring runtime_path, data_dir;
     HWND target = nullptr;
     int scale = 100, preset = 0;
+    bool frame_gen = false;
     HANDLE stop = nullptr;
 
     com_ptr<IDXGIFactory6> factory;
@@ -563,12 +573,26 @@ struct Engine {
     int levels = 0, block = 1;
     bool have_prev = false;
     float last_diff = 0, last_light = 1;
+    double tick_ms = 0, gpu_ms = 0;  // gpu_ms = espera pela GPU no último quadro
+    // Geração de quadros: os últimos quadros prontos ficam em `final` (com o movimento em `mkeep`) e vão à
+    // tela por uma fila própria, enquanto a fila principal já trabalha no quadro seguinte. `pending` = o
+    // quadro gerado já foi desenhado e falta mostrar ele e, em `held_at`, o quadro real `newest`.
+    com_ptr<ID3D12CommandQueue> queue2;
+    com_ptr<ID3D12CommandAllocator> alloc2;
+    com_ptr<ID3D12GraphicsCommandList> list2;
+    com_ptr<ID3D12Fence> fence2;
+    UINT64 value2 = 0;
+    bool busy2 = false;
+    Tex final[3], mkeep[3];
+    int newest = 0, presented = 0;
+    bool have_final = false, pending = false, generating = false, made = false;
+    double period_ms = 0, refresh_ms = 1000.0 / 60, last_done = 0, held_at = 0;
 
     HWND overlay = nullptr;
     bool shown = false;
     RECT placed{};
     com_ptr<IDXGISwapChain3> swap;
-    com_ptr<ID3D12Resource> back[2];
+    com_ptr<ID3D12Resource> back[3];
     com_ptr<IDCompositionDevice> dcomp;
     com_ptr<IDCompositionTarget> dcomp_target;
     com_ptr<IDCompositionVisual> visual;
@@ -599,10 +623,16 @@ struct Engine {
         if (FAILED(hr = dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.get(), nullptr, IID_PPV_ARGS(list.put())))) return Fail(kDevice, hr, "lista");
         if (FAILED(hr = dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence.put())))) return Fail(kDevice, hr, "fence");
         fence_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (frame_gen) {
+            if (FAILED(hr = dev->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(queue2.put())))) return Fail(kDevice, hr, "fila de tela");
+            if (FAILED(hr = dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(alloc2.put())))) return Fail(kDevice, hr, "alocador de tela");
+            if (FAILED(hr = dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc2.get(), nullptr, IID_PPV_ARGS(list2.put())))) return Fail(kDevice, hr, "lista de tela");
+            if (FAILED(hr = dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence2.put())))) return Fail(kDevice, hr, "fence de tela");
+        }
 
         D3D12_DESCRIPTOR_HEAP_DESC heap_desc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, pCount * kPerPass, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
         if (FAILED(hr = dev->CreateDescriptorHeap(&heap_desc, IID_PPV_ARGS(heap.put())))) return Fail(kDevice, hr, "descritores");
-        D3D12_DESCRIPTOR_HEAP_DESC rtv_desc{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+        D3D12_DESCRIPTOR_HEAP_DESC rtv_desc{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 6, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};  // 3 da tela + 3 de `final`
         if (FAILED(hr = dev->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(rtv_heap.put())))) return Fail(kDevice, hr, "descritores de tela");
         heap_step = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         rtv_step = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -678,6 +708,10 @@ struct Engine {
         desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.SampleDesc.Count = 1;
         if (FAILED(hr = dev->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso[kCompose].put())))) return Fail(kDevice, hr, "Compose");
+        com_ptr<ID3DBlob> interp = Compile("InterpPS", "ps_5_0");
+        if (!interp) return false;
+        desc.PS = {interp->GetBufferPointer(), interp->GetBufferSize()};
+        if (FAILED(hr = dev->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso[kInterp].put())))) return Fail(kDevice, hr, "Interp");
         BindState();
         return true;
     }
@@ -702,17 +736,94 @@ struct Engine {
         list->SetGraphicsRootSignature(root.get());
     }
 
-    bool Submit(DWORD timeout_ms) {
+    // Manda a lista para a GPU sem esperar; devolve o valor da fence que marca o fim dela.
+    UINT64 Execute() {
         list->Close();
         ID3D12CommandList* lists[] = {list.get()};
         queue->ExecuteCommandLists(1, lists);
         queue->Signal(fence.get(), ++fence_value);
+        return fence_value;
+    }
+
+    bool WaitFence(UINT64 value, DWORD timeout_ms) {
         bool done = true;
-        if (fence->GetCompletedValue() < fence_value) {
-            fence->SetEventOnCompletion(fence_value, fence_event);
+        if (fence->GetCompletedValue() < value) {
+            fence->SetEventOnCompletion(value, fence_event);
             done = WaitForSingleObject(fence_event, timeout_ms) == WAIT_OBJECT_0;
         }
         if (!done || fence->GetCompletedValue() == UINT64_MAX) return Fail(kGpuLost, dev->GetDeviceRemovedReason(), "a GPU não respondeu");
+        return true;
+    }
+
+    // Espera o último desenho da fila de tela terminar.
+    bool Settle2() {
+        if (!busy2) return true;
+        busy2 = false;
+        bool done = true;
+        if (fence2->GetCompletedValue() < value2) {
+            fence2->SetEventOnCompletion(value2, fence_event);
+            done = WaitForSingleObject(fence_event, 5000) == WAIT_OBJECT_0;
+        }
+        if (!done || fence2->GetCompletedValue() == UINT64_MAX) return Fail(kGpuLost, dev->GetDeviceRemovedReason(), "a GPU não respondeu");
+        alloc2->Reset();
+        list2->Reset(alloc2.get(), nullptr);
+        return true;
+    }
+
+    // Desenha um quadro guardado (pShow) ou gerado (pInterp) no buffer atual da tela, pela fila de tela.
+    bool Draw2(int pass, float ax, float ay) {
+        if (!Settle2()) return false;
+        const UINT index = swap->GetCurrentBackBufferIndex();
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {back[index].get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET};
+        list2->ResourceBarrier(1, &barrier);
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(index);
+        D3D12_VIEWPORT viewport{0, 0, float(w), float(h), 0, 1};
+        D3D12_RECT scissor{0, 0, LONG(w), LONG(h)};
+        const float constants[8] = {ax, ay};
+        ID3D12DescriptorHeap* heaps[] = {heap.get()};
+        list2->SetDescriptorHeaps(1, heaps);
+        list2->SetGraphicsRootSignature(root.get());
+        list2->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        list2->RSSetViewports(1, &viewport);
+        list2->RSSetScissorRects(1, &scissor);
+        list2->SetPipelineState(pso[kInterp].get());
+        list2->SetGraphicsRootDescriptorTable(0, Gpu(pass, 0));
+        list2->SetGraphicsRootDescriptorTable(1, Gpu(pass, 4));
+        list2->SetGraphicsRoot32BitConstants(2, 8, constants, 0);
+        list2->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list2->DrawInstanced(3, 1, 0, 0);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list2->ResourceBarrier(1, &barrier);
+        list2->Close();
+        ID3D12CommandList* lists[] = {list2.get()};
+        queue2->ExecuteCommandLists(1, lists);
+        queue2->Signal(fence2.get(), ++value2);
+        busy2 = true;
+        return true;
+    }
+
+    bool Show() {
+        HRESULT hr = swap->Present(0, 0);
+        return SUCCEEDED(hr) || Fail(kGpuLost, hr, "Present");
+    }
+
+    // Mostra o quadro gerado que já foi desenhado e, meio período depois, o quadro real que veio com ele.
+    bool FlushPending(bool paced) {
+        pending = false;
+        if (!Settle2() || !Show()) return false;
+        if (paced) {
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            const double wait_ms = held_at - double(now.QuadPart) * tick_ms;
+            if (wait_ms > 0) WaitForSingleObject(stop, DWORD(std::min(wait_ms, 100.0)));
+        }
+        return Draw2(pShow0 + newest, 0, 0) && Settle2() && Show();
+    }
+
+    bool Submit(DWORD timeout_ms) {
+        if (!WaitFence(Execute(), timeout_ms)) return false;
         alloc->Reset();
         list->Reset(alloc.get(), nullptr);
         BindState();
@@ -750,7 +861,8 @@ struct Engine {
         dev->CreateUnorderedAccessView(write ? write->res.get() : nullptr, nullptr, write ? nullptr : &no_write, Cpu(pass, 4));
     }
 
-    bool MakeTex(Tex& tex, UINT width, UINT height, DXGI_FORMAT format) {
+    bool MakeTex(Tex& tex, UINT width, UINT height, DXGI_FORMAT format,
+                 D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) {
         D3D12_HEAP_PROPERTIES heap_props{D3D12_HEAP_TYPE_DEFAULT};
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -760,7 +872,7 @@ struct Engine {
         desc.MipLevels = 1;
         desc.Format = format;
         desc.SampleDesc.Count = 1;
-        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        desc.Flags = flags;
         tex = Tex{};
         HRESULT hr = dev->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &desc, kNpsr, nullptr, IID_PPV_ARGS(tex.res.put()));
         if (FAILED(hr)) return Fail(kDevice, hr, "textura");
@@ -982,6 +1094,20 @@ struct Engine {
         Bind(pMedian, {&luma[0], &prev[0], &mv[0]}, &median);
         Bind(pFinish, {&median, &diff}, &motion);
         Bind(pCompose, {&src, &color, &out}, nullptr);
+        have_final = pending = false;
+        if (frame_gen) {
+            if (!Settle2()) return false;
+            for (int i = 0; i < 3; ++i) {
+                if (!MakeTex(final[i], w, h, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
+                    !MakeTex(mkeep[i], nw, nh, DXGI_FORMAT_R16G16_FLOAT))
+                    return false;
+                dev->CreateRenderTargetView(final[i].res.get(), nullptr, Rtv(3 + i));
+            }
+            for (int i = 0; i < 3; ++i) {
+                Bind(pInterp0 + i, {&final[i], &final[(i + 2) % 3], &mkeep[i]}, nullptr);
+                Bind(pShow0 + i, {&final[i], &final[i], &mkeep[i]}, nullptr);
+            }
+        }
 
         if (!ResizeSwapChain()) return false;
         {
@@ -1003,18 +1129,20 @@ struct Engine {
             desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
             desc.SampleDesc.Count = 1;
             desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-            desc.BufferCount = 2;
+            desc.BufferCount = 3;
             desc.Scaling = DXGI_SCALING_STRETCH;
             desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
             com_ptr<IDXGISwapChain1> created;
-            if (FAILED(hr = factory->CreateSwapChainForComposition(queue.get(), &desc, nullptr, created.put()))) return Fail(kOverlay, hr, "swap chain");
+            // Com geração de quadros a tela tem fila própria: mostrar um quadro não espera o modelo.
+            ID3D12CommandQueue* present_queue = frame_gen ? queue2.get() : queue.get();
+            if (FAILED(hr = factory->CreateSwapChainForComposition(present_queue, &desc, nullptr, created.put()))) return Fail(kOverlay, hr, "swap chain");
             swap = created.as<IDXGISwapChain3>();
             if (FAILED(hr = visual->SetContent(swap.get())) || FAILED(hr = dcomp->Commit())) return Fail(kOverlay, hr, "composição");
-        } else if (FAILED(hr = swap->ResizeBuffers(2, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 0))) {
+        } else if (FAILED(hr = swap->ResizeBuffers(3, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 0))) {
             return Fail(kOverlay, hr, "ResizeBuffers");
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (FAILED(hr = swap->GetBuffer(i, IID_PPV_ARGS(back[i].put())))) return Fail(kOverlay, hr, "GetBuffer");
             dev->CreateRenderTargetView(back[i].get(), nullptr, Rtv(i));
         }
@@ -1091,6 +1219,7 @@ struct Engine {
         pool.FrameArrived([latest = latest, event = frame_event](const wgc::Direct3D11CaptureFramePool& sender, auto&&) {
             auto frame = sender.TryGetNextFrame();
             if (!frame) return;
+            ++latest->arrived;
             {
                 std::lock_guard<std::mutex> lock(latest->mu);
                 if (latest->frame) latest->frame.Close();
@@ -1161,6 +1290,13 @@ struct Engine {
     // ---------------------------------------------------------------- um quadro
     bool Frame() {
         const D3D12_RESOURCE_STATES kCommon = D3D12_RESOURCE_STATE_COMMON;
+        const bool fg = frame_gen && generating;
+        // Com geração de quadros a tela pertence à fila de tela: só ela desenha nos buffers da tela.
+        const bool direct = !frame_gen;
+        const UINT index = swap->GetCurrentBackBufferIndex();
+        Tex screen;
+        screen.res = back[index];
+        screen.state = D3D12_RESOURCE_STATE_PRESENT;
         To(src, kRead);
         Run(kPrepare, pPrepare, color, 1.0f / nw, 1.0f / nh);
 
@@ -1193,14 +1329,13 @@ struct Engine {
         NgxResult result = Evaluate(!have_prev || last_diff > kSceneCut);
         if (result == kNgxCrashed) return NgxFail(kNgxEvaluate, result, "EvaluateFeature");
 
-        UINT index = swap->GetCurrentBackBufferIndex();
-        Tex screen;
-        screen.res = back[index];
-        screen.state = D3D12_RESOURCE_STATE_PRESENT;
+        // Com geração de quadros a imagem pronta fica guardada em `final`, não vai direto à tela.
+        const int next = (newest + 1) % 3;
+        Tex& ready = direct ? screen : final[next];
         To(color, kRead);
         To(out, kRead);
-        To(screen, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(index);
+        To(ready, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(direct ? int(index) : 3 + next);
         D3D12_VIEWPORT viewport{0, 0, float(w), float(h), 0, 1};
         D3D12_RECT scissor{0, 0, LONG(w), LONG(h)};
         const uint32_t constants[8] = {0, 0, 0, 0, (nw != w || nh != h) ? 1u : 0u, 0, 0, 0};
@@ -1213,12 +1348,31 @@ struct Engine {
         list->SetGraphicsRoot32BitConstants(2, 8, constants, 0);
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         list->DrawInstanced(3, 1, 0, 0);
-        To(screen, D3D12_RESOURCE_STATE_PRESENT);
+        To(ready, direct ? D3D12_RESOURCE_STATE_PRESENT : kRead);
         To(color, kNpsr);
         To(out, kNpsr);
         To(src, kCommon);
+        if (!direct) {  // o movimento deste quadro fica guardado: o próximo quadro reescreve `motion`
+            To(motion, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            To(mkeep[next], D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyResource(mkeep[next].res.get(), motion.res.get());
+            To(motion, kNpsr);
+            To(mkeep[next], kRead);
+        }
 
-        if (!Submit(5000)) return false;
+        LARGE_INTEGER submitted, finished;
+        QueryPerformanceCounter(&submitted);
+        const UINT64 work_done = Execute();
+        presented = 0;
+        if (pending) {  // a GPU já trabalha neste quadro enquanto os dois anteriores vão à tela
+            if (!FlushPending(true)) return false;
+            presented = 2;
+        }
+        if (!WaitFence(work_done, 5000)) return false;
+        alloc->Reset();
+        list->Reset(alloc.get(), nullptr);
+        BindState();
+        QueryPerformanceCounter(&finished);
         if (!NgxOk(result)) return Fail(kNgxEvaluate, result, "EvaluateFeature");
         void* data = nullptr;
         D3D12_RANGE range{0, 2 * sizeof(float)};
@@ -1231,8 +1385,36 @@ struct Engine {
             diff_read->Unmap(0, &none);
         }
         have_prev = true;
-        HRESULT hr = swap->Present(0, 0);
-        if (FAILED(hr)) return Fail(kGpuLost, hr, "Present");
+        const double now = double(finished.QuadPart) * tick_ms;
+        gpu_ms = now - double(submitted.QuadPart) * tick_ms;
+        // Tempo médio entre dois quadros do modelo; uma pausa recomeça a medida.
+        const double since = now - last_done;
+        period_ms = since > 250 ? 0 : period_ms > 0 ? period_ms * 0.8 + since * 0.2 : since;
+        last_done = now;
+        if (direct) {
+            if (!Show()) return false;
+            ++presented;
+            have_final = made = false;
+        } else {
+            // Num corte de cena o quadro gerado misturaria duas imagens sem relação.
+            made = fg && have_final && last_diff <= kSceneCut;
+            newest = next;
+            have_final = true;
+            if (made) {
+                if (!Draw2(pInterp0 + newest, 0.5f / nw, 0.5f / nh)) return false;
+                pending = true;
+                held_at = now + period_ms / 2;
+            } else {
+                if (!Draw2(pShow0 + newest, 0, 0) || !Settle2() || !Show()) return false;
+                ++presented;
+            }
+        }
+        // Só gera quando o modelo entrega bem menos do que o monitor mostra: acima disso os quadros
+        // gerados seriam descartados pela tela e só somariam atraso.
+        if (frame_gen && period_ms > 0) {
+            if (period_ms >= refresh_ms * 1.5) generating = true;
+            else if (period_ms < refresh_ms * 1.3) generating = false;
+        }
         return true;
     }
 
@@ -1252,7 +1434,7 @@ struct Engine {
     void Idle() {
         Hide();
         SetState(kWaiting);
-        have_prev = false;
+        have_prev = have_final = pending = false;
         last_diff = 0;
     }
 
@@ -1264,11 +1446,16 @@ struct Engine {
 
     void Loop() {
         if (!InitGpu() || !InitNgx() || !InitOverlay() || !InitCapture()) return;
-        ULONGLONG last_front = 0, last_frame = GetTickCount64(), second_start = last_frame;
+        ULONGLONG last_front = 0, last_frame = GetTickCount64(), second_start = last_frame, report_start = last_frame;
         LARGE_INTEGER frequency;
         QueryPerformanceFrequency(&frequency);
-        double second_ms = 0;
-        UINT second_frames = 0;
+        tick_ms = 1000.0 / double(frequency.QuadPart);
+        double second_ms = 0, report_ms = 0, report_gpu = 0;
+        UINT second_frames = 0, second_shown = 0, report_frames = 0, report_shown = 0, report_made = 0;
+        DWM_TIMING_INFO timing{};
+        timing.cbSize = sizeof(timing);
+        if (SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &timing)) && timing.qpcRefreshPeriod) refresh_ms = double(timing.qpcRefreshPeriod) * tick_ms;
+        Log("geração de quadros %s, monitor a %.0f Hz", frame_gen ? "ligada" : "desligada", 1000.0 / refresh_ms);
 
         while (WaitForSingleObject(stop, 0) != WAIT_OBJECT_0) {
             MSG message;
@@ -1312,7 +1499,12 @@ struct Engine {
             }
 
             HANDLE handles[2] = {frame_event, stop};
-            if (MsgWaitForMultipleObjects(2, handles, FALSE, 100, QS_ALLINPUT) != WAIT_OBJECT_0) continue;
+            const DWORD woke = MsgWaitForMultipleObjects(2, handles, FALSE, 100, QS_ALLINPUT);
+            if (woke != WAIT_OBJECT_0) {
+                // O jogo parou de mandar quadros: mostra o que falta.
+                if (woke == WAIT_TIMEOUT && pending && !FlushPending(false)) return;
+                continue;
+            }
             if (!TakeFrame(origin)) continue;
             LARGE_INTEGER before, after;
             QueryPerformanceCounter(&before);
@@ -1328,27 +1520,46 @@ struct Engine {
             Place(rect);
 
             if (GetTickCount64() - second_start > 2000) {  // voltou de uma espera: a contagem recomeça
-                second_start = GetTickCount64();
-                second_ms = 0;
-                second_frames = 0;
+                second_start = report_start = GetTickCount64();
+                second_ms = report_ms = report_gpu = 0;
+                second_frames = second_shown = report_frames = report_shown = report_made = 0;
+                latest->arrived = 0;
             }
-            second_ms += double(after.QuadPart - before.QuadPart) * 1000.0 / double(frequency.QuadPart);
+            const double frame_ms = double(after.QuadPart - before.QuadPart) * tick_ms;
+            second_ms += frame_ms;
+            report_ms += frame_ms;
+            report_gpu += gpu_ms;
             ++second_frames;
+            ++report_frames;
+            second_shown += presented;
+            report_shown += presented;
+            report_made += made;
+            if (GetTickCount64() - report_start >= 5000) {
+                // Mostra onde o tempo vai: "GPU" alto com poucos quadros do modelo = a placa não dá conta dos dois.
+                const double seconds = double(GetTickCount64() - report_start) / 1000.0;
+                Log("desempenho: %.0f quadros capturados/s, %.0f do modelo/s, %.0f mostrados/s (%.0f gerados), %.1f ms por quadro (GPU %.1f)",
+                    latest->arrived.exchange(0) / seconds, report_frames / seconds, report_shown / seconds,
+                    report_made / seconds, report_ms / report_frames, report_gpu / report_frames);
+                report_start = GetTickCount64();
+                report_ms = report_gpu = 0;
+                report_frames = report_shown = report_made = 0;
+            }
             std::lock_guard<std::mutex> lock(g_status_mu);
             g_status.state = kRunning;
             ++g_status.frames;
             ULONGLONG elapsed = GetTickCount64() - second_start;
             if (elapsed >= 1000) {
-                g_status.fps = second_frames * 1000.0f / elapsed;
+                g_status.fps = second_shown * 1000.0f / elapsed;
                 g_status.frame_ms = float(second_ms / second_frames);
                 second_start += elapsed;
                 second_ms = 0;
-                second_frames = 0;
+                second_frames = second_shown = 0;
             }
         }
     }
 
     void Shutdown() {
+        if (busy2) Settle2();
         RestoreDriverForeground();  // com os módulos do driver ainda carregados
         if (overlay) ShowWindow(overlay, SW_HIDE);
         try {
@@ -1390,6 +1601,7 @@ struct Config {
     std::wstring runtime_path, data_dir;
     HWND target = nullptr;
     int scale = 100, preset = 0;
+    bool frame_gen = false;
 };
 Config g_config;
 HANDLE g_thread = nullptr, g_stop = nullptr;
@@ -1414,12 +1626,15 @@ void RunEngine() {
     static CO_MTA_USAGE_COOKIE mta = nullptr;
     if (!mta) CoIncrementMTAUsage(&mta);
 
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);  // acorda na hora em que o quadro chega
+
     Engine* engine = new Engine();
     engine->runtime_path = g_config.runtime_path;
     engine->data_dir = g_config.data_dir;
     engine->target = g_config.target;
     engine->scale = g_config.scale;
     engine->preset = g_config.preset;
+    engine->frame_gen = g_config.frame_gen;
     engine->stop = g_stop;
     try {
         GuardedLoop(engine);
@@ -1462,7 +1677,7 @@ DWORD WINAPI EngineThread(void*) {
 
 extern "C" {
 
-__declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wchar_t* data_dir, void* hwnd, int scale_pct, int preset) {
+__declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wchar_t* data_dir, void* hwnd, int scale_pct, int preset, int frame_gen) {
     std::lock_guard<std::mutex> lock(g_api_mu);
     if (g_thread) {
         // Uma falha ou o fechamento do jogo aparece no estado antes de a thread terminar de liberar tudo.
@@ -1477,7 +1692,7 @@ __declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wch
         g_thread = nullptr;
     }
     if (!runtime_dll || !data_dir || !IsWindow(static_cast<HWND>(hwnd)) || scale_pct < 25 || scale_pct > 100 || preset < 0 || preset > 15) return 2;
-    g_config = Config{runtime_dll, data_dir, static_cast<HWND>(hwnd), scale_pct, preset};
+    g_config = Config{runtime_dll, data_dir, static_cast<HWND>(hwnd), scale_pct, preset, frame_gen != 0};
     if (g_log) fclose(g_log);
     g_log = _wfsopen((g_config.data_dir + L"\\dlss5_live.log").c_str(), L"w", _SH_DENYWR);
     Log("início: janela %p, escala %d%%, preset %d", hwnd, scale_pct, preset);

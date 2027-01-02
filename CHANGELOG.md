@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.83 (02/01/2027)
+
+- **DLSS 5 ao vivo mais rápido com o jogo aberto.** No teste dentro do AION 2, o jogo passava de 80 quadros por segundo e a janela do Astral mostrava cerca de 25, porque o jogo sozinho ocupa 99% da GPU. Medido com o jogo rodando, em 3840×2160 na RTX 5070: o preset Equilibrado (o ajuste da v1.0.82) mostra 31 quadros por segundo, o Desempenho (novo padrão) 45 e o Ultra desempenho 49. O monitor de 60 Hz limita a captura a 60. Pedir prioridade de GPU ao Windows não mudou nada nas medições e ficou de fora. Limitar o FPS do jogo a 60 libera GPU para o modelo. O registro ganha a cada 5 s uma linha `desempenho:`.
+- **Geração de quadros.** A caixa **Gerar quadros** faz o Astral criar um quadro intermediário entre dois quadros do modelo, com o movimento que ele já estima da imagem. Só entra quando o modelo entrega bem menos quadros do que o monitor mostra. Acrescenta cerca de meio quadro de atraso e pode deixar rastro em volta de objetos rápidos.
+- **Presets.** Cinco presets substituem os seletores de modelo e resolução: Ultra desempenho (B em 33%), Desempenho (B em 50%, o padrão), Equilibrado (A em 50%), Qualidade (A em 75%) e Qualidade máxima (A em 100%). Os mais baixos gastam menos GPU.
+- **Início automático.** O botão **Ligar sozinho com o AION 2** cria uma tarefa de logon com direitos de administrador, que liga o DLSS 5 ao vivo quando o jogo abre e desliga quando ele fecha, mesmo com o Astral fechado. O risco de anti-cheat passa a valer toda vez que o jogo abre, sem clique.
+- **Testado no AION 2.** Em 3840×2160 na RTX 5070, a captura, o modelo e a janela funcionaram com o NCGuard ativo, em uma sessão de cerca de um minuto. Uma sessão não prova que o NCGuard nunca vai reagir.
+
+---
+
 ## v1.0.82 (02/01/2027)
 
 - **DLSS 5 ao vivo (F2, bloco 4).** O Astral captura a janela do AION 2 por fora, roda o modelo DLSS 5 da NVIDIA em cada quadro e mostra o resultado em uma janela acima do jogo. Não usa OptiScaler, não grava na pasta do jogo e não carrega nada no processo dele. Há dois modelos (A, de qualidade, e B, mais leve) e três resoluções para o modelo (50, 75 e 100%). Exige RTX série 50, Windows 10 2004 ou mais novo e jogo em SDR. Custa FPS e adiciona atraso.

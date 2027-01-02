@@ -15,6 +15,7 @@ from textual.screen import ModalScreen, Screen
 from textual.theme import Theme
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Footer,
     Input,
@@ -77,8 +78,6 @@ FSR_SWAP_CHOICES = [(label, tag) for tag, label in fsr_swapper.SDK_RELEASES]
 DRV_SR_CHOICES = [(label, code) for code, label in nvidia_drs.SR_PRESET_LABELS.items()]
 DRV_FG_CHOICES = [(label, code) for code, label in nvidia_drs.FG_PRESET_LABELS.items()]
 DLSS5_NEURAL_PRESET_CHOICES = [(spec.label, key) for key, spec in dlss5_neural.NEURAL_PRESETS.items()]
-DLSS5_LIVE_SCALE_CHOICES = [(f"Modelo em {scale}% da resolução", scale) for scale in dlss5_live.SCALES]
-DLSS5_LIVE_MODEL_CHOICES = [(label, value) for value, label in dlss5_live.MODELS.items()]
 DLSS5_NEURAL_METHOD_CHOICES = [(label, key) for key, label in dlss5_neural.APPLICATION_METHODS.items()]
 DLSS_DIST_CHOICES = [("Sem override", -1), *((f"{d}x", d) for d in dlss_profiles.DISTANCES if d is not None)]
 
@@ -356,8 +355,7 @@ class AstralApp(App[None]):
     #dlss5-neural-result { margin-top: 0; }
     #dlss5-live-heading { margin-top: 1; color: $secondary; text-style: bold; }
     #dlss5-live-warning { color: $warning; }
-    #dlss5-live-scale { width: 34; margin-right: 1; }
-    #dlss5-live-model { width: 28; margin-right: 1; }
+    #dlss5-live-preset { width: 44; }
     #dlss5-live-status { margin-top: 0; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
@@ -435,6 +433,7 @@ class AstralApp(App[None]):
         self._neural_busy: bool = False
         self._live_busy = False
         self._live_error: str | None = None
+        self._live_auto = False  # a tarefa de logon do início automático está instalada
 
     def compose(self) -> ComposeResult:
         brand = Text.assemble((core.APP, f"bold {TEAL}"), ("  AION 2 Global (Steam) - UE 5.3", MUTED))
@@ -605,25 +604,23 @@ class AstralApp(App[None]):
                                     "Risco NCGuard: o Astral captura a janela do jogo e desenha outra por cima dela, o mesmo "
                                     "tipo de janela que programas de trapaça usam. A NCSOFT não autoriza este recurso e pune "
                                     "\"programas não autorizados\" com banimento permanente. Use por sua conta. "
-                                    "Custa FPS e acrescenta atraso na imagem.",
+                                    "Custa FPS e acrescenta atraso na imagem. O início automático liga isso sozinho "
+                                    "toda vez que o AION 2 abrir, mesmo com o Astral fechado.",
                                     id="dlss5-live-warning",
                                 )
                                 with Horizontal(classes="toolbar"):
                                     yield Select(
-                                        DLSS5_LIVE_MODEL_CHOICES,
-                                        value=1,
-                                        id="dlss5-live-model",
+                                        [(preset.label, key) for key, preset in dlss5_live.PRESETS.items()],
+                                        value=dlss5_live.DEFAULT_PRESET,
+                                        id="dlss5-live-preset",
                                         allow_blank=False,
                                     )
-                                    yield Select(
-                                        DLSS5_LIVE_SCALE_CHOICES,
-                                        value=50,
-                                        id="dlss5-live-scale",
-                                        allow_blank=False,
-                                    )
+                                    yield Checkbox("Gerar quadros (dobra os quadros mostrados)",
+                                                   id="dlss5-live-fg", compact=True)
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Ligar DLSS 5 ao vivo", id="dlss5-live-toggle",
                                                  compact=True, variant="success")
+                                    yield Button("Ligar sozinho com o AION 2", id="dlss5-live-auto", compact=True)
                                 yield Static(id="dlss5-live-status")
                                 # Só aparece se a v1.0.80 deixou o OptiScaler na pasta do jogo.
                                 with Horizontal(classes="toolbar"):
@@ -717,8 +714,10 @@ class AstralApp(App[None]):
         self._refresh_neural_ui()
         self._update_focus_boost_ui()
         self.set_interval(2.0, self._update_focus_boost_ui)
+        self._live_busy = True  # até saber se o início automático está instalado
         self._refresh_live_ui()
         self.set_interval(1.0, self._refresh_live_ui)
+        self.run_worker(self._load_live_auto, thread=True)
         self._refresh(refresh_heavy=True)
         if self.first_message:
             self.notify(self.first_message)
@@ -730,23 +729,43 @@ class AstralApp(App[None]):
     def on_unmount(self) -> None:
         dlss5_live.stop()
 
+    def _load_live_auto(self) -> None:
+        error = None
+        try:
+            dlss5_live.refresh_auto()
+        except (dlss5_live.LiveError, OSError) as exc:
+            error = str(exc)
+        installed = dlss5_live.auto_installed()
+        if self.is_running:
+            self.call_from_thread(self._finish_live_action, error, installed)
+
     def _refresh_live_ui(self) -> None:
         if not self.is_running:
             return
         status = dlss5_live.status()
         available = dlss5_live.available()
+        auto = dlss5_live.auto_message()
         message = status.message
         style = {"running": GREEN, "starting": YELLOW, "waiting": YELLOW, "failed": RED}.get(status.state, MUTED)
-        if self._live_error and not dlss5_live.is_active():
+        if auto:
+            message, style = f"Início automático ligado (funciona com o Astral fechado). {auto}", GREEN
+        elif self._live_error and not dlss5_live.is_active():
             message, style = self._live_error, RED
         elif not available:
             message, style = "Motor nativo ausente nesta execução. Use o AstralVision.exe.", MUTED
+        elif self._live_auto:
+            message = "Início automático instalado, mas parado: ele volta no próximo logon do Windows."
+            style = YELLOW
         # screen_stack[0]: o temporizador continua rodando com um modal aberto por cima.
         screen = self.screen_stack[0]
         screen.query_one("#dlss5-live-status", Static).update(Text(message, style=style))
         button = screen.query_one("#dlss5-live-toggle", Button)
         button.label = "Desligar DLSS 5 ao vivo" if dlss5_live.is_active() else "Ligar DLSS 5 ao vivo"
-        button.disabled = self._live_busy or not available
+        # Com o início automático rodando, o motor é do processo de segundo plano.
+        button.disabled = self._live_busy or not available or (bool(auto) and not dlss5_live.is_active())
+        auto_button = screen.query_one("#dlss5-live-auto", Button)
+        auto_button.label = "Desativar início automático" if self._live_auto else "Ligar sozinho com o AION 2"
+        auto_button.disabled = self._live_busy or not available
 
     @on(Button.Pressed, "#dlss5-live-toggle")
     def on_dlss5_live_toggle(self) -> None:
@@ -755,8 +774,8 @@ class AstralApp(App[None]):
         self._live_busy = True
         self._live_error = None
         self._refresh_live_ui()
-        scale = self.query_one("#dlss5-live-scale", Select).value
-        preset = self.query_one("#dlss5-live-model", Select).value
+        preset_key = self.query_one("#dlss5-live-preset", Select).value
+        frame_gen = self.query_one("#dlss5-live-fg", Checkbox).value
 
         def work() -> None:
             error = None
@@ -768,7 +787,7 @@ class AstralApp(App[None]):
                     if runtime is None:
                         error = "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
                     else:
-                        dlss5_live.start(runtime, scale=scale, preset=preset)
+                        dlss5_live.start(runtime, preset_key, frame_gen=frame_gen)
             except (dlss5_live.LiveError, OSError) as exc:
                 error = str(exc)
             if self.is_running:
@@ -776,9 +795,40 @@ class AstralApp(App[None]):
 
         self.run_worker(work, thread=True)
 
-    def _finish_live_action(self, error: str | None) -> None:
+    @on(Button.Pressed, "#dlss5-live-auto")
+    def on_dlss5_live_auto(self) -> None:
+        if self._live_busy:
+            return
+        self._live_busy = True
+        self._live_error = None
+        self._refresh_live_ui()
+        preset_key = self.query_one("#dlss5-live-preset", Select).value
+        frame_gen = self.query_one("#dlss5-live-fg", Checkbox).value
+        was_installed = self._live_auto
+
+        def work() -> None:
+            error = None
+            try:
+                if was_installed:
+                    dlss5_live.uninstall_auto()
+                elif dlss5_live.runtime_path() is None:
+                    error = "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
+                else:
+                    dlss5_live.stop()
+                    dlss5_live.install_auto(preset_key, frame_gen=frame_gen)
+            except (dlss5_live.LiveError, OSError) as exc:
+                error = str(exc)
+            installed = dlss5_live.auto_installed()
+            if self.is_running:
+                self.call_from_thread(self._finish_live_action, error, installed)
+
+        self.run_worker(work, thread=True)
+
+    def _finish_live_action(self, error: str | None, installed: bool | None = None) -> None:
         self._live_busy = False
         self._live_error = error
+        if installed is not None:
+            self._live_auto = installed
         self._refresh_live_ui()
         if error:
             self.notify(error, severity="error", markup=False)

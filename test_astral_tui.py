@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 if sys.platform != "win32":
     raise unittest.SkipTest("o instalador só roda no Windows")
@@ -48,7 +48,13 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(live, "stop") as stop,
             patch.object(live, "status", return_value=stopped) as status,
             patch.object(live, "is_active", return_value=False) as is_active,
+            # multiple: um patch.object por função estoura o limite de blocos aninhados do Python.
+            patch.multiple(live, auto_installed=DEFAULT, auto_message=DEFAULT, install_auto=DEFAULT,
+                           uninstall_auto=DEFAULT, refresh_auto=DEFAULT) as auto,
         ):
+            auto_installed, auto_message = auto["auto_installed"], auto["auto_message"]
+            install_auto, uninstall_auto = auto["install_auto"], auto["uninstall_auto"]
+            auto_installed.return_value, auto_message.return_value = False, ""
             engine = Path(folder) / "Engine.ini"
             engine.write_bytes(b"[Core.System]\r\nPaths=keep\r\n")
             mgr = core.Manager(engine, REPO, core.Gpu("RTX 5070", 11943))
@@ -60,18 +66,20 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 await pilot.click("#fam-dlss5-neural")
                 await pilot.pause(0.2)
                 button = app.query_one("#dlss5-live-toggle")
+                auto_button = app.query_one("#dlss5-live-auto")
                 text = app.query_one("#dlss5-live-status")
-                self.assertLessEqual(button.region.right, button.parent.region.right)
+                for widget in (button, auto_button):
+                    self.assertLessEqual(widget.region.right, widget.parent.region.right)
 
-                async def click():
-                    button.scroll_visible(animate=False)
+                async def click(target=button):
+                    target.scroll_visible(animate=False)
                     await pilot.pause(0.2)
-                    self.assertTrue(await pilot.click("#dlss5-live-toggle"))
+                    self.assertTrue(await pilot.click(f"#{target.id}"))
                     await app.workers.wait_for_complete()
                     await pilot.pause(0.2)
 
                 await click()
-                start.assert_called_once_with(runtime, scale=50, preset=1)
+                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=False)
                 status.return_value, is_active.return_value = running, True
                 app._refresh_live_ui()
                 await pilot.pause(0.2)
@@ -92,6 +100,35 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 start.assert_not_called()
                 self.assertIn("Baixar DLL", str(text.render()))
 
+                runtime_path.return_value = runtime
+                start.side_effect = None
+                app.query_one("#dlss5-live-fg").value = True
+                start.reset_mock()
+                await click()
+                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=True)
+
+                app.query_one("#dlss5-live-preset").value = "quality"
+                auto_installed.return_value = True
+                await click(auto_button)
+                install_auto.assert_called_once_with("quality", frame_gen=True)
+                self.assertIn("Desativar início automático", str(auto_button.label))
+
+                auto_message.return_value = "Esperando o AION 2."
+                app._refresh_live_ui()
+                await pilot.pause(0.2)
+                self.assertIn("Esperando o AION 2.", str(text.render()))
+                self.assertTrue(button.disabled)
+
+                auto_message.return_value = ""
+                auto_installed.return_value = False
+                await click(auto_button)
+                uninstall_auto.assert_called_once_with()
+                self.assertIn("Ligar sozinho", str(auto_button.label))
+
+                install_auto.side_effect = live.LiveError("x")
+                await click(auto_button)
+                self.assertEqual("x", str(text.render()))
+
                 available.return_value = False
                 app._refresh_live_ui()
                 self.assertTrue(button.disabled)
@@ -104,6 +141,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
             patch.object(tui.dlss_swapper, "find_game_root", return_value=None),
+            patch.object(tui.dlss5_live, "auto_installed", return_value=False),
+            patch.object(tui.dlss5_live, "refresh_auto"),
             patch.object(tui.nvidia_drs, "probe_nr_driver_capabilities", return_value={
                 "nvapi_available": True,
                 "driver_version_raw": 62147,
@@ -519,6 +558,8 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
             patch.object(tui.fsr_swapper, "scan_installed_dlls", return_value=[]),
             patch.object(tui.dlss_swapper, "find_game_root", return_value=None),
             patch.object(tui.nvidia_drs, "get_aion2_dlss_profile", return_value=None),
+            patch.object(tui.dlss5_live, "auto_installed", return_value=False),
+            patch.object(tui.dlss5_live, "refresh_auto"),
             patch.object(
                 tui.nvidia_drs,
                 "set_aion2_dlss_profile",

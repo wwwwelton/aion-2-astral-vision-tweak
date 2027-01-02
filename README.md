@@ -430,13 +430,33 @@ Opção no bloco 4 da aba **`DLSS / DLSS 4.5 / FSR [F2]`**. Não precisa de Opti
 
 1. Abra o AION 2 em DirectX 12, em janela ou sem bordas.
 2. No Astral, aperte **`Baixar DLL (531 MiB)`** uma vez. A DLL vai só para o cache do Astral.
-3. Escolha o modelo e a resolução dele e aperte **`Ligar DLSS 5 ao vivo`**. O mesmo botão desliga.
+3. Escolha um preset e aperte **`Ligar DLSS 5 ao vivo`**. O mesmo botão desliga.
 
-- Deixe o Astral aberto enquanto usar. O efeito também desliga quando o Astral ou a janela do jogo fecham.
-- **`Modelo A (qualidade)`** ou **`Modelo B (mais leve)`**: as duas variantes do modelo da NVIDIA.
-- **`Modelo em N% da resolução`** (50, 75 ou 100): resolução em que o modelo roda. Abaixo de 100%, o Astral aplica sobre a imagem original só a mudança que o modelo fez, e o detalhe da imagem continua inteiro.
+| Preset | Modelo e resolução |
+|---|---|
+| `Ultra desempenho` | modelo B em 33% |
+| `Desempenho` (padrão) | modelo B em 50% |
+| `Equilibrado` | modelo A em 50% |
+| `Qualidade` | modelo A em 75% |
+| `Qualidade máxima` | modelo A em 100% |
+
+- O modelo A é o de qualidade e o B é o mais leve. A porcentagem é a resolução em que o modelo roda. Abaixo de 100%, o Astral aplica sobre a imagem original só a mudança que o modelo fez, e o detalhe da imagem continua inteiro.
+- Os presets mais baixos gastam menos GPU.
+- Ligado por esse botão, deixe o Astral aberto. O efeito também desliga quando o Astral ou a janela do jogo fecham.
 - A janela do Astral some e espera quando o jogo é minimizado, perde o foco, fica um segundo sem mandar imagem ou quando a captura vem preta (tela de carregamento, por exemplo).
 - O registro de cada sessão fica em `%LOCALAPPDATA%\AstralVision\dlss5_live\dlss5_live.log`.
+
+**Início automático**
+
+O botão **`Ligar sozinho com o AION 2`**, no mesmo bloco, liga o DLSS 5 ao vivo com o preset escolhido toda vez que o jogo abre, e desliga quando ele fecha. Funciona com o Astral fechado.
+
+- Ele registra a tarefa `AstralVisionDlss5Live` no Agendador de Tarefas do Windows. Ela roda no logon, com direitos de administrador, e fica esperando a janela do AION 2.
+- O processo usa uma cópia própria do programa, `%LOCALAPPDATA%\AstralVision\AstralVisionDlss5.exe`. O Astral atualiza essa cópia depois de uma atualização.
+- **`Desativar início automático`** remove a tarefa e para o processo.
+- Enquanto está ativado, o botão manual fica desabilitado. Para trocar de preset, desative e ative de novo.
+- **Risco:** o risco de anti-cheat descrito abaixo passa a valer toda vez que o jogo abre, sem você clicar em nada.
+
+Linha de comando equivalente: `AstralVision.exe --dlss5-live --dlss5-preset <ultra_performance|performance|balanced|quality|ultra_quality>`.
 
 **Requisitos:** NVIDIA RTX série 50, Windows 10 2004 ou mais novo (Windows 11 recomendado) e jogo em SDR. HDR não é suportado.
 
@@ -447,7 +467,11 @@ Opção no bloco 4 da aba **`DLSS / DLSS 4.5 / FSR [F2]`**. Não precisa de Opti
 | A (qualidade) | 30 | 12,7 | 6,9 |
 | B (mais leve) | 12,5 | 7,7 | 4,5 |
 
-Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Comece em 50%.
+Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Os presets mais baixos gastam menos GPU. Comece no `Desempenho`.
+
+**Desempenho com o jogo aberto:** no teste dentro do AION 2, o jogo passava de 80 quadros por segundo e a janela do Astral mostrava cerca de 25. O jogo sozinho ocupa 99% da GPU, e o Windows dá tempo de GPU primeiro ao programa em foco. Medido com o jogo rodando, em 3840×2160 na RTX 5070 e monitor de 60 Hz: Equilibrado mostra 31 quadros por segundo, Desempenho 45 e Ultra desempenho 49. A captura do Windows entrega no máximo a taxa do monitor, então 60 é o teto nesse monitor. Pedir prioridade de GPU ao Windows não mudou esses números. O que ajuda: um preset mais leve, limitar o FPS do jogo à taxa do monitor (sobra GPU para o modelo) e a geração de quadros. O registro da sessão ganha a cada 5 s uma linha `desempenho:`, com os quadros capturados, do modelo, mostrados e gerados por segundo.
+
+**Geração de quadros:** com a caixa **`Gerar quadros`** marcada, o Astral cria um quadro intermediário entre dois quadros do modelo, usando o movimento que ele já estima da imagem, e dobra os quadros mostrados. Ela só entra quando o modelo entrega menos de dois terços da taxa do monitor; acima disso os quadros gerados seriam descartados pela tela. Custa cerca de meio quadro de atraso a mais e pode deixar rastro em volta de objetos rápidos. Não é o DLSS Frame Generation da NVIDIA.
 
 **Limites**
 
@@ -456,7 +480,7 @@ Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Comece em 50
 - A interface do jogo é processada junto com a imagem.
 - A imagem passa pela composição do Windows. G-SYNC/VRR pode não acompanhar a janela do Astral.
 
-**O que foi testado:** o motor foi validado na RTX 5070 (driver 621.47) com uma janela de teste. O modelo carregou e processou os quadros, e a janela do Astral acompanhou minimizar, restaurar, desligar e religar. **Dentro do AION 2 ainda não foi testado:** não há garantia de que o NCGuard deixe a captura funcionar nem de que o resultado agrade.
+**O que foi testado:** o motor foi validado na RTX 5070 (driver 621.47) com uma janela de teste. O modelo carregou e processou os quadros, e a janela do Astral acompanhou minimizar, restaurar, desligar e religar. **Dentro do AION 2**, em 3840×2160 na RTX 5070, a captura, o modelo e a janela funcionaram com o NCGuard ativo, em uma sessão de cerca de um minuto. Uma sessão não prova que o NCGuard nunca vai reagir.
 
 **Driver da NVIDIA:** o driver segura em poucos quadros por segundo (20 no PC de teste) os programas que não são donos da janela em foco, e a janela do Astral nunca recebe o foco. Enquanto ela está na tela, o Astral responde ao driver, dentro do próprio processo do Astral, que a janela em foco é a dele. O jogo e o processo dele não são tocados.
 
@@ -572,11 +596,13 @@ AstralVision.exe [--ini CAMINHO\Engine.ini] [--profiles PASTA]
 AstralVision.exe --check-update | --update
 AstralVision.exe --focus-boost | --install-focus-boost | --uninstall-focus-boost
 AstralVision.exe --win-check | --win-apply [--keep-hvci] [--keep-mitigations] | --win-revert
+AstralVision.exe --dlss5-live --dlss5-preset <ultra_performance|performance|balanced|quality|ultra_quality>
 ```
 
 - `--check-update` consulta a versão oficial mais recente. `--update` baixa, verifica e aplica a atualização.
 - `--focus-boost`: monitora o foco do `AION2.exe` (sem abrir/injetar no processo) e aplica o plano de maior energia do Windows + energia máxima da GPU NVIDIA (via NVAPI) somente enquanto o jogo estiver em foco, restaurando tudo ao sair do foco ou encerrar. `--install-focus-boost` / `--uninstall-focus-boost` instalam ou removem o monitor no Startup do Windows.
 - `--win-check` / `--win-apply` / `--win-revert`: diagnóstico e otimizações reversíveis do Windows (também disponíveis no script avulso [scripts/Optimize-Windows-LowIPC.ps1](scripts/Optimize-Windows-LowIPC.ps1) e integradas na aba **Windows [F7]** / item **`WIN`**).
+- `--dlss5-live`: processo de segundo plano do [DLSS 5 ao vivo](#dlss-5-ao-vivo). Espera a janela do AION 2, liga o efeito com o preset de `--dlss5-preset` (e geração de quadros com `--dlss5-fg`) e desliga quando o jogo fecha.
 - Pastas de perfil (`0-` a `7-`, `PT-`, `W-`, `LI-` e `R5-`) colocadas ao lado do executável têm prioridade sobre as embutidas no `.exe`.
 - Para rodar pelo código-fonte em Python (com a interface Textual listada em [requirements.txt](requirements.txt)):
   ```powershell
@@ -600,4 +626,4 @@ O [build.ps1](build.ps1) compila o motor nativo ([engine/astral_dlss5.cpp](engin
 
 - Os perfis `1`–`5` e as opções base são originários do mod [Astral Vision](https://www.nexusmods.com/aion2/mods/3), de seu respectivo autor. Os presets `0- PerfMod`, `6- Clear Visuals`, `7- Ultra Realistic`, `R5- RTX 5070 Ultra Smooth`, `LI- CPU Low IPC Tunning`, `PT- Potato Mode` (baseado em [r/Aion2](https://www.reddit.com/r/Aion2/comments/1p3sac3/potato_mode_graphics/)), `W- Mass PvP Max Vision`, a aba `DLSS / DLSS 4.5 / FSR [F2]` (com integração NVAPI DRS e DLSS/FSR Swapper), o otimizador Windows `[F7]`, a atualização OTA do executável, a interface Textual e os extras (`DL`, `@C`, `CPU`, `Y`, `Z`, `M`) são integrações/adições deste projeto.
 - Este projeto não é oficial nem afiliado à NCSOFT. Modificações em arquivos de configuração dependem do suporte da build atual do cliente e políticas do anti-cheat (NCGuard): use por sua conta e risco.
-- O **DLSS 5 ao vivo** captura a janela do jogo e desenha outra por cima. O NCGuard pode detectar isso, e a NCSOFT prevê banimento permanente por "programas não autorizados". Ainda não foi testado dentro do AION 2; use por sua conta e risco.
+- O **DLSS 5 ao vivo** captura a janela do jogo e desenha outra por cima. O NCGuard pode detectar isso, e a NCSOFT prevê banimento permanente por "programas não autorizados". Funcionou em uma sessão curta dentro do AION 2, o que não prova que o NCGuard nunca vai reagir. Com o início automático, esse risco vale toda vez que o jogo abre, sem clique. Use por sua conta e risco.

@@ -976,5 +976,27 @@ class NewProfilesAndModernTui(unittest.TestCase):
         self.assertEqual("2", ini["/Script/Engine.PhysicsSettings"]["maxsubsteps"])
         self.assertEqual("3", ini["/Script/Engine.StreamingSettings"]["s.adaptiveaddtoworld.addtoworldtimeslicemax"])
 
+
+class Dlss5LiveCommandLine(unittest.TestCase):
+    def test_flag_runs_the_background_process_with_the_chosen_preset(self):
+        argv = ["astral_vision.py", "--dlss5-live", "--dlss5-preset", "quality", "--hidden"]
+        with patch.object(sys, "argv", argv), patch.object(av.dlss5_live, "run_daemon", return_value=7) as daemon:
+            self.assertEqual(7, av.main())
+        daemon.assert_called_once_with("quality", frame_gen=False, hidden=True)
+
+    def test_frame_generation_flag_is_forwarded(self):
+        argv = ["astral_vision.py", "--dlss5-live", "--dlss5-fg", "--hidden"]
+        with patch.object(sys, "argv", argv), patch.object(av.dlss5_live, "run_daemon", return_value=0) as daemon:
+            av.main()
+        daemon.assert_called_once_with(av.dlss5_live.DEFAULT_PRESET, frame_gen=True, hidden=True)
+
+    def test_unknown_preset_is_rejected(self):
+        argv = ["astral_vision.py", "--dlss5-live", "--dlss5-preset", "turbo", "--hidden"]
+        with patch.object(sys, "argv", argv), patch.object(av.dlss5_live, "run_daemon") as daemon, \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            av.main()
+        daemon.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
