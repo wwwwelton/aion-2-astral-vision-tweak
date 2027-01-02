@@ -412,7 +412,11 @@ float4 InterpPS(Screen i) : SV_Target {
     float2 v = T2.SampleLevel(Lin, i.uv, 0).xy * A.xy;
     float3 newer = T0.SampleLevel(Lin, i.uv - (1 - A.z) * v, 0).rgb;
     float3 older = T1.SampleLevel(Lin, i.uv + A.z * v, 0).rgb;
-    return float4(lerp(older, newer, A.z), 1);
+    // Onde os dois não batem (movimento que a estimativa não achou), misturar daria imagem dupla:
+    // ali entra só o quadro mais próximo no tempo.
+    float3 gap = abs(newer - older);
+    float apart = saturate((max(gap.r, max(gap.g, gap.b)) - 0.08) * 6);
+    return float4(lerp(lerp(older, newer, A.z), A.z < 0.5 ? older : newer, apart), 1);
 }
 )hlsl";
 
@@ -1713,6 +1717,8 @@ __declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wch
     if (!runtime_dll || !data_dir || !IsWindow(static_cast<HWND>(hwnd)) || scale_pct < 25 || scale_pct > 100 || preset < 0 || preset > 15) return 2;
     g_config = Config{runtime_dll, data_dir, static_cast<HWND>(hwnd), scale_pct, preset, frame_gen != 0};
     if (g_log) fclose(g_log);
+    // O registro da sessão anterior fica guardado: é ele que mostra o que aconteceu num teste já encerrado.
+    MoveFileExW((g_config.data_dir + L"\\dlss5_live.log").c_str(), (g_config.data_dir + L"\\dlss5_live.anterior.log").c_str(), MOVEFILE_REPLACE_EXISTING);
     g_log = _wfsopen((g_config.data_dir + L"\\dlss5_live.log").c_str(), L"w", _SH_DENYWR);
     Log("início: janela %p, escala %d%%, preset %d", hwnd, scale_pct, preset);
     if (!g_stop) g_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);

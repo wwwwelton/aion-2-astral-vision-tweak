@@ -473,6 +473,8 @@ Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Os presets m
 
 **Geração de quadros:** com a caixa **`Gerar quadros`** marcada, o Astral mostra um quadro a cada atualização do monitor, com vsync. Entre dois quadros do modelo ele cria até 5 quadros intermediários (6x), usando o movimento que já estima da imagem. Em um monitor de 60 Hz, um preset que entregue 10 quadros por segundo ou mais chega a 60 mostrados. Ela só entra quando o modelo entrega menos do que a taxa do monitor. Custa um quadro do modelo de atraso a mais, e o rastro em volta de objetos rápidos cresce com o número de quadros gerados. Não é o DLSS Frame Generation da NVIDIA.
 
+Abaixo de 10 quadros do modelo por segundo, o limite de 6x não alcança 60 mostrados, e os quadros gerados ficam distantes demais do real. Na RTX 5070 em 4K, o Qualidade máxima fica entre 5 e 14 quadros do modelo com o jogo aberto; feche outros programas que usam a placa de vídeo ou use um preset mais leve.
+
 **Limites**
 
 - A imagem chega com algum atraso (captura mais modelo).

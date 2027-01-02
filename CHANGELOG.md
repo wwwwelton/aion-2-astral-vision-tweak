@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.85 (02/01/2027)
+
+- **Quadros gerados sem imagem dupla.** Onde o movimento estimado não casa os dois quadros do modelo, o quadro gerado passa a mostrar só o quadro mais próximo no tempo, em vez de misturar os dois.
+- **Registro da sessão anterior.** Ao ligar, o `dlss5_live.log` antigo é guardado como `dlss5_live.anterior.log`.
+- **Limite medido.** Com o AION 2 em 4K e a memória de vídeo quase cheia (11,2 de 12,2 GB na RTX 5070, com Photoshop, CorelDRAW e navegador abertos), o Qualidade máxima entrega de 5 a 14 quadros do modelo por segundo. A geração de quadros vai até 6x, então abaixo de 10 quadros do modelo ela não chega a 60.
+
+---
+
 ## v1.0.84 (02/01/2027)
 
 - **Geração de quadros até 6x, com vsync.** Com a caixa **Gerar quadros** marcada, o Astral passa a mostrar um quadro a cada atualização do monitor, sincronizado com ele, em vez de só dobrar os quadros do modelo. Entre dois quadros do modelo entram até 5 quadros gerados (6x). Em um monitor de 60 Hz, qualquer preset que entregue 10 quadros por segundo ou mais chega a 60 mostrados, inclusive o Qualidade máxima. Quanto mais quadros gerados por quadro do modelo, maior o atraso e mais visível o rastro em movimento rápido.
