@@ -133,6 +133,7 @@ OPTION_FILES = (
     ("H", "Lumen Performance.txt", "Lumen mais leve (+FPS com pouca perda visual)"),
     ("J", "Foliage Reflections.txt", "Reflexos mais leves na vegetação"),
     ("K", "Crowd Shadows.txt", "Sombras mais leves em multidões"),
+    ("TX", "Sharp Textures.txt", "Texturas mais nítidas (filtro anisotrópico 16x)"),
     ("O", "Extended Distance.txt", "Ver muito mais longe (10x — pesado)"),
     ("T", "Distance View Low.txt", "Reduzir distância de visão (+FPS)"),
     ("X", "Experimental.txt", "Menos travadas usando mais memória (8 GB+ VRAM)"),
@@ -2178,6 +2179,8 @@ def main() -> int:
     parser.add_argument("--dlss5-live", action="store_true", help="Liga o DLSS 5 ao vivo sempre que o AION 2 abrir (fica em segundo plano)")
     parser.add_argument("--dlss5-preset", choices=list(dlss5_live.PRESETS), default=dlss5_live.DEFAULT_PRESET,
                         help="Preset do DLSS 5 ao vivo")
+    parser.add_argument("--dlss5-mode", choices=list(dlss5_live.MODES), default=dlss5_live.DEFAULT_MODE,
+                        help="com --dlss5-live: modelo (DLSS 5 ou DLSS 4.5 K, L, M)")
     parser.add_argument("--dlss5-fg", action="store_true",
                         help="com --dlss5-live: gera um quadro intermediário entre os quadros do modelo")
     parser.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
@@ -2266,7 +2269,8 @@ def main() -> int:
             print(f"Erro: {error}", file=sys.stderr)
             return 1
     if args.dlss5_live:
-        return dlss5_live.run_daemon(args.dlss5_preset, frame_gen=args.dlss5_fg, hidden=args.hidden)
+        return dlss5_live.run_daemon(args.dlss5_preset, frame_gen=args.dlss5_fg,
+                                     mode=args.dlss5_mode, hidden=args.hidden)
     if args.focus_boost:
         def _log_change(_active: bool, status: str) -> None:
             if not args.hidden:

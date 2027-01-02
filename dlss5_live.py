@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import re
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,22 @@ DEFAULT_PRESET = "performance"
 
 
 @dataclass(frozen=True)
+class LiveMode:
+    label: str         # texto do seletor
+    kind: int          # 0 = DLSS 5, 1 = DLSS 4.5
+    model: int | None  # None = o modelo vem da predefinição
+
+
+MODES: dict[str, LiveMode] = {
+    "dlss5": LiveMode("DLSS 5", 0, None),
+    "dlss45_k": LiveMode("DLSS 4.5, modelo K", 1, 11),
+    "dlss45_l": LiveMode("DLSS 4.5, modelo L", 1, 12),
+    "dlss45_m": LiveMode("DLSS 4.5, modelo M", 1, 13),
+}
+DEFAULT_MODE = "dlss5"
+
+
+@dataclass(frozen=True)
 class LiveStatus:
     state: str  # "stopped" | "starting" | "running" | "waiting" | "failed" | "game_closed"
     message: str
@@ -117,10 +134,18 @@ def available() -> bool:
     return sys.platform == "win32" and engine_path().is_file()
 
 
-def runtime_path() -> Path | None:
-    """Só a cópia do cache do Astral, a única com SHA-256 fixado."""
-    path = dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME
-    return path if path.is_file() else None
+def runtime_path(mode: str = DEFAULT_MODE) -> Path | None:
+    """Só cópias do cache do Astral: a do DLSS 5 (SHA-256 fixado) ou a nvngx_dlss mais nova (DLSS 4.5)."""
+    if not _mode(mode).kind:
+        path = dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME
+        return path if path.is_file() else None
+    found = []
+    for path in dlss_swapper.cache_dir().glob("dlss_*.dll"):
+        # Só dígitos depois de "dlss_": deixa de fora dlss_d_ e dlss_g_.
+        match = re.fullmatch(r"dlss_(\d+(?:\.\d+)*)_[0-9A-Fa-f]+\.dll", path.name)
+        if match and path.is_file():
+            found.append((tuple(map(int, match[1].split("."))), path))
+    return max(found)[1] if found else None
 
 
 def _load_engine():
@@ -129,7 +154,7 @@ def _load_engine():
         # 0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32: as dependências do motor só vêm do System32.
         engine = ctypes.CDLL(str(engine_path()), winmode=0x800)
         engine.av_start.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-                                   ctypes.c_int)
+                                   ctypes.c_int, ctypes.c_int)
         engine.av_start.restype = ctypes.c_int
         engine.av_stop.argtypes = ()
         engine.av_stop.restype = None
@@ -248,19 +273,29 @@ def _preset(key: str) -> LivePreset:
     return PRESETS[key]
 
 
-def start(runtime: Path, preset: str = DEFAULT_PRESET, frame_gen: bool = False) -> None:
+def _mode(key: str) -> LiveMode:
+    if key not in MODES:
+        raise LiveError(f"Modelo inválido: {key}.")
+    return MODES[key]
+
+
+def start(runtime: Path, preset: str = DEFAULT_PRESET, frame_gen: bool = False, mode: str = DEFAULT_MODE) -> None:
     global _atexit_registered
     if not available():
         raise LiveError("Esta versão do programa não inclui o motor nativo do DLSS 5 ao vivo.")
     if not _is_daemon and auto_message():
         raise LiveError("O início automático já cuida do DLSS 5 ao vivo. Desative-o para ligar por aqui.")
     chosen = _preset(preset)
-    # A DLL é carregada num processo elevado: só o arquivo exato da NVIDIA (SHA-256 e assinatura), e ele
-    # fica travado contra troca da verificação até o motor parar.
+    live_mode = _mode(mode)
+    # A DLL é carregada num processo elevado: só arquivo assinado pela NVIDIA (no DLSS 5, também com o
+    # SHA-256 exato), e ele fica travado contra troca da verificação até o motor parar.
     runtime = runtime.resolve()
     try:
         _hold_runtime(runtime)
-        dlss5_neural.verify_runtime(runtime)
+        if live_mode.kind:
+            dlss_swapper.verify_nvidia_signature(runtime)
+        else:
+            dlss5_neural.verify_runtime(runtime)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         _release_runtime()
         raise LiveError(f"A {runtime.name} não passou na verificação: {error}") from error
@@ -268,8 +303,9 @@ def start(runtime: Path, preset: str = DEFAULT_PRESET, frame_gen: bool = False) 
         hwnd = find_game_window()
         if hwnd is None:
             raise GameWindowMissing("Abra o AION 2 antes de ligar o DLSS 5 ao vivo.")
-        result = _load_engine().av_start(str(runtime), str(_data_dir()), hwnd, chosen.scale, chosen.model,
-                                         int(frame_gen))
+        result = _load_engine().av_start(str(runtime), str(_data_dir()), hwnd, chosen.scale,
+                                         live_mode.model if live_mode.kind else chosen.model,
+                                         int(frame_gen), live_mode.kind)
     except OSError as error:
         _release_runtime()
         raise LiveError(f"Não foi possível ligar o DLSS 5 ao vivo: {error}") from error
@@ -300,7 +336,7 @@ def status() -> LiveStatus:
     if state == "stopped":
         message = "Desligado."
     elif state == "starting":
-        message = "Iniciando: carregando o modelo DLSS 5 na GPU..."
+        message = "Iniciando: carregando o modelo na GPU..."
     elif state == "running":
         message = (f"Ativo: imagem {raw.width}x{raw.height}, modelo {raw.model_width}x{raw.model_height}, "
                    f"{raw.fps:.0f} quadros/s, {raw.frame_ms:.1f} ms por quadro.")
@@ -401,8 +437,10 @@ def _copy_auto(source: Path, target: Path) -> None:
             time.sleep(0.2)
 
 
-def _auto_command(preset: str, frame_gen: bool = False) -> list[str]:
-    flags = ["--dlss5-live", "--dlss5-preset", preset, *(["--dlss5-fg"] if frame_gen else []), "--hidden"]
+def _auto_command(preset: str, frame_gen: bool = False, mode: str = DEFAULT_MODE) -> list[str]:
+    flags = ["--dlss5-live", "--dlss5-preset", preset,
+             *(["--dlss5-mode", mode] if mode != DEFAULT_MODE else []),
+             *(["--dlss5-fg"] if frame_gen else []), "--hidden"]
     source = windows_optimizer._compiled_exe_path()
     if source is None:  # rodando do código-fonte
         python = Path(sys.executable)
@@ -413,11 +451,12 @@ def _auto_command(preset: str, frame_gen: bool = False) -> list[str]:
     return [str(target), *flags]
 
 
-def install_auto(preset: str, frame_gen: bool = False) -> None:
+def install_auto(preset: str, frame_gen: bool = False, mode: str = DEFAULT_MODE) -> None:
     """Registra no logon do Windows o processo que liga o motor sempre que o AION 2 abre, e já o inicia."""
     _preset(preset)
+    _mode(mode)
     _stop_auto()
-    if not windows_optimizer._register_scheduled_task(_auto_command(preset, frame_gen), AUTO_TASK):
+    if not windows_optimizer._register_scheduled_task(_auto_command(preset, frame_gen, mode), AUTO_TASK):
         raise LiveError("O Windows recusou criar a tarefa do início automático.")
     _run_auto()
 
@@ -440,7 +479,8 @@ def refresh_auto() -> None:
     _run_auto()
 
 
-def run_daemon(preset: str, *, frame_gen: bool = False, hidden: bool = False, poll_ms: int = 2000) -> int:
+def run_daemon(preset: str, *, frame_gen: bool = False, mode: str = DEFAULT_MODE, hidden: bool = False,
+               poll_ms: int = 2000) -> int:
     """Processo de segundo plano do início automático: liga o motor sempre que a janela do AION 2 aparece."""
     global _is_daemon
     if hidden:
@@ -489,13 +529,15 @@ def run_daemon(preset: str, *, frame_gen: bool = False, hidden: bool = False, po
                 started = False
                 if time.monotonic() >= retry_at:
                     try:
-                        runtime = runtime_path()
+                        runtime = runtime_path(mode)
                         if runtime is None:
-                            message = "Falta a DLL da NVIDIA: abra o Astral e use Baixar DLL (531 MiB)."
+                            message = ("Falta a DLL do DLSS 4.5: abra o Astral e ligue o DLSS 4.5 uma vez."
+                                       if _mode(mode).kind else
+                                       "Falta a DLL da NVIDIA: abra o Astral e use Baixar DLL (531 MiB).")
                         elif find_game_window() is None:
                             message, failures = "Aguardando o AION 2 abrir.", 0
                         elif failures < 3:  # depois de 3 falhas seguidas, só quando o jogo for reaberto
-                            start(runtime, preset, frame_gen)
+                            start(runtime, preset, frame_gen, mode)
                             started, message = True, status().message
                     except GameWindowMissing:
                         message = "Aguardando o AION 2 abrir."

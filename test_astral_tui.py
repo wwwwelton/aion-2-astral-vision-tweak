@@ -68,8 +68,9 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 button = app.query_one("#dlss5-live-toggle")
                 auto_button = app.query_one("#dlss5-live-auto")
                 text = app.query_one("#dlss5-live-status")
-                for widget in (button, auto_button):
-                    self.assertLessEqual(widget.region.right, widget.parent.region.right)
+                for widget in (button, auto_button, app.query_one("#dlss5-live-fg"),
+                               app.query_one("#dlss5-live-mode"), app.query_one("#dlss5-live-preset")):
+                    self.assertLessEqual(widget.region.right, widget.parent.region.right, f"{widget.id} {widget.region} {widget.parent.region}")
 
                 async def click(target=button):
                     target.scroll_visible(animate=False)
@@ -79,7 +80,7 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause(0.2)
 
                 await click()
-                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=False)
+                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=True, mode="dlss5")
                 status.return_value, is_active.return_value = running, True
                 app._refresh_live_ui()
                 await pilot.pause(0.2)
@@ -105,12 +106,23 @@ class AstralTextualTui(unittest.IsolatedAsyncioTestCase):
                 app.query_one("#dlss5-live-fg").value = True
                 start.reset_mock()
                 await click()
-                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=True)
+                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=True, mode="dlss5")
+
+                app.query_one("#dlss5-live-mode").value = "dlss45_l"
+                runtime_path.return_value = None
+                start.reset_mock()
+                with patch.object(tui.dlss_swapper, "fetch_manifest", side_effect=OSError("sem rede")):
+                    await click()
+                start.assert_not_called()
+                self.assertIn("DLL do DLSS 4.5: sem rede", str(text.render()))
+                runtime_path.return_value = runtime
+                await click()
+                start.assert_called_once_with(runtime, live.DEFAULT_PRESET, frame_gen=True, mode="dlss45_l")
 
                 app.query_one("#dlss5-live-preset").value = "quality"
                 auto_installed.return_value = True
                 await click(auto_button)
-                install_auto.assert_called_once_with("quality", frame_gen=True)
+                install_auto.assert_called_once_with("quality", frame_gen=True, mode="dlss45_l")
                 self.assertIn("Desativar início automático", str(auto_button.label))
 
                 auto_message.return_value = "Esperando o AION 2."

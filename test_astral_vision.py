@@ -982,13 +982,13 @@ class Dlss5LiveCommandLine(unittest.TestCase):
         argv = ["astral_vision.py", "--dlss5-live", "--dlss5-preset", "quality", "--hidden"]
         with patch.object(sys, "argv", argv), patch.object(av.dlss5_live, "run_daemon", return_value=7) as daemon:
             self.assertEqual(7, av.main())
-        daemon.assert_called_once_with("quality", frame_gen=False, hidden=True)
+        daemon.assert_called_once_with("quality", frame_gen=False, mode="dlss5", hidden=True)
 
     def test_frame_generation_flag_is_forwarded(self):
-        argv = ["astral_vision.py", "--dlss5-live", "--dlss5-fg", "--hidden"]
+        argv = ["astral_vision.py", "--dlss5-live", "--dlss5-fg", "--dlss5-mode", "dlss45_m", "--hidden"]
         with patch.object(sys, "argv", argv), patch.object(av.dlss5_live, "run_daemon", return_value=0) as daemon:
             av.main()
-        daemon.assert_called_once_with(av.dlss5_live.DEFAULT_PRESET, frame_gen=True, hidden=True)
+        daemon.assert_called_once_with(av.dlss5_live.DEFAULT_PRESET, frame_gen=True, mode="dlss45_m", hidden=True)
 
     def test_unknown_preset_is_rejected(self):
         argv = ["astral_vision.py", "--dlss5-live", "--dlss5-preset", "turbo", "--hidden"]

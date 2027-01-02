@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.86 (02/01/2027)
+
+- **DLSS 4.5 ao vivo.** O bloco do DLSS 5 ao vivo ganha um seletor de modelo: DLSS 5 ou DLSS 4.5 com os modelos K, L ou M. O DLSS 4.5 usa o `nvngx_dlss.dll` mais novo do cache do Astral (baixa se faltar) e roda em modo DLAA sobre a imagem capturada. As predefinições A, B e C do DLSS Frame Generation continuam só dentro do jogo, pelo **No Driver NVIDIA**.
+- **Geração de quadros ligada por padrão.** Medido com o jogo em 99% de GPU, nenhum preset chega a 60 quadros do modelo sem ela (o mais leve fica em 50 a 55); com ela todos mostram 60, que é o máximo de um monitor de 60 Hz.
+- **Texturas mais nítidas.** Nova opção `TX` nos perfis: filtro anisotrópico 16x e sem viés de mip. Vale depois de reiniciar o jogo.
+
+---
+
 ## v1.0.85 (02/01/2027)
 
 - **Quadros gerados sem imagem dupla.** Onde o movimento estimado não casa os dois quadros do modelo, o quadro gerado passa a mostrar só o quadro mais próximo no tempo, em vez de misturar os dois.

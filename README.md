@@ -329,6 +329,7 @@ As opções abaixo são opcionais (desligadas por padrão) e funcionam **fora do
 | `H` | [Lumen Performance.txt](Lumen%20Performance.txt) | Lumen econômico (desliga Detail Traces, reduz densidade de probes e reflexos para downsample 2) |
 | `J` | [Foliage Reflections.txt](Foliage%20Reflections.txt) | Zera limite de roughness em reflexos dedicados da vegetação |
 | `K` | [Crowd Shadows.txt](Crowd%20Shadows.txt) | Retira geometria não Nanite das *coarse pages* de sombra (pode reduzir sombras na neblina) |
+| `TX` | [Sharp Textures.txt](Sharp%20Textures.txt) | Texturas mais nítidas: filtro anisotrópico 16x (`r.MaxAnisotropy`, `r.VT.MaxAnisotropy`) e sem viés de mip. Não mexe no pool de memória de texturas |
 | `O` | [Extended Distance.txt](Extended%20Distance.txt) | Força `r.ViewDistanceScale=10` (alto custo de CPU/GPU; `T` tem prioridade se ambos estiverem ligados) |
 | `T` | [Distance View Low.txt](Distance%20View%20Low.txt) | Reduz alcance de players, mobs, objetos, vegetação, luzes e decalques (**pode ocultar indicadores de combate**; vence `O`) |
 | `N` | Sem arquivo (interna) | **Memória pelo jogo/original:** remove overrides de pools/streaming dos perfis e devolve controle ao backup original |
@@ -470,6 +471,8 @@ Linha de comando equivalente: `AstralVision.exe --dlss5-live --dlss5-preset <ult
 Com o jogo usando a mesma GPU, esse tempo sobe e o FPS do jogo cai. Os presets mais baixos gastam menos GPU. Comece no `Desempenho`.
 
 **Desempenho com o jogo aberto:** no teste dentro do AION 2, o jogo passava de 80 quadros por segundo e a janela do Astral mostrava cerca de 25. O jogo sozinho ocupa 99% da GPU, e o Windows dá tempo de GPU primeiro ao programa em foco. Medido com o jogo rodando, em 3840×2160 na RTX 5070 e monitor de 60 Hz: Equilibrado mostra 31 quadros por segundo, Desempenho 45 e Ultra desempenho 49. A captura do Windows entrega no máximo a taxa do monitor, então 60 é o teto nesse monitor. Pedir prioridade de GPU ao Windows não mudou esses números. O que ajuda: um preset mais leve, limitar o FPS do jogo à taxa do monitor (sobra GPU para o modelo) e a geração de quadros. O registro da sessão ganha a cada 5 s uma linha `desempenho:`, com os quadros capturados, do modelo, mostrados e gerados por segundo.
+
+**DLSS 4.5 ao vivo:** o seletor de modelo do mesmo bloco troca o DLSS 5 pelo DLSS 4.5 (Super Resolution, `nvngx_dlss.dll` mais novo do cache do Astral), com os modelos K, L ou M. Ele roda em modo DLAA sobre a imagem capturada: sem a profundidade e sem o movimento real do jogo, que só existem dentro dele. As predefinições A, B e C são do DLSS Frame Generation, que só funciona dentro do jogo; para elas use **No Driver NVIDIA**. Com o DLSS 4.5 o preset define só a resolução do modelo.
 
 **Geração de quadros:** com a caixa **`Gerar quadros`** marcada, o Astral mostra um quadro a cada atualização do monitor, com vsync. Entre dois quadros do modelo ele cria até 5 quadros intermediários (6x), usando o movimento que já estima da imagem. Em um monitor de 60 Hz, um preset que entregue 10 quadros por segundo ou mais chega a 60 mostrados. Ela só entra quando o modelo entrega menos do que a taxa do monitor. Custa um quadro do modelo de atraso a mais, e o rastro em volta de objetos rápidos cresce com o número de quadros gerados. Não é o DLSS Frame Generation da NVIDIA.
 

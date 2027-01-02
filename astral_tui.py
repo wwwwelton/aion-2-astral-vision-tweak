@@ -116,6 +116,7 @@ OPTION_FRIENDLY_HELP = {
     "H": "Mantém o Lumen ligado gastando menos GPU (pouca diferença visual).",
     "J": "Simplifica reflexos em folhas e arbustos para ganhar FPS.",
     "K": "Reduz sombras distantes em multidões para aliviar FPS em eventos/PvP.",
+    "TX": "Deixa as texturas mais nítidas vistas de lado e ao longe (filtro 16x). Custo pequeno de GPU.",
     "O": "Aumenta bastante o alcance de visão (10x). Pesado em PCs fracos.",
     "T": "Diminui o alcance de visão para ganhar FPS (pode esconder detalhes ao longe).",
     "X": "Usa mais memória de vídeo (recomendado 8 GB+) para diminuir travadas.",
@@ -355,7 +356,8 @@ class AstralApp(App[None]):
     #dlss5-neural-result { margin-top: 0; }
     #dlss5-live-heading { margin-top: 1; color: $secondary; text-style: bold; }
     #dlss5-live-warning { color: $warning; }
-    #dlss5-live-preset { width: 44; }
+    #dlss5-live-mode { width: 26; margin-right: 1; }
+    #dlss5-live-preset { width: 1fr; max-width: 44; }
     #dlss5-live-status { margin-top: 0; }
     #upscaler-family-bar { height: auto; padding: 0; margin-bottom: 0; }
     #upscaler-family-bar Button { margin-right: 1; }
@@ -610,17 +612,23 @@ class AstralApp(App[None]):
                                 )
                                 with Horizontal(classes="toolbar"):
                                     yield Select(
+                                        [(m.label, key) for key, m in dlss5_live.MODES.items()],
+                                        value=dlss5_live.DEFAULT_MODE,
+                                        id="dlss5-live-mode",
+                                        allow_blank=False,
+                                    )
+                                    yield Select(
                                         [(preset.label, key) for key, preset in dlss5_live.PRESETS.items()],
                                         value=dlss5_live.DEFAULT_PRESET,
                                         id="dlss5-live-preset",
                                         allow_blank=False,
                                     )
-                                    yield Checkbox("Gerar quadros (até 6x, na taxa do monitor)",
-                                                   id="dlss5-live-fg", compact=True)
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Ligar DLSS 5 ao vivo", id="dlss5-live-toggle",
                                                  compact=True, variant="success")
                                     yield Button("Ligar sozinho com o AION 2", id="dlss5-live-auto", compact=True)
+                                yield Checkbox("Gerar quadros (até 6x, na taxa do monitor)",
+                                               id="dlss5-live-fg", value=True, compact=True)
                                 yield Static(id="dlss5-live-status")
                                 # Só aparece se a v1.0.80 deixou o OptiScaler na pasta do jogo.
                                 with Horizontal(classes="toolbar"):
@@ -767,6 +775,25 @@ class AstralApp(App[None]):
         auto_button.label = "Desativar início automático" if self._live_auto else "Ligar sozinho com o AION 2"
         auto_button.disabled = self._live_busy or not available
 
+    @staticmethod
+    def _live_runtime(mode: str) -> tuple[Path | None, str | None]:
+        """DLL do modo escolhido; a do DLSS 4.5 é baixada aqui (chamar fora da thread da tela)."""
+        runtime = dlss5_live.runtime_path(mode)
+        if runtime is not None:
+            return runtime, None
+        if mode == "dlss5":
+            return None, "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
+        try:
+            manifest = dlss_swapper.fetch_manifest()
+            version = dlss_swapper.common_versions(manifest, kind="dlss")[0]
+            dlss_swapper.download_and_extract_dll(dlss_swapper.pick_entry(manifest, "dlss", version))
+            runtime = dlss5_live.runtime_path(mode)
+            if runtime is None:
+                raise OSError("o arquivo baixado não foi encontrado.")
+        except Exception as exc:  # rede, ZIP, MD5 ou assinatura: tudo vira mensagem na tela
+            return None, f"Não foi possível baixar a DLL do DLSS 4.5: {exc}"
+        return runtime, None
+
     @on(Button.Pressed, "#dlss5-live-toggle")
     def on_dlss5_live_toggle(self) -> None:
         if self._live_busy:
@@ -775,6 +802,7 @@ class AstralApp(App[None]):
         self._live_error = None
         self._refresh_live_ui()
         preset_key = self.query_one("#dlss5-live-preset", Select).value
+        mode = self.query_one("#dlss5-live-mode", Select).value
         frame_gen = self.query_one("#dlss5-live-fg", Checkbox).value
 
         def work() -> None:
@@ -783,11 +811,9 @@ class AstralApp(App[None]):
                 if dlss5_live.is_active():
                     dlss5_live.stop()
                 else:
-                    runtime = dlss5_live.runtime_path()
-                    if runtime is None:
-                        error = "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
-                    else:
-                        dlss5_live.start(runtime, preset_key, frame_gen=frame_gen)
+                    runtime, error = self._live_runtime(mode)
+                    if runtime is not None:
+                        dlss5_live.start(runtime, preset_key, frame_gen=frame_gen, mode=mode)
             except (dlss5_live.LiveError, OSError) as exc:
                 error = str(exc)
             if self.is_running:
@@ -803,6 +829,7 @@ class AstralApp(App[None]):
         self._live_error = None
         self._refresh_live_ui()
         preset_key = self.query_one("#dlss5-live-preset", Select).value
+        mode = self.query_one("#dlss5-live-mode", Select).value
         frame_gen = self.query_one("#dlss5-live-fg", Checkbox).value
         was_installed = self._live_auto
 
@@ -811,11 +838,11 @@ class AstralApp(App[None]):
             try:
                 if was_installed:
                     dlss5_live.uninstall_auto()
-                elif dlss5_live.runtime_path() is None:
-                    error = "Baixe a DLL primeiro: botão Baixar DLL (531 MiB)."
                 else:
-                    dlss5_live.stop()
-                    dlss5_live.install_auto(preset_key, frame_gen=frame_gen)
+                    runtime, error = self._live_runtime(mode)
+                    if runtime is not None:
+                        dlss5_live.stop()
+                        dlss5_live.install_auto(preset_key, frame_gen=frame_gen, mode=mode)
             except (dlss5_live.LiveError, OSError) as exc:
                 error = str(exc)
             installed = dlss5_live.auto_installed()

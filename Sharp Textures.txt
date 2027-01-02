@@ -1,0 +1,9 @@
+Sharper textures: 16x anisotropic filtering on regular and virtual textures, and no extra mip bias.
+Small GPU cost. Does not change the texture memory pool. Needs a game restart.
+
+r.MaxAnisotropy=16
+r.VT.MaxAnisotropy=16
+r.Streaming.MipBias=0
+r.MipMapLODBias=0
+
+Source: https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-reference-for-unreal-engine?application_version=5.3

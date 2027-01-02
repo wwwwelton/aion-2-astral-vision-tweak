@@ -40,6 +40,7 @@ class Dlss5LiveTests(unittest.TestCase):
         self.available = self._patch(live, "available", return_value=True)
         self.window = self._patch(live, "find_game_window", return_value=1234)
         self.verify = self._patch(live.dlss5_neural, "verify_runtime")
+        self.signature = self._patch(live.dlss_swapper, "verify_nvidia_signature")
         self._patch(live, "_hold_runtime")
         self._patch(live.dlss_swapper, "cache_dir", return_value=self.cache)
         self._patch(live.atexit, "register")
@@ -70,7 +71,26 @@ class Dlss5LiveTests(unittest.TestCase):
         live.start(self.runtime, "quality")
         data_dir = self.root / "dlss5_live"
         self.assertTrue(data_dir.is_dir())
-        self.assertEqual([(str(self.runtime.resolve()), str(data_dir), 1234, 75, 1, 0)], self.engine.started)
+        self.assertEqual([(str(self.runtime.resolve()), str(data_dir), 1234, 75, 1, 0, 0)], self.engine.started)
+        self.signature.assert_not_called()
+
+    def test_start_dlss45_uses_mode_model_and_signature(self):
+        live.start(self.runtime, "quality", mode="dlss45_l")
+        self.assertEqual((75, 12, 0, 1), self.engine.started[0][3:])
+        self.signature.assert_called_once_with(self.runtime.resolve())
+        self.verify.assert_not_called()
+        self.signature.side_effect = ValueError("assinatura")
+        with self.assertRaisesRegex(live.LiveError, "não passou na verificação"):
+            live.start(self.runtime, mode="dlss45_l")
+        self.assertEqual(1, len(self.engine.started))
+
+    def test_runtime_path_dlss45_picks_highest_version(self):
+        self.assertIsNone(live.runtime_path("dlss45_k"))
+        self.cache.mkdir()
+        for name in ("dlss_310.9.0.0_AA.dll", "dlss_310.10.0.0_BB.dll", "dlss_d_999.0.0.0_CC.dll",
+                     "dlss_g_999.0.0.0_DD.dll"):
+            (self.cache / name).write_bytes(b"x")
+        self.assertEqual(self.cache / "dlss_310.10.0.0_BB.dll", live.runtime_path("dlss45_k"))
 
     def test_start_default_and_unknown_preset(self):
         with self.assertRaises(live.LiveError):
@@ -143,6 +163,11 @@ class AutoInstallTests(unittest.TestCase):
     def test_frame_gen_flag_in_command(self):
         self.assertEqual(["--dlss5-fg", "--hidden"], live._auto_command("balanced", True)[-2:])
         self.assertNotIn("--dlss5-fg", live._auto_command("balanced"))
+
+    def test_mode_flag_in_command(self):
+        command = live._auto_command("balanced", mode="dlss45_m")
+        self.assertEqual("dlss45_m", command[command.index("--dlss5-mode") + 1])
+        self.assertNotIn("--dlss5-mode", live._auto_command("balanced"))
 
     def test_copy_retries_after_permission_error(self):
         with patch.object(live.shutil, "copy2", side_effect=[PermissionError, None]) as copy:
@@ -228,7 +253,7 @@ class DaemonTests(unittest.TestCase):
         self.start.side_effect = started
         self.window.return_value = 1234
         self._loops(5)
-        self.start.assert_called_once_with(self.runtime, "balanced", False)
+        self.start.assert_called_once_with(self.runtime, "balanced", False, "dlss5")
 
     def test_backs_off_after_start_error(self):
         self.start.side_effect = live.LiveError("falhou")

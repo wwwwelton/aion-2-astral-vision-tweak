@@ -104,6 +104,7 @@ constexpr NgxResult kNgxUnsupportedParameter = 0xBAD00010;
 constexpr NgxResult kNgxCrashed = 0xBADFFFFF;
 constexpr int kNgxApiVersion = 0x15;
 constexpr int kNgxNeuralFeature = 18;
+constexpr int kNgxSuperResolution = 1;  // DLSS 4.5 (nvngx_dlss.dll)
 inline bool NgxOk(NgxResult result) { return (result & 0xFFF00000) != 0xBAD00000; }
 
 struct NgxHandle;
@@ -208,10 +209,10 @@ __declspec(noinline) NgxResult CallInit(const Ngx& ngx, const wchar_t* data_dir,
     return result;
 }
 
-__declspec(noinline) NgxResult CallCreate(const Ngx& ngx, ID3D12GraphicsCommandList* list, NgxParameter* params, NgxHandle** handle) {
+__declspec(noinline) NgxResult CallCreate(const Ngx& ngx, int feature_id, ID3D12GraphicsCommandList* list, NgxParameter* params, NgxHandle** handle) {
     volatile NgxResult result = kNgxCrashed;
     __try {
-        result = ngx.create(list, kNgxNeuralFeature, params, handle);
+        result = ngx.create(list, feature_id, params, handle);
     } __except (g_ngx_exception = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
         result = kNgxCrashed;
     }
@@ -426,7 +427,7 @@ const char* const kEntries[kComputeCount] = {"Prepare", "Zero", "Luma", "Down", 
 constexpr int kLevels = 4;   // níveis da pirâmide de movimento
 constexpr int kPerPass = 5;  // 4 texturas de leitura + 1 de escrita por passe
 enum Pass {
-    pPrepare, pZeroColor, pZeroMotion, pLuma, pDown1, pDown2, pDown3, pDiff, pSearch,
+    pPrepare, pZeroColor, pZeroMotion, pZeroDepth, pLuma, pDown1, pDown2, pDown3, pDiff, pSearch,
     pRefine0, pRefine1, pRefine2, pMedian, pFinish, pCompose,
     pInterp0, pInterp1, pInterp2, pCount
 };
@@ -536,6 +537,8 @@ struct Engine {
     HWND target = nullptr;
     int scale = 100, preset = 0;
     bool frame_gen = false;
+    int kind = 0;  // 0 = DLSS 5, 1 = DLSS 4.5 (Super Resolution em modo DLAA; `preset` é a letra do modelo)
+    Tex depth;     // o DLSS 4.5 exige profundidade; a captura não tem, vai uma textura zerada
     HANDLE stop = nullptr;
 
     com_ptr<IDXGIFactory6> factory;
@@ -968,6 +971,23 @@ struct Engine {
     // Espera: color e motion em leitura (NPSR), out em escrita.
     NgxResult Evaluate(bool reset) {
         params->Reset();
+        if (kind == 1) {
+            params->Set("Color", color.res.get());
+            params->Set("MotionVectors", motion.res.get());
+            params->Set("Depth", depth.res.get());
+            params->Set("Output", out.res.get());
+            params->Set("Jitter.Offset.X", 0.0f);
+            params->Set("Jitter.Offset.Y", 0.0f);
+            params->Set("MV.Scale.X", 1.0f);
+            params->Set("MV.Scale.Y", 1.0f);
+            params->Set("Sharpness", 0.0f);
+            params->Set("Reset", reset ? 1 : 0);
+            params->Set("DLSS.Render.Subrect.Dimensions.Width", nw);
+            params->Set("DLSS.Render.Subrect.Dimensions.Height", nh);
+            NgxResult sr = CallEvaluate(ngx, list.get(), feature, params);
+            if (sr != kNgxCrashed) BindState();
+            return sr;
+        }
         params->Set("DLSSNR.Color", color.res.get());
         params->Set("DLSSNR.MVec", motion.res.get());
         params->Set("DLSSNR.Output", out.res.get());
@@ -989,15 +1009,26 @@ struct Engine {
         params->Reset();
         params->Set("CreationNodeMask", 1u);
         params->Set("VisibilityNodeMask", 1u);
-        for (const char* name : {"DLSSNR.Width", "DLSSNR.InputWidth", "DLSSNR.OutputWidth", "DLSSNR.Output.Width"}) params->Set(name, nw);
-        for (const char* name : {"DLSSNR.Height", "DLSSNR.InputHeight", "DLSSNR.OutputHeight", "DLSSNR.Output.Height"}) params->Set(name, nh);
-        params->Set("DLSSNR.Upscaling", 0u);
-        params->Set("DLSS.Feature.Create.Flags", 0u);
-        params->Set("DLSSNR.Scale", 1.0f);
-        params->Set("DLSSNR.ScalingRatio", 1.0f);
-        params->Set("DLSSNR.Hint.Render.Preset", static_cast<unsigned int>(preset));
-        SetTuning();
-        NgxResult result = CallCreate(ngx, list.get(), params, &feature);
+        if (kind == 1) {
+            // Entrada e saída do mesmo tamanho (DLAA): a imagem capturada já está na resolução final.
+            params->Set("Width", nw);
+            params->Set("Height", nh);
+            params->Set("OutWidth", nw);
+            params->Set("OutHeight", nh);
+            params->Set("PerfQualityValue", 5);
+            params->Set("DLSS.Feature.Create.Flags", 2 | 64);  // movimento na resolução de entrada, exposição automática
+            params->Set("DLSS.Hint.Render.Preset.DLAA", static_cast<unsigned int>(preset));
+        } else {
+            for (const char* name : {"DLSSNR.Width", "DLSSNR.InputWidth", "DLSSNR.OutputWidth", "DLSSNR.Output.Width"}) params->Set(name, nw);
+            for (const char* name : {"DLSSNR.Height", "DLSSNR.InputHeight", "DLSSNR.OutputHeight", "DLSSNR.Output.Height"}) params->Set(name, nh);
+            params->Set("DLSSNR.Upscaling", 0u);
+            params->Set("DLSS.Feature.Create.Flags", 0u);
+            params->Set("DLSSNR.Scale", 1.0f);
+            params->Set("DLSSNR.ScalingRatio", 1.0f);
+            params->Set("DLSSNR.Hint.Render.Preset", static_cast<unsigned int>(preset));
+            SetTuning();
+        }
+        NgxResult result = CallCreate(ngx, kind == 1 ? kNgxSuperResolution : kNgxNeuralFeature, list.get(), params, &feature);
         Log("CreateFeature %ux%u preset %d: 0x%08X", nw, nh, preset, result);
         // Depois de uma falha nativa a lista de comandos ficou pela metade: não é executada.
         if (result == kNgxCrashed) {
@@ -1016,6 +1047,7 @@ struct Engine {
         for (int i = 0; i < 2; ++i) {
             Run(kZero, pZeroColor, color);
             Run(kZero, pZeroMotion, motion);
+            if (kind == 1) Run(kZero, pZeroDepth, depth);
             To(out, kUav);
             result = Evaluate(i == 0);
             if (result == kNgxCrashed) return NgxFail(kNgxEvaluate, result, "aquecimento");
@@ -1107,6 +1139,10 @@ struct Engine {
         Bind(pPrepare, {&src}, &color);
         Bind(pZeroColor, {}, &color);
         Bind(pZeroMotion, {}, &motion);
+        if (kind == 1) {
+            if (!MakeTex(depth, nw, nh, DXGI_FORMAT_R32_FLOAT)) return false;
+            Bind(pZeroDepth, {}, &depth);
+        }
         Bind(pLuma, {&color}, &luma[0]);
         for (int i = 1; i < levels; ++i) Bind(pDown1 + i - 1, {&luma[i - 1]}, &luma[i]);
         Bind(pDiff, {&luma[last], &prev[last]}, &diff);
@@ -1625,6 +1661,7 @@ struct Config {
     HWND target = nullptr;
     int scale = 100, preset = 0;
     bool frame_gen = false;
+    int kind = 0;
 };
 Config g_config;
 HANDLE g_thread = nullptr, g_stop = nullptr;
@@ -1658,6 +1695,7 @@ void RunEngine() {
     engine->scale = g_config.scale;
     engine->preset = g_config.preset;
     engine->frame_gen = g_config.frame_gen;
+    engine->kind = g_config.kind;
     engine->stop = g_stop;
     try {
         GuardedLoop(engine);
@@ -1700,7 +1738,7 @@ DWORD WINAPI EngineThread(void*) {
 
 extern "C" {
 
-__declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wchar_t* data_dir, void* hwnd, int scale_pct, int preset, int frame_gen) {
+__declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wchar_t* data_dir, void* hwnd, int scale_pct, int preset, int frame_gen, int kind) {
     std::lock_guard<std::mutex> lock(g_api_mu);
     if (g_thread) {
         // Uma falha ou o fechamento do jogo aparece no estado antes de a thread terminar de liberar tudo.
@@ -1714,13 +1752,13 @@ __declspec(dllexport) int __cdecl av_start(const wchar_t* runtime_dll, const wch
         CloseHandle(g_thread);
         g_thread = nullptr;
     }
-    if (!runtime_dll || !data_dir || !IsWindow(static_cast<HWND>(hwnd)) || scale_pct < 25 || scale_pct > 100 || preset < 0 || preset > 15) return 2;
-    g_config = Config{runtime_dll, data_dir, static_cast<HWND>(hwnd), scale_pct, preset, frame_gen != 0};
+    if (!runtime_dll || !data_dir || !IsWindow(static_cast<HWND>(hwnd)) || scale_pct < 25 || scale_pct > 100 || preset < 0 || preset > 15 || kind < 0 || kind > 1) return 2;
+    g_config = Config{runtime_dll, data_dir, static_cast<HWND>(hwnd), scale_pct, preset, frame_gen != 0, kind};
     if (g_log) fclose(g_log);
     // O registro da sessão anterior fica guardado: é ele que mostra o que aconteceu num teste já encerrado.
     MoveFileExW((g_config.data_dir + L"\\dlss5_live.log").c_str(), (g_config.data_dir + L"\\dlss5_live.anterior.log").c_str(), MOVEFILE_REPLACE_EXISTING);
     g_log = _wfsopen((g_config.data_dir + L"\\dlss5_live.log").c_str(), L"w", _SH_DENYWR);
-    Log("início: janela %p, escala %d%%, preset %d", hwnd, scale_pct, preset);
+    Log("início: janela %p, %s, escala %d%%, preset %d", hwnd, kind == 1 ? "DLSS 4.5" : "DLSS 5", scale_pct, preset);
     if (!g_stop) g_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     ResetEvent(g_stop);
     {
