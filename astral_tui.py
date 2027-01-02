@@ -501,9 +501,6 @@ class AstralApp(App[None]):
                                     yield Button("No Driver NVIDIA", id="dlss-apply-driver", compact=True, variant="success")
                                     yield Button("In-Game Replace 4.5+", id="dlss-apply-replace", compact=True, variant="warning")
                                     yield Button("Desligar", id="dlss-clear", compact=True, variant="error")
-                                # Linha própria: um quinto botão na barra acima empurra "Desligar" para fora em 120 colunas.
-                                with Horizontal(classes="toolbar"):
-                                    yield Button("Via OptiScaler (modelo SR por modo)", id="dlss-apply-opti", compact=True)
                             yield Static(id="dlss-info")
                             with Vertical(id="box-drv-dlss45"):
                                 yield Static("2. Aplicar no Driver NVIDIA (perfil oficial aion2.exe — sem alterar DLLs do jogo)", id="drv-heading")
@@ -589,11 +586,10 @@ class AstralApp(App[None]):
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Verificar compatibilidade", id="dlss5-neural-refresh", compact=True)
                                     yield Button("Baixar DLL (531 MiB)", id="dlss5-neural-download", compact=True)
+                                # Só aparece se a v1.0.80 deixou o OptiScaler na pasta do jogo.
                                 with Horizontal(classes="toolbar"):
-                                    yield Button("Instalar no jogo (OptiScaler)", id="dlss5-neural-install",
-                                                 compact=True, variant="success", disabled=True)
-                                    yield Button("Remover do jogo", id="dlss5-neural-uninstall", compact=True,
-                                                 variant="error")
+                                    yield Button("Remover OptiScaler do jogo", id="dlss5-neural-uninstall",
+                                                 compact=True, variant="error")
                                 yield Static(id="dlss5-neural-compat")
                                 yield Static(
                                     Text(
@@ -821,7 +817,6 @@ class AstralApp(App[None]):
         self.query_one("#dlss-info").display = not only_neural
         self.query_one("#dlss-model-col").display = fam not in ("fsr", "dlss5_neural")
         self.query_one("#dlss-apply-driver").display = fam not in ("fsr", "dlss5_neural")
-        self.query_one("#dlss-apply-opti").display = fam not in ("fsr", "dlss5_neural")
         self.query_one("#dlss-apply-replace").display = fam not in ("fsr", "dlss5_neural")
         self.query_one("#box-drv-dlss45").display = show_dlss_tools
         self.query_one("#dlss-swap-box").display = show_dlss_tools
@@ -1271,12 +1266,8 @@ class AstralApp(App[None]):
         if download.display:
             cached = (dlss_swapper.cache_dir() / dlss5_neural.NR_FILENAME).is_file()
             download.label = "Verificar DLL em cache" if cached else "Baixar DLL (531 MiB)"
-        managed = bool(env and env.optiscaler_managed)
-        install = self.query_one("#dlss5-neural-install", Button)
-        install.label = "Reinstalar OptiScaler" if managed else "Instalar no jogo (OptiScaler)"
-        install.disabled = self._neural_busy or env is None
         remove = self.query_one("#dlss5-neural-uninstall", Button)
-        remove.display = managed
+        remove.display = bool(env and env.optiscaler_managed)
         remove.disabled = self._neural_busy
         if env is None:
             self.query_one("#dlss5-neural-method-hint", Static).update(
@@ -1357,17 +1348,6 @@ class AstralApp(App[None]):
                 self.call_from_thread(self._finish_neural_action, env, message, failed)
 
         self.run_worker(work, thread=True)
-
-    @on(Button.Pressed, "#dlss5-neural-install")
-    def on_neural_install(self) -> None:
-        if self._neural_busy or self._neural_env is None:
-            return
-        self.push_screen(
-            ConfirmScreen("Instalar o OptiScaler (DLSS 5) no AION 2?", dlss5_neural.OPTI_WARNING,
-                          "Instalar", "Cancelar", danger=True),
-            lambda ok: ok and self._run_neural_component(
-                dlss5_neural.install_optiscaler, "Instalando o OptiScaler e a DLL neural (pode baixar arquivos)..."),
-        )
 
     @on(Button.Pressed, "#dlss5-neural-uninstall")
     def on_neural_uninstall(self) -> None:
@@ -1881,29 +1861,6 @@ class AstralApp(App[None]):
         if not self._apply_dlss_ini_config(config):
             return
         self._start_driver_apply(sr_drv, fg_drv)
-
-    @on(Button.Pressed, "#dlss-apply-opti")
-    def on_dlss_apply_opti(self) -> None:
-        config = self._collect_dlss_ui_config()
-        if config["profile"] in dlss_profiles.FSR_DEFAULTS:
-            self.notify("Escolha um preset DLSS / DLSS 4.5 para aplicar via OptiScaler.", severity="warning")
-            return
-        if not self._neural_env or not self._neural_env.optiscaler_managed:
-            self.notify("Instale o OptiScaler no bloco 4 (DLSS 5 Neural) antes de aplicar por ele.",
-                        severity="warning")
-            return
-        if not self._apply_dlss_ini_config(config):
-            return
-
-        def work() -> None:
-            try:
-                message, failed = dlss5_neural.apply_optiscaler_dlss(self._inspect_neural_env_sync(), config), False
-            except (OSError, ValueError) as error:
-                message, failed = f"OptiScaler: {error}", True
-            if self.is_running:
-                self.call_from_thread(self.notify, message, severity="error" if failed else "information")
-
-        self.run_worker(work, thread=True)
 
     @on(Button.Pressed, "#dlss-apply-replace")
     def on_dlss_apply_replace(self) -> None:

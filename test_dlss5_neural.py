@@ -65,89 +65,33 @@ class Dlss5NeuralTests(unittest.TestCase):
             self.assertEqual(target, nr.download_missing_runtime(env))
             fetch.assert_not_called()
 
-    def test_optiscaler_install_sr_overrides_log_and_uninstall(self):
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as archive:
-            for member, _ in nr._OPTI_PLAN:
-                archive.writestr(member.replace("/", "\\"), member)
-            archive.writestr("OptiScaler.ini", "\ufeff[DLSS]\r\nRenderPresetOverride=auto\r\n"
-                             "[DlssNr]\r\nEnabled=auto\r\n[Upscalers]\r\nDx12Upscaler=auto\r\n")
-        package = buf.getvalue()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "AION2"
+    def test_optiscaler_removal_deletes_only_manifest_files(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(nr.dlss_swapper, "ensure_game_files_unlocked"):
+            root = Path(tmp)
             win64 = root / "Aion2" / "Binaries" / "Win64"
-            win64.mkdir(parents=True)
+            (win64 / "OptiScaler" / "licenses").mkdir(parents=True)
             (root / "Aion2" / "Plugins").mkdir()
-            (win64 / "AION2.exe").touch()
-            (win64 / "libcurl.dll").write_bytes(b"game")
-            cache = Path(tmp) / "cache"
-            cache.mkdir()
-            (cache / nr.OPTI_ZIP).write_bytes(package)
-            runtime = cache / nr.NR_FILENAME
-            runtime.write_bytes(b"model")
-            ini = win64 / "OptiScaler.ini"
+            for rel in ("AION2.exe", "libcurl.dll", "dxgi.dll", "OptiScaler.ini", nr.OPTI_LOG,
+                        "OptiScaler/libxess.dll", "OptiScaler/licenses/XeSS_LICENSE.txt"):
+                (win64 / rel).write_bytes(b"x")
+            (win64 / "dlssnr-capture").mkdir()
+            manifest = win64 / nr.OPTI_MANIFEST
 
-            def env(gpu="RTX 5070"):
-                return nr.inspect_environment(game_root=root, gpu_name=gpu, drs_probe=_sample_drs_probe())
+            def env():
+                return nr.inspect_environment(game_root=root, drs_probe=_sample_drs_probe())
 
-            with (
-                patch.object(nr.dlss_swapper, "cache_dir", return_value=cache),
-                patch.object(nr.dlss_swapper, "ensure_game_files_unlocked"),
-                patch.object(nr, "download_missing_runtime", return_value=runtime),
-                patch.object(nr.nvidia_drs, "get_aion2_dlss_profile", return_value={"sr_enable": 1}),
-                patch.object(nr, "OPTI_SIZE", len(package)),
-                patch.object(nr, "OPTI_SHA256", hashlib.sha256(package).hexdigest()),
-            ):
-                (win64 / "version.dll").write_bytes(b"outro mod")
-                with self.assertRaisesRegex(ValueError, "version.dll"):
-                    nr.install_optiscaler(env())
-                (win64 / "version.dll").unlink()
-                with self.assertRaisesRegex(ValueError, "GPU"):
-                    nr.install_optiscaler(env("RTX 4070"))
-                self.assertEqual(["AION2.exe", "libcurl.dll"], sorted(p.name for p in win64.iterdir()))
-
-                nr.install_optiscaler(env())
-                self.assertEqual(b"OptiScaler.dll", (win64 / "dxgi.dll").read_bytes())
-                self.assertTrue((win64 / "OptiScaler" / "D3D12_OptiScaler" / "D3D12Core.dll").is_file())
-                self.assertEqual(b"model", (win64 / nr.NR_FILENAME).read_bytes())
-                text = ini.read_text(encoding="utf-8")
-                self.assertTrue(text.startswith("\ufeff"))
-                for line in ("Enabled=true", "TargetProcessName=AION2.exe", "Dx12Upscaler=dlss"):
-                    self.assertIn(line, text)
-                self.assertTrue(env().optiscaler_managed)
-
-                message = nr.apply_optiscaler_dlss(env(), {"mode": "quality", "model": nr.dlss_profiles.RECOMMENDED_MODEL})
-                text = ini.read_text(encoding="utf-8")
-                for line in ("RenderPresetOverride=true", "RenderPresetQuality=11",
-                             "RenderPresetPerformance=13", "RenderPresetUltraPerformance=12"):
-                    self.assertIn(line, text)
-                self.assertIn("driver NVIDIA", message)
-                nr.apply_optiscaler_dlss(env(), {"mode": "quality", "model": -1})
-                text = ini.read_text(encoding="utf-8")
-                self.assertIn("RenderPresetOverride=false", text)
-                self.assertIn("RenderPresetPerformance=auto", text)
-
-                (win64 / nr.OPTI_LOG).write_text(
-                    "[03:25:35] [I] X DLSS-NR did not run: warming up\n"
-                    "[03:25:36] [I] X DLSS-NR running at 3840x2160, guides 1920x1080 (preset 2, intensity 1, style 0)\n"
-                    "[03:25:37] [I] X DLSS-NR guides: depth ok\n")
-                self.assertIn("running at 3840x2160", env().optiscaler_log)
-                self.assertIn("Log do OptiScaler", nr.format_compatibility_summary(env()))
-
-                # Reinstalar mantém o INI do usuário e a posse da DLL neural já copiada.
-                nr.install_optiscaler(env())
-                self.assertIn("RenderPresetOverride=false", ini.read_text(encoding="utf-8"))
-                manifest = win64 / nr.OPTI_MANIFEST
-                good = manifest.read_bytes()
-                manifest.write_text('{"files": ["../../../libcurl.dll"]}')
-                with self.assertRaisesRegex(ValueError, "inesperados"):
-                    nr.uninstall_optiscaler(env())
-                self.assertTrue((win64 / "dxgi.dll").is_file())
-                manifest.write_bytes(good)
-                (win64 / "dlssnr-capture").mkdir()
+            self.assertFalse(env().optiscaler_managed)
+            with self.assertRaisesRegex(ValueError, "não foi instalado"):
                 nr.uninstall_optiscaler(env())
-                self.assertEqual(["AION2.exe", "libcurl.dll"], sorted(p.name for p in win64.iterdir()))
-                self.assertEqual(b"game", (win64 / "libcurl.dll").read_bytes())
+            manifest.write_text('{"files": ["../../../libcurl.dll"]}')
+            with self.assertRaisesRegex(ValueError, "inesperados"):
+                nr.uninstall_optiscaler(env())
+            self.assertTrue((win64 / "dxgi.dll").is_file())
+            manifest.write_text('{"files": ["dxgi.dll", "OptiScaler.ini", "OptiScaler/libxess.dll", '
+                                '"OptiScaler/licenses/XeSS_LICENSE.txt"]}')
+            self.assertIn("Remover OptiScaler", nr.format_compatibility_summary(env()))
+            nr.uninstall_optiscaler(env())
+            self.assertEqual(["AION2.exe", "libcurl.dll"], sorted(p.name for p in win64.iterdir()))
 
     def test_missing_driver_snapshot_blocks_write_without_creating_backup(self):
         probe = {**_sample_drs_probe(), "current_settings": None}

@@ -1,9 +1,0 @@
-OptiScaler DLSS-NR 0.2.0-patch1 (OptiScaler-DLSSNR-v0.2.0-onimusha-fix.zip)
-
-Arquivo original, sem modificações.
-SHA-256: 5db547216fa8a7dbd8ab0a193da1e3bce0ea4bd71f91189afa4ed2ede8bb9561
-Licença: GPL-3.0, texto em OptiScaler-GPL-3.0.txt.
-Código-fonte: https://github.com/Dagherbou/OptiScaler_DLSSNR (tag v0.2.0-patch1)
-Licenças de terceiros (DirectX, FidelityFX, XeSS, RenoDX): pasta Licenses/ dentro do ZIP.
-
-O ZIP não traz a nvngx_dlssnr.dll. O Astral baixa essa DLL do pacote oficial NVIDIA RTX Remix.

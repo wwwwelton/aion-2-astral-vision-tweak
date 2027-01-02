@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.81 (02/01/2027)
+
+- **OptiScaler removido do Astral.** A F2 não instala mais o OptiScaler no jogo, o botão **Via OptiScaler** saiu e o pacote volta a ter cerca de 17 MB. No teste com o AION 2, o passe DLSS 5 chegou a iniciar e a sessão do jogo terminou em seguida. Quem instalou pela v1.0.80 encontra **Remover OptiScaler do jogo** no bloco 4 da F2.
+- **Sem DLSS 5 por troca de DLL.** O **In-Game Replace 4.5+** atualiza só as DLLs que o jogo já usa. O cliente do AION 2 não traz a integração de renderização neural, por isso o Astral não oferece instalação do DLSS 5 por essa rota.
+
+---
+
 ## v1.0.80 (02/01/2027)
 
 - **DLSS 5 no jogo pelo OptiScaler embutido (F2, bloco 4):** novos botões **Instalar no jogo (OptiScaler)** e **Remover do jogo**. O Astral passa a trazer o OptiScaler DLSS-NR 0.2.0-patch1 no próprio pacote e copia também a `nvngx_dlssnr.dll` da NVIDIA. O jogo passa a carregar uma DLL de terceiros: o NCGuard pode impedir a abertura ou punir a conta, e o Astral não oculta nem contorna o anti-cheat. Com o componente instalado, o resumo mostra a última linha `DLSS-NR` do log do OptiScaler como prova de que o passe neural rodou.
