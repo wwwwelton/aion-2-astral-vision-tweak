@@ -627,7 +627,7 @@ class AstralApp(App[None]):
                                     yield Button("Ligar DLSS 5 ao vivo", id="dlss5-live-toggle",
                                                  compact=True, variant="success")
                                     yield Button("Ligar sozinho com o AION 2", id="dlss5-live-auto", compact=True)
-                                yield Checkbox("Gerar quadros (até 6x, na taxa do monitor)",
+                                yield Checkbox("Acompanhar os quadros do jogo (usa o gerador de quadros dele)",
                                                id="dlss5-live-fg", value=True, compact=True)
                                 yield Static(id="dlss5-live-status")
                                 # Só aparece se a v1.0.80 deixou o OptiScaler na pasta do jogo.

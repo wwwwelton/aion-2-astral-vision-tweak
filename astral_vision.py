@@ -2182,7 +2182,7 @@ def main() -> int:
     parser.add_argument("--dlss5-mode", choices=list(dlss5_live.MODES), default=dlss5_live.DEFAULT_MODE,
                         help="com --dlss5-live: modelo (DLSS 5 ou DLSS 4.5 K, L, M)")
     parser.add_argument("--dlss5-fg", action="store_true",
-                        help="com --dlss5-live: gera um quadro intermediário entre os quadros do modelo")
+                        help="com --dlss5-live: mostra todo quadro do jogo, com o efeito do último quadro do modelo")
     parser.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-focus-boost", action="store_true", help="Instala e inicia o Monitor de Foco no Startup do Windows")
     parser.add_argument("--uninstall-focus-boost", action="store_true", help="Para e remove o Monitor de Foco do Startup do Windows")

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.87 (02/01/2027)
+
+- **Overlay ligado aos quadros do jogo.** A geração de quadros própria do Astral saiu: borrava a imagem. No lugar, com a caixa **Acompanhar os quadros do jogo** marcada (padrão), cada quadro que o jogo mostra vai à tela na hora, inclusive os que o gerador de quadros do próprio jogo cria, somado ao efeito do último quadro que o modelo terminou. Testado dentro do AION 2 em 3840×2160 na RTX 5070: Qualidade máxima do DLSS 5 mostra cerca de 53 quadros por segundo com o modelo a 6 (sem a caixa, só os 6 do modelo iriam à tela), e Equilibrado mostra 60 com o modelo a 21, sem borrão. Onde algo se moveu desde o quadro do modelo, o efeito não entra, para não deixar fantasma.
+
+---
+
 ## v1.0.86 (02/01/2027)
 
 - **DLSS 4.5 ao vivo.** O bloco do DLSS 5 ao vivo ganha um seletor de modelo: DLSS 5 ou DLSS 4.5 com os modelos K, L ou M. O DLSS 4.5 usa o `nvngx_dlss.dll` mais novo do cache do Astral (baixa se faltar) e roda em modo DLAA sobre a imagem capturada. As predefinições A, B e C do DLSS Frame Generation continuam só dentro do jogo, pelo **No Driver NVIDIA**.
