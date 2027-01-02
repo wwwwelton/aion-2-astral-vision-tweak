@@ -9,14 +9,6 @@ def values(config):
 
 
 class DlssProfiles(unittest.TestCase):
-    def test_live_limits_and_cpu_modes(self):
-        cfg = dict(dlss.defaults("dlss45_recommended"), cpu="eco", sharpness=0, reflex=1)
-        self.assertEqual("1", values(cfg)["SystemSettings"]["r.ViewDistanceScale"])
-        self.assertNotIn("r.ViewDistanceScale", values(dict(cfg, cpu="normal"))["SystemSettings"])
-        for change in (dict(cpu="invalid"), dict(reflex=0), dict(sharpness=105)):
-            with self.assertRaises(ValueError):
-                dlss.lines(dict(cfg, **change))
-
     def test_recommended_resolves_mode_without_writing_driver_ids_to_unreal(self):
         config = dlss.defaults("dlss45_recommended")
         for mode, preset in (("game", None), ("quality", "11"), ("balanced", "11"),

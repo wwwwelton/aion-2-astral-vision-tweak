@@ -65,6 +65,90 @@ class Dlss5NeuralTests(unittest.TestCase):
             self.assertEqual(target, nr.download_missing_runtime(env))
             fetch.assert_not_called()
 
+    def test_optiscaler_install_sr_overrides_log_and_uninstall(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            for member, _ in nr._OPTI_PLAN:
+                archive.writestr(member.replace("/", "\\"), member)
+            archive.writestr("OptiScaler.ini", "\ufeff[DLSS]\r\nRenderPresetOverride=auto\r\n"
+                             "[DlssNr]\r\nEnabled=auto\r\n[Upscalers]\r\nDx12Upscaler=auto\r\n")
+        package = buf.getvalue()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "AION2"
+            win64 = root / "Aion2" / "Binaries" / "Win64"
+            win64.mkdir(parents=True)
+            (root / "Aion2" / "Plugins").mkdir()
+            (win64 / "AION2.exe").touch()
+            (win64 / "libcurl.dll").write_bytes(b"game")
+            cache = Path(tmp) / "cache"
+            cache.mkdir()
+            (cache / nr.OPTI_ZIP).write_bytes(package)
+            runtime = cache / nr.NR_FILENAME
+            runtime.write_bytes(b"model")
+            ini = win64 / "OptiScaler.ini"
+
+            def env(gpu="RTX 5070"):
+                return nr.inspect_environment(game_root=root, gpu_name=gpu, drs_probe=_sample_drs_probe())
+
+            with (
+                patch.object(nr.dlss_swapper, "cache_dir", return_value=cache),
+                patch.object(nr.dlss_swapper, "ensure_game_files_unlocked"),
+                patch.object(nr, "download_missing_runtime", return_value=runtime),
+                patch.object(nr.nvidia_drs, "get_aion2_dlss_profile", return_value={"sr_enable": 1}),
+                patch.object(nr, "OPTI_SIZE", len(package)),
+                patch.object(nr, "OPTI_SHA256", hashlib.sha256(package).hexdigest()),
+            ):
+                (win64 / "version.dll").write_bytes(b"outro mod")
+                with self.assertRaisesRegex(ValueError, "version.dll"):
+                    nr.install_optiscaler(env())
+                (win64 / "version.dll").unlink()
+                with self.assertRaisesRegex(ValueError, "GPU"):
+                    nr.install_optiscaler(env("RTX 4070"))
+                self.assertEqual(["AION2.exe", "libcurl.dll"], sorted(p.name for p in win64.iterdir()))
+
+                nr.install_optiscaler(env())
+                self.assertEqual(b"OptiScaler.dll", (win64 / "dxgi.dll").read_bytes())
+                self.assertTrue((win64 / "OptiScaler" / "D3D12_OptiScaler" / "D3D12Core.dll").is_file())
+                self.assertEqual(b"model", (win64 / nr.NR_FILENAME).read_bytes())
+                text = ini.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith("\ufeff"))
+                for line in ("Enabled=true", "TargetProcessName=AION2.exe", "Dx12Upscaler=dlss"):
+                    self.assertIn(line, text)
+                self.assertTrue(env().optiscaler_managed)
+
+                message = nr.apply_optiscaler_dlss(env(), {"mode": "quality", "model": nr.dlss_profiles.RECOMMENDED_MODEL})
+                text = ini.read_text(encoding="utf-8")
+                for line in ("RenderPresetOverride=true", "RenderPresetQuality=11",
+                             "RenderPresetPerformance=13", "RenderPresetUltraPerformance=12"):
+                    self.assertIn(line, text)
+                self.assertIn("driver NVIDIA", message)
+                nr.apply_optiscaler_dlss(env(), {"mode": "quality", "model": -1})
+                text = ini.read_text(encoding="utf-8")
+                self.assertIn("RenderPresetOverride=false", text)
+                self.assertIn("RenderPresetPerformance=auto", text)
+
+                (win64 / nr.OPTI_LOG).write_text(
+                    "[03:25:35] [I] X DLSS-NR did not run: warming up\n"
+                    "[03:25:36] [I] X DLSS-NR running at 3840x2160, guides 1920x1080 (preset 2, intensity 1, style 0)\n"
+                    "[03:25:37] [I] X DLSS-NR guides: depth ok\n")
+                self.assertIn("running at 3840x2160", env().optiscaler_log)
+                self.assertIn("Log do OptiScaler", nr.format_compatibility_summary(env()))
+
+                # Reinstalar mantém o INI do usuário e a posse da DLL neural já copiada.
+                nr.install_optiscaler(env())
+                self.assertIn("RenderPresetOverride=false", ini.read_text(encoding="utf-8"))
+                manifest = win64 / nr.OPTI_MANIFEST
+                good = manifest.read_bytes()
+                manifest.write_text('{"files": ["../../../libcurl.dll"]}')
+                with self.assertRaisesRegex(ValueError, "inesperados"):
+                    nr.uninstall_optiscaler(env())
+                self.assertTrue((win64 / "dxgi.dll").is_file())
+                manifest.write_bytes(good)
+                (win64 / "dlssnr-capture").mkdir()
+                nr.uninstall_optiscaler(env())
+                self.assertEqual(["AION2.exe", "libcurl.dll"], sorted(p.name for p in win64.iterdir()))
+                self.assertEqual(b"game", (win64 / "libcurl.dll").read_bytes())
+
     def test_missing_driver_snapshot_blocks_write_without_creating_backup(self):
         probe = {**_sample_drs_probe(), "current_settings": None}
         with (
@@ -79,6 +163,24 @@ class Dlss5NeuralTests(unittest.TestCase):
                 nr.apply_neural_preset("preset_b", "driver", backup_path=backup, env=env)
             apply.assert_not_called()
             self.assertFalse(backup.exists())
+
+    def test_current_driver_preset_reads_override_and_refuses_partial_state(self):
+        def env(enable, sl, preset):
+            probe = _sample_drs_probe()
+            probe["current_settings"] = {
+                "0x10E41E04": {"present": True, "value": enable},
+                "0x10E41E05": {"present": True, "value": sl},
+                "0x10E41DF8": {"present": True, "value": preset},
+            }
+            return nr.inspect_environment(game_root=Path("inexistente"), gpu_name="RTX 5070", drs_probe=probe)
+
+        self.assertEqual("driver_latest", nr.current_driver_preset(env(1, 1, drs.PRESET_LATEST)))
+        self.assertEqual("preset_b", nr.current_driver_preset(env(1, 1, 2)))
+        self.assertEqual("auto", nr.current_driver_preset(env(0, 0, 2)))
+        self.assertIsNone(nr.current_driver_preset(env(1, 0, 2)))
+        self.assertIsNone(nr.current_driver_preset(env(1, 1, 99)))
+        unread = nr.inspect_environment(game_root=Path("inexistente"), drs_probe=_sample_drs_probe(supported=False))
+        self.assertIsNone(nr.current_driver_preset(unread))
 
     def test_presets_cover_auto_a_b_and_do_not_conflate_sr_models(self):
         self.assertIn("auto", nr.NEURAL_PRESETS)

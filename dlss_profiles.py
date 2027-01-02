@@ -285,38 +285,6 @@ def defaults(profile: str) -> dict:
             "distance": {"mass": 2, "high_mass": 10}.get(profile)}
 
 
-# Somente parâmetros de qualidade controlados pelo menu gráfico.
-NATIVE_KEYS = {
-    "r.ngx.dlss.preset", "r.ngx.dlss.enable", "r.ngx.dlss.quality", "r.screenpercentage",
-    "r.streamline.dlssg.enable", "r.streamline.dlssg.framestogenerate",
-    "t.streamline.reflex.mode", "r.dynamicres.operationmode", "r.vsync",
-    "r.viewdistancescale", "r.skeletalmeshlodbias", "r.staticmeshloddistancescale",
-    "r.fidelityfx.fsr.enabled", "r.xess.enabled", "r.antialiasingmethod",
-    "r.temporalaa.upsampling", "r.fidelityfx.fi.enabled",
-}
-NATIVE_PRESETS = {"dlaapreset", "dlssqualitypreset", "dlssbalancedpreset",
-                  "dlssperformancepreset", "dlssultraperformancepreset"}
-
-
-LIVE_CPU = {
-    "normal": (),
-    "eco": ("r.ViewDistanceScale=1", "r.SkeletalMeshLODBias=1", "r.StaticMeshLODDistanceScale=1.5"),
-    "extreme": ("r.ViewDistanceScale=0.4", "r.SkeletalMeshLODBias=2", "r.StaticMeshLODDistanceScale=2"),
-}
-
-
-def live_lines(config: dict) -> list[str]:
-    cpu = config["cpu"]
-    reflex = config.get("reflex")
-    sharp = config.get("sharpness")
-    if (not isinstance(cpu, str) or cpu not in LIVE_CPU or type(reflex) is not int
-            or reflex not in (0, 1, 3) or type(sharp) is not int or sharp not in range(0, 101, 5)):
-        raise ValueError("Ajustes F8 inválidos.")
-    if not reflex and config["frames"]:
-        raise ValueError("Ative Reflex para usar Frame Generation.")
-    return [f"t.Streamline.Reflex.Mode={reflex}", f"r.Tonemapper.Sharpen={sharp / 100:g}", *LIVE_CPU[cpu]]
-
-
 def lines(config: dict) -> dict[str, list[str]]:
     if not isinstance(config, dict):
         raise ValueError("Configuração DLSS inválida.")
@@ -391,10 +359,6 @@ def lines(config: dict) -> dict[str, list[str]]:
         system.append(f"r.Streamline.DLSSG.FramesToGenerate={dlss_frames}")
     if distance is not None:
         system.append(f"r.ViewDistanceScale={distance}")
-    if "cpu" in config:
-        overrides = live_lines(config)
-        keys = {line.partition("=")[0] for line in overrides}
-        system = [line for line in system if line.partition("=")[0] not in keys] + overrides
     result = {"SystemSettings": system}
     if profile in DLSS310_DEFAULTS or raw_model == RECOMMENDED_MODEL or model >= 10:
         result["/Script/DLSS.DLSSSettings"] = dlss_settings_lines(config)

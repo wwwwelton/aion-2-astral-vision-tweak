@@ -109,7 +109,7 @@ if ($Stage -ne "Sign") {
         "textual.widgets.option_list",
         "textual.widgets.selection_list"
     )
-    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss5_neural", "--include-module=dlss_swapper", "--include-module=fsr_swapper", "--include-module=ngx_overlay_reader", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
+    $IncludeArgs = @("--include-module=astral_tui", "--include-module=dlss5_neural", "--include-module=dlss_swapper", "--include-module=fsr_swapper", "--include-module=nvidia_drs", "--include-module=updater", "--include-module=windows_optimizer", "--include-package=rich._unicode_data", "--include-distribution-metadata=textual")
     foreach ($Mod in $WidgetModules) {
         $IncludeArgs += "--include-module=$Mod"
     }
@@ -154,6 +154,18 @@ if ($Stage -ne "Sign") {
         "--include-data-dir=$Data=profiles" `
         (Join-Path $PSScriptRoot "astral_vision.py")
     if ($LASTEXITCODE -ne 0) { throw ('Nuitka compilation failed with exit code ' + $LASTEXITCODE) }
+
+    # OptiScaler DLSS-NR embutido: o mesmo ZIP fixado por SHA-256 que a F2 instala, com os avisos de licença.
+    $Payload = Join-Path $DistDir "payload"
+    $null = New-Item -ItemType Directory $Payload
+    Copy-Item -Path (Join-Path $PSScriptRoot "payload\*.txt") -Destination $Payload
+    Push-Location $PSScriptRoot
+    try {
+        & $VenvPython -c "import shutil, sys, dlss5_neural; shutil.copy2(dlss5_neural.payload_zip(), sys.argv[1])" $Payload
+        if ($LASTEXITCODE -ne 0) { throw ('OptiScaler payload failed with exit code ' + $LASTEXITCODE) }
+    } finally {
+        Pop-Location
+    }
 }
 
 if ($Stage -eq "Compile") {
@@ -205,7 +217,7 @@ if (-not $Signature.TimeStamperCertificate) {
 }
 
 @(
-    "Extraia o ZIP inteiro antes de abrir AstralVision.exe. Mantenha as DLLs e profiles/ ao lado dele."
+    "Extraia o ZIP inteiro antes de abrir AstralVision.exe. Mantenha as DLLs, profiles/ e payload/ ao lado dele."
     "Assinante: $($Cert.Subject)"
     "Thumbprint: $($Cert.Thumbprint)"
     "Confira a assinatura com Get-AuthenticodeSignature .\AstralVision.exe"

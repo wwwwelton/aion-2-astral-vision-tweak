@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -23,6 +24,7 @@ import urllib.request
 import zipfile
 from typing import Callable
 
+import dlss_profiles
 import dlss_swapper
 import nvidia_drs
 from updater import sha256_file
@@ -34,6 +36,22 @@ REMIX_URL = ("https://github.com/NVIDIAGameWorks/rtx-remix/releases/download/rem
 REMIX_SIZE = 557087446
 REMIX_SHA256 = "7dd1d44492a609050e44b0e3581cec31135d1ed88b4a91123b4faae91955716a"
 NR_SHA256 = "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f"
+# OptiScaler DLSS-NR (Dagherbou), mesma fixação do SmarterGamers src/core/optiscaler.js.
+OPTI_VERSION = "0.2.0-patch1"
+OPTI_ZIP = "OptiScaler-DLSSNR-v0.2.0-onimusha-fix.zip"
+OPTI_URL = f"https://github.com/Dagherbou/OptiScaler_DLSSNR/releases/download/v{OPTI_VERSION}/{OPTI_ZIP}"
+OPTI_SIZE = 130480693
+OPTI_SHA256 = "5db547216fa8a7dbd8ab0a193da1e3bce0ea4bd71f91189afa4ed2ede8bb9561"
+OPTI_MANIFEST = "OptiScaler/astral-install.json"
+OPTI_LOG = "OptiScaler.log"
+OPTI_WARNING = (
+    f"Copia para Aion2\\Binaries\\Win64 o OptiScaler DLSS-NR {OPTI_VERSION} (como dxgi.dll), as bibliotecas "
+    "FSR/XeSS dele e a nvngx_dlssnr.dll da NVIDIA: cerca de 475 MB. O AION 2 passa a carregar uma DLL de "
+    "terceiros toda vez que abrir.\n\n"
+    "Risco: o próprio OptiScaler avisa \"DO NOT USE IN MULTIPLAYER GAMES\". O NCGuard pode impedir o jogo de "
+    "abrir ou punir a conta. O Astral não oculta nem contorna o anti-cheat.\n\n"
+    "Requer RTX série 50 e o jogo fechado. «Remover do jogo» apaga tudo o que foi instalado."
+)
 MIN_RECOMMENDED_DRIVER_RAW = 61656  # 616.56 recomendado na documentação do SmarterGamers DLSS5 Swapper
 
 APPLICATION_METHODS: dict[str, str] = {
@@ -148,6 +166,8 @@ class NeuralEnvironment:
     streamline_version: str | None
     sr_version: str | None
     drs_app: str
+    optiscaler_managed: bool = False
+    optiscaler_log: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,6 +334,7 @@ def inspect_environment(*,
     inter_ini: Path | None = None
     client_ver = streamline_ver = sr_ver = None
     drs_app = "aion2.exe"
+    opti_managed, opti_log = False, None
 
     if resolved_root is not None:
         win64 = resolved_root / "Aion2" / "Binaries" / "Win64"
@@ -336,6 +357,8 @@ def inspect_environment(*,
                 elif low == "nvngx_dlss.dll" and sr_ver is None:
                     sr_ver = dlss_swapper.read_pe_version(dll) or None
         if win64.is_dir():
+            opti_managed = (win64 / OPTI_MANIFEST).is_file()
+            opti_log = _optiscaler_log_status(win64)
             cand_nr = win64 / "nvngx_dlssnr.dll"
             if cand_nr.is_file():
                 win64_nr_path = cand_nr
@@ -402,6 +425,8 @@ def inspect_environment(*,
         streamline_version=streamline_ver,
         sr_version=sr_ver,
         drs_app=drs_app,
+        optiscaler_managed=opti_managed,
+        optiscaler_log=opti_log,
     )
 
 
@@ -409,6 +434,16 @@ def _verify_runtime(path: Path) -> None:
     if sha256_file(path) != NR_SHA256:
         raise ValueError("SHA-256 inválido para nvngx_dlssnr.dll.")
     dlss_swapper.verify_nvidia_signature(path)
+
+
+def _download(url: str, size: int, sha256: str, dest: Path, what: str) -> None:
+    with urllib.request.urlopen(url, timeout=180) as response, dest.open("wb") as out:
+        while chunk := response.read(1024 * 1024):
+            if out.tell() + len(chunk) > size:
+                raise ValueError(f"Download maior que o esperado: {what}.")
+            out.write(chunk)
+    if sha256_file(dest) != sha256:
+        raise ValueError(f"SHA-256 inválido para {what}.")
 
 
 def download_missing_runtime(env: NeuralEnvironment) -> Path:
@@ -426,13 +461,7 @@ def download_missing_runtime(env: NeuralEnvironment) -> Path:
     with TemporaryDirectory(dir=cache) as tmp:
         archive = Path(tmp) / "remix.zip"
         dll = Path(tmp) / NR_FILENAME
-        with urllib.request.urlopen(REMIX_URL, timeout=180) as response, archive.open("wb") as out:
-            while chunk := response.read(1024 * 1024):
-                if out.tell() + len(chunk) > REMIX_SIZE:
-                    raise ValueError("Pacote RTX Remix maior que o esperado.")
-                out.write(chunk)
-        if sha256_file(archive) != REMIX_SHA256:
-            raise ValueError("SHA-256 inválido para o pacote RTX Remix.")
+        _download(REMIX_URL, REMIX_SIZE, REMIX_SHA256, archive, "o pacote RTX Remix")
         try:
             with zipfile.ZipFile(archive) as package, package.open(NR_FILENAME) as src, dll.open("wb") as out:
                 shutil.copyfileobj(src, out, length=1024 * 1024)
@@ -441,6 +470,188 @@ def download_missing_runtime(env: NeuralEnvironment) -> Path:
         _verify_runtime(dll)
         dll.replace(target)
     return target
+
+
+_OPTI_LIBS = ("libxess.dll", "libxess_dx11.dll", "libxess_fg.dll", "libxell.dll", "amd_fidelityfx_vk.dll",
+              "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_loader_dx12.dll",
+              "amd_fidelityfx_framegeneration_dx12.dll", "D3D12_OptiScaler/D3D12Core.dll")
+# (arquivo no ZIP, destino em Win64). Em DX12 o jogo carrega dxgi.dll da própria pasta.
+_OPTI_PLAN = (
+    ("OptiScaler.dll", "dxgi.dll"),
+    ("nvngx.dll_dlssnr.dll", "nvngx.dll_dlssnr.dll"),
+    *((f"OptiScaler/{lib}", f"OptiScaler/{lib}") for lib in _OPTI_LIBS),
+    *((f"Licenses/{name}", f"OptiScaler/licenses/{name}") for name in
+      ("DirectX_LICENSE.txt", "FidelityFX_v2_LICENSE.md", "RenoDX_ATTRIBUTION.txt", "XeSS_LICENSE.txt")),
+    ("READ ME - DLSS Neural Rendering.txt", "OptiScaler/README-DLSSNR.txt"),
+)
+# O passe neural vem desligado no pacote; o log é a prova de execução lida pelo Astral.
+_OPTI_BASE = (
+    ("DlssNr", "Enabled", "true"), ("Log", "LogToFile", "true"), ("Log", "LogLevel", "2"),
+    ("Spoofing", "Dxgi", "false"), ("Plugins", "LoadAsiPlugins", "false"),
+    ("ProcessFilter", "TargetProcessName", "AION2.exe"),
+)
+_OPTI_SR_MODES = (("DLAA", "dlaa"), ("UltraQuality", "quality"), ("Quality", "quality"), ("Balanced", "balanced"),
+                  ("Performance", "performance"), ("UltraPerformance", "ultra"))
+_PROXY_RE = re.compile(r"^(?:dxgi|winmm|version|d3d12|d3d11|d3d9|opengl32|wininet|winhttp|nvngx|nvapi64|optiscaler)"
+                       r"\.(?:dll|ini|asi)$|\.asi$", re.IGNORECASE)
+_NR_STATUS = (b"running at", b"feature created", b"unavailable", b"did not run", b"create failed",
+              b"evaluate returned")
+
+
+def payload_zip() -> Path:
+    """ZIP original do OptiScaler: o embutido no pacote do Astral, senão o do cache, senão download verificado."""
+    cached = dlss_swapper.cache_dir() / OPTI_ZIP
+    for path in (Path(__file__).resolve().parent / "payload" / OPTI_ZIP, cached):
+        if path.is_file() and path.stat().st_size == OPTI_SIZE and sha256_file(path) == OPTI_SHA256:
+            return path
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=cached.parent) as tmp:
+        part = Path(tmp) / OPTI_ZIP
+        _download(OPTI_URL, OPTI_SIZE, OPTI_SHA256, part, "o pacote OptiScaler")
+        part.replace(cached)
+    return cached
+
+
+def _win64(env: NeuralEnvironment) -> Path:
+    if env.game_root is None:
+        raise ValueError("Pasta do AION 2 não localizada.")
+    return env.game_root / "Aion2" / "Binaries" / "Win64"
+
+
+def _read_manifest(manifest: Path) -> set[str]:
+    allowed = {dest for _, dest in _OPTI_PLAN} | {"OptiScaler.ini", NR_FILENAME}
+    try:
+        files = set(json.loads(manifest.read_text(encoding="utf-8"))["files"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"Manifesto do OptiScaler ilegível: {manifest}") from error
+    if not files <= allowed:
+        # O manifesto fica na pasta do jogo: só caminhos que o Astral instala podem ser apagados.
+        raise ValueError(f"Manifesto do OptiScaler com caminhos inesperados. Nada foi alterado: {manifest}")
+    return files
+
+
+def _copy_stream(src, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with src, NamedTemporaryFile(dir=dest.parent, delete_on_close=False) as tmp:
+        shutil.copyfileobj(src, tmp, length=1024 * 1024)
+        tmp.close()
+        Path(tmp.name).replace(dest)
+
+
+def _optiscaler_log_status(win64: Path) -> str | None:
+    """Última linha de estado do passe neural no log do OptiScaler (sessão mais recente do jogo)."""
+    log = win64 / OPTI_LOG
+    last = b""
+    try:
+        with log.open("rb") as lines:
+            for line in lines:
+                pos = line.find(b"DLSS-NR")
+                if pos >= 0 and any(word in line for word in _NR_STATUS):
+                    last = line[pos:].strip()
+        stamp = datetime.fromtimestamp(log.stat().st_mtime).strftime("%d/%m %H:%M")
+    except OSError:
+        return None
+    return f"{stamp} • {last.decode('utf-8', 'replace')[:170] if last else 'sem registro do passe DLSS-NR'}"
+
+
+def _remove_optiscaler(win64: Path, files: set[str]) -> list[str]:
+    for rel in (*files, OPTI_LOG, OPTI_MANIFEST):
+        (win64 / rel).unlink(missing_ok=True)
+    # Capturas antes/depois que o próprio OptiScaler regrava a cada sessão.
+    shutil.rmtree(win64 / "dlssnr-capture", ignore_errors=True)
+    for folder in ("OptiScaler/licenses", "OptiScaler/D3D12_OptiScaler", "OptiScaler"):
+        try:
+            (win64 / folder).rmdir()
+        except OSError:
+            pass
+    left = win64 / "OptiScaler"
+    return sorted(entry.name for entry in left.iterdir()) if left.is_dir() else []
+
+
+def install_optiscaler(env: NeuralEnvironment) -> str:
+    """Instala em Win64 o OptiScaler embutido e a DLL neural. Só sobrescreve o que o manifesto já registra."""
+    win64 = _win64(env)
+    if not (win64 / "AION2.exe").is_file():
+        raise ValueError(f"AION2.exe não encontrado em {win64}.")
+    if not env.gpu_name or not _BLACKWELL_RE.search(env.gpu_name):
+        raise ValueError(f"GPU: {env.gpu_compat}")
+    dlss_swapper.ensure_game_files_unlocked(env.game_root)
+    manifest = win64 / OPTI_MANIFEST
+    ours = _read_manifest(manifest) if manifest.is_file() else set()
+    wanted = [dest for _, dest in _OPTI_PLAN] + ["OptiScaler.ini"]
+    foreign = sorted(({entry.name for entry in win64.iterdir() if _PROXY_RE.search(entry.name)}
+                      | {rel for rel in wanted if (win64 / rel).exists()}) - ours)
+    if foreign:
+        raise ValueError("Win64 já tem outro mod ou proxy (" + ", ".join(foreign)
+                         + "). Remova-o pelo instalador dele antes de instalar o OptiScaler.")
+    runtime = win64 / NR_FILENAME
+    source = None if runtime.exists() else (env.native_dlssnr_path or download_missing_runtime(env))
+    archive = payload_zip()
+    ini = win64 / "OptiScaler.ini"
+    keep_ini = "OptiScaler.ini" in ours and ini.is_file()
+    files = ours | set(wanted) | ({NR_FILENAME} if source else set())
+    (win64 / "OptiScaler").mkdir(exist_ok=True)
+    # Manifesto antes das cópias: uma instalação interrompida continua removível.
+    _replace_bytes(manifest, json.dumps({"version": 1, "optiscaler": OPTI_VERSION, "files": sorted(files)},
+                                        indent=2).encode("utf-8"))
+    try:
+        with zipfile.ZipFile(archive) as package:
+            # O ZIP foi criado no Windows: fora dele os nomes chegam com barra invertida.
+            members = {info.filename.replace("\\", "/"): info for info in package.infolist()}
+            for member, dest in _OPTI_PLAN:
+                _copy_stream(package.open(members[member]), win64 / dest)
+            raw = ini.read_bytes() if keep_ini else package.read(members["OptiScaler.ini"])
+        text = raw.decode("utf-8", errors="surrogateescape")
+        for section, key, value in _OPTI_BASE:
+            text = _set_ini_value(text, section, key, value)
+        if (_read_ini_value(text, "Upscalers", "Dx12Upscaler") or "auto").lower() == "auto":
+            text = _set_ini_value(text, "Upscalers", "Dx12Upscaler", "dlss")
+        _replace_bytes(ini, text.encode("utf-8", errors="surrogateescape"))
+        if source:
+            _copy_stream(source.open("rb"), runtime)
+    except BaseException:
+        _remove_optiscaler(win64, files)
+        raise
+    return (f"OptiScaler {OPTI_VERSION} instalado em {win64}.\n"
+            "Passe neural DLSS 5 ligado ([DlssNr] Enabled=true). Abra o jogo e volte aqui: «Log do OptiScaler» "
+            "mostra se o passe rodou.\nTecla padrão do overlay do OptiScaler no jogo: Insert.")
+
+
+def uninstall_optiscaler(env: NeuralEnvironment) -> str:
+    """Remove só o que o manifesto do Astral registra, mais o log e as capturas do próprio OptiScaler."""
+    win64 = _win64(env)
+    manifest = win64 / OPTI_MANIFEST
+    if not manifest.is_file():
+        raise ValueError("O OptiScaler não foi instalado pelo Astral nesta pasta.")
+    files = _read_manifest(manifest)
+    dlss_swapper.ensure_game_files_unlocked(env.game_root)
+    left = _remove_optiscaler(win64, files)
+    return "OptiScaler removido do jogo." + (f" Restaram em Win64\\OptiScaler: {', '.join(left)}." if left else "")
+
+
+def apply_optiscaler_dlss(env: NeuralEnvironment, config: dict) -> str:
+    """DLSS 4.5 pelo OptiScaler: grava o modelo SR de cada modo de qualidade ([DLSS] RenderPreset*)."""
+    ini = _win64(env) / "OptiScaler.ini"
+    if not env.optiscaler_managed or not ini.is_file():
+        raise ValueError("OptiScaler não instalado pelo Astral. Use «Instalar no jogo (OptiScaler)» no bloco 4.")
+    dlss_swapper.ensure_game_files_unlocked(env.game_root)
+    codes = {key: dlss_profiles.resolve_sr_model(dict(config, mode=mode)) for key, mode in _OPTI_SR_MODES}
+    override = any(code > 0 for code in codes.values())
+    text = ini.read_bytes().decode("utf-8", errors="surrogateescape")
+    text = _set_ini_value(text, "DLSS", "RenderPresetOverride", "true" if override else "false")
+    for key, code in codes.items():
+        text = _set_ini_value(text, "DLSS", f"RenderPreset{key}", str(code) if code > 0 else "auto")
+    _replace_bytes(ini, text.encode("utf-8", errors="surrogateescape"))
+    if not override:
+        return "OptiScaler: sem override de modelo SR (o jogo ou o driver escolhe)."
+    names = {key: dlss_profiles.preset_letter(code) for key, code in codes.items()}
+    message = (f"OptiScaler: modelo SR por modo • Quality {names['Quality']} • Performance {names['Performance']}"
+               f" • Ultra Performance {names['UltraPerformance']}. Vale ao abrir o jogo.")
+    state = nvidia_drs.get_aion2_dlss_profile(app_name=env.drs_app)
+    if state and state.get("sr_enable"):
+        message += ("\nO driver NVIDIA também força um modelo SR (bloco 2) e pode prevalecer. "
+                    "Use «Pelo jogo (App 3D)» lá para o OptiScaler decidir.")
+    return message
 
 
 def _detected_nr_dll_version(env: NeuralEnvironment) -> tuple[Path | None, str | None]:
@@ -545,6 +756,19 @@ def confirm_active_in_game(env: NeuralEnvironment) -> tuple[bool, str]:
     return False, "Não verificado (módulos do processo não inspecionados)"
 
 
+def current_driver_preset(env: NeuralEnvironment) -> str | None:
+    """Chave do preset gravado no driver; None se não verificado, parcial ou desconhecido."""
+    cur = env.drs_current
+    if not env.drs_supported or not env.drs_profile_found or not isinstance(cur, dict):
+        return None
+    en, sl, pr = (cur.get(f"0x{sid:08X}", {}) for sid in nvidia_drs.NR_DRS_SETTING_IDS)
+    if en.get("value") != sl.get("value"):
+        return None
+    if not en.get("value"):
+        return "auto"
+    return next((key for key, spec in NEURAL_PRESETS.items() if spec.drs_value == pr.get("value")), None)
+
+
 def format_current_driver_nr(env: NeuralEnvironment) -> str:
     cur = env.drs_current
     if not env.drs_supported or not env.drs_profile_found or not isinstance(cur, dict):
@@ -607,7 +831,13 @@ def format_compatibility_summary(env: NeuralEnvironment) -> str:
         f"GPU: {env.gpu_compat}  |  Driver: {env.driver_compat}",
         f"Perfil DRS atual (aion2.exe): {format_current_driver_nr(env)}",
         f"Estado no jogo: {confirm_active_in_game(env)[1]}",
+        *([f"OptiScaler {OPTI_VERSION}: instalado pelo Astral em Win64 • overlay no jogo: Insert"]
+          if env.optiscaler_managed else []),
+        *([f"Log do OptiScaler: {env.optiscaler_log}"] if env.optiscaler_log else []),
         "Disponibilidade por preset: " + " · ".join(avail_parts),
+        *(["Efeito na imagem: nenhum comprovado. O cliente não traz nvngx_dlssnr.dll; "
+           "o driver só guarda a preferência e o DLSS SR/FG dos blocos 1 e 2 segue valendo."]
+          if env.game_root_found and dll_path is None else []),
     ])
 
 
@@ -756,6 +986,9 @@ def apply_neural_preset(preset_key: str,
         f"Resultado: {' + '.join(applied_targets)}\n"
         f"Estado no jogo: {active_txt}"
     )
+    if want_driver and current_env.game_running_process:
+        # Medido com o preset SR e o indicador NGX: o perfil do driver só é relido ao abrir o jogo.
+        summary += "\nReinicie o AION 2: o jogo só relê o perfil do driver ao abrir."
     return NeuralApplyResult(
         preset_key=spec.key,
         preset_label=spec.label,
@@ -785,8 +1018,12 @@ def restore_previous_settings(*,
         ini_path = Path(str(in_game_base["path"]))
         if not ini_path.parent.is_dir():
             raise FileNotFoundError(f"Pasta ausente: {ini_path.parent}. Backup preservado.")
-        _replace_bytes(ini_path, base64.b64decode(in_game_base["content_b64"], validate=True))
-        restored_parts.append(f"Arquivo local restaurado ({ini_path.name})")
+        if ini_path.is_file():
+            _replace_bytes(ini_path, base64.b64decode(in_game_base["content_b64"], validate=True))
+            restored_parts.append(f"Arquivo local restaurado ({ini_path.name})")
+        else:
+            # Componente removido: recriar só o INI deixaria um órfão que bloqueia a reinstalação.
+            restored_parts.append(f"{ini_path.name} ausente (componente removido)")
 
     drv_base = bdata.get("driver_baseline")
     if isinstance(drv_base, dict) and isinstance(drv_base.get("settings"), dict):

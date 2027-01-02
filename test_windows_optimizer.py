@@ -12,15 +12,6 @@ import windows_optimizer as wo
 
 
 class FocusBoosterTests(unittest.TestCase):
-    def test_live_color_neutral_and_grayscale(self):
-        neutral = wo.DesktopColor.matrix(100, 100, 0)
-        self.assertEqual(list(neutral), [float(i % 6 == 0) for i in range(25)])
-        gray = wo.DesktopColor.matrix(100, 0, 5)
-        for i in range(3):
-            self.assertAlmostEqual(gray[i], 0.2126)
-            self.assertAlmostEqual(gray[20+i], 0.05)
-        self.assertEqual(gray[18], 1)
-
     def test_find_max_power_scheme_prefers_ultimate_then_high(self) -> None:
         schemes = [
             (wo.BALANCED_GUID, "Equilibrado", True),

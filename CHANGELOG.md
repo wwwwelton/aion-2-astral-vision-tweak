@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.80 (02/01/2027)
+
+- **DLSS 5 no jogo pelo OptiScaler embutido (F2, bloco 4):** novos botões **Instalar no jogo (OptiScaler)** e **Remover do jogo**. O Astral passa a trazer o OptiScaler DLSS-NR 0.2.0-patch1 no próprio pacote e copia também a `nvngx_dlssnr.dll` da NVIDIA. O jogo passa a carregar uma DLL de terceiros: o NCGuard pode impedir a abertura ou punir a conta, e o Astral não oculta nem contorna o anti-cheat. Com o componente instalado, o resumo mostra a última linha `DLSS-NR` do log do OptiScaler como prova de que o passe neural rodou.
+- **DLSS 4.5 pelo OptiScaler (F2, bloco 1):** o novo botão **Via OptiScaler** aplica o preset escolhido e grava o modelo SR de cada modo de qualidade (K, M e L no Recomendado). O modelo de Frame Generation A/B/C continua só no driver.
+- **Pacote maior:** o ZIP do Astral cresce cerca de 130 MB por incluir o OptiScaler.
+
+- **Aba Live (`F8`) removida**, com o overlay, as opções `--live` / `--overlay` e os atalhos globais. Nos testes com o indicador da NVIDIA, o AION 2 só trocou de modelo DLSS ao reiniciar, então a aba não conseguia aplicar nada em tempo real. As demais abas continuam iguais. Backups `-live` antigos seguem em `F5`; um estado salvo por "Liberar menu" passa a valer como "sem camada DLSS".
+- **F2 → No Driver NVIDIA com o jogo aberto:** o aviso agora pede para reiniciar o jogo. A orientação anterior (alternar o upscaler no menu) não trocava o modelo.
+- **F2 → Preset neural DLSS 5:** o seletor abre no preset que já está gravado no driver, em vez de "Padrão", que desligava o override ao aplicar. O resumo avisa quando o cliente não traz `nvngx_dlssnr.dll` (o driver só guarda a preferência) e pede reinício ao aplicar com o jogo aberto.
+- **`R5- RTX 5070 Ultra Smooth`:** Quality e Balanced passam do modelo M para o K, como a NVIDIA recomenda e como já fazia o preset "Recomendado" da F2. Performance segue em M e Ultra Performance em L. Os demais perfis passaram na auditoria sem chaves em conflito.
+
 ## v1.0.79 (01/01/2027)
 
 - **Correção de estabilidade na F8 e nos testes:**

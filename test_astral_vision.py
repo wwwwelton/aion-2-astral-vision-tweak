@@ -748,7 +748,7 @@ class Rtx5070Profile(unittest.TestCase):
             self.assertIsNone(mgr.state["dlss"])
             text = engine.read_text(encoding="utf-8")
             for line in (
-                "r.NGX.DLSS.Enable=1", "r.NGX.DLSS.Preset=13",
+                "r.NGX.DLSS.Enable=1", "r.NGX.DLSS.Preset=11",
                 "r.Streamline.DLSSG.Enable=1", "r.Streamline.DLSSG.FramesToGenerate=1",
                 "r.Lumen.DiffuseIndirect.Allow=1", "r.Shadow.Virtual.Enable=1",
                 "r.Streaming.AmortizeCPUToGPUCopy=1", "r.Streaming.MaxNumTexturesToStreamPerFrame=4",

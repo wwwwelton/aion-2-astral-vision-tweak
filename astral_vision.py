@@ -81,7 +81,7 @@ LOW_IPC_CONFIRM = (
 RTX5070_CONFLICTS = {"G", "T", "M", "X"}
 RTX5070_CONFIRM = (
     "RTX 5070 Ultra Smooth (12 GB VRAM) altera Engine.ini, GameUserSettings.ini e Scalability.ini.\n"
-    "Qualidade Ultra (Lumen + VSM otimizados p/ 12 GB), DLSS 4.5 (M) + FG 2x + Reflex ON,\n"
+    "Qualidade Ultra (Lumen + VSM otimizados p/ 12 GB), DLSS 4.5 (K) + FG 2x + Reflex ON,\n"
     "anti-stutter completo (streaming amortizado, PSO async, GC paralelo) e visão máxima (6000/140, NPCs=-1).\n"
     "Desmarca G/T/M/X e camada DLSS anterior (você pode ajustar FG 3x/4x depois na aba DLSS/FSR [F2])."
 )
@@ -607,6 +607,9 @@ class Manager:
                     self.state["upscaler"] = None
             except (OSError, ValueError):
                 self.problems.append(f"Estado ilegível, ignorado: {STATE_NAME}")
+        if self.state["dlss"] and self.state["dlss"].get("native_menu"):
+            # "Liberar menu" da antiga aba Live pedia nenhuma camada DLSS.
+            self.state["dlss"] = None
         if self.state["dlss"] is not None:
             try:
                 dlss_profiles.lines(self.state["dlss"])
@@ -765,8 +768,7 @@ class Manager:
             raise ValueError("Desative FSR Frame Generation (G) antes de usar o Ultra Realistic (já solicita FG 3x).")
         if "DL" in option_keys and "G" in option_keys:
             raise ValueError("Desative FSR Frame Generation (G) antes de usar Ultra Realistic DLSS (310.6).")
-        native_menu = bool(self.state["dlss"] and self.state["dlss"].get("native_menu"))
-        if self.state["dlss"] is not None and not native_menu:
+        if self.state["dlss"] is not None:
             if "G" in option_keys:
                 raise ValueError("Desative o perfil DLSS no menu 8 antes de usar FSR Frame Generation (G).")
             main_names = {sec_name.lower() for sec_name in MAIN_SECTIONS}
@@ -796,10 +798,6 @@ class Manager:
         for option in self.options:
             if option.key in option_keys:
                 apply_option(sections, option)
-        if self.state["dlss"] and "cpu" in self.state["dlss"]:
-            # As opções de perfil também gravam nitidez e distância.
-            for name in MAIN_SECTIONS:
-                overlay(find_section(sections, name), dlss_profiles.live_lines(self.state["dlss"]))
         if "N" in option_keys or (self.state["dlss"] and self.state["dlss"]["profile"] == "mass"):
             for section in sections:
                 keys = MEMORY_KEYS | ({"poolsizevrampercentage"}
@@ -815,17 +813,6 @@ class Manager:
                 lines = memory_lines(self.gpu)
                 for name in MAIN_SECTIONS:
                     overlay(find_section(sections, name), lines)
-        if native_menu:
-            main_names = {name.lower() for name in MAIN_SECTIONS}
-            for part in sections:
-                name = (part.name or "").lower()
-                if name == "/script/dlss.dlsssettings":
-                    keys = dlss_profiles.NATIVE_PRESETS
-                elif name in main_names:
-                    keys = dlss_profiles.NATIVE_KEYS
-                else:
-                    continue
-                part.lines = [line for line in part.lines if line_key(line) not in keys]
         return render_ini(sections)
 
     def _bundle_folder(self, profile: str | None) -> Path | None:
@@ -1438,7 +1425,7 @@ TIPS = {
 5. Very High        Lumen e Nanite ativados, com todas as otimizações de nitidez
 6. Clear Visuals    Só remove profundidade de campo, granulação, aberração cromática e motion blur
 7. Ultra Realistic  Lumen Cinematic, sombras/vegetação densas, TSR + FG 3x e INIs complementares
-R5. RTX 5070 Ultra  12 GB VRAM: Ultra + DLSS 4.5 (M) + FG 2x, anti-stutter e visão máxima
+R5. RTX 5070 Ultra  12 GB VRAM: Ultra + DLSS 4.5 (K) + FG 2x, anti-stutter e visão máxima
 PT. Potato Mode     Potato Mode (Reddit), Semi-Potato (texturas melhores) e Potato-Massive (Mass Combat)
 LI. CPU Low IPC Tunning: Xeon/X99 anti-stutter, players máx. (6000/140), GC paralelo e streaming amortizado.
 W. Mass PvP Max     UE 5.3 + AION 2: visão 10x, players no máximo, PSO fix e FPS liso em PvP""",
@@ -1555,24 +1542,6 @@ Na aba Windows [F7] (ou item WIN no menu legado), o Astral Vision integra:
      por padrão; +8% a +20% em Xeon Haswell sem MBEC, exige reiniciar e é reversível).
    - Mitigações CPU (Spectre/Meltdown — FeatureSettingsOverride=3): opt-in na TUI
      (desmarcado por padrão; +5% a +12% em Haswell, exige reiniciar e é reversível).""",
-    "Live (F8) e Espelho NGX": """\
-F2 configura, F8 acompanha (--live abre direto na aba Live [F8]):
-- Painel principal: mostra carga de CPU (a cada 2 s), seleção atual da F2, estado do
-  perfil NVIDIA DRS (a cada 5 s), overrides nos INIs e alterações detectadas no disco.
-- Espelho ao vivo NGX (BitBlt GDI somente-leitura, sem OpenProcess/injeção, seguro p/ NCGuard):
-  lê a marca d'água oficial NVIDIA NGX (ShowDlssIndicator=1024) no canto inferior esquerdo,
-  exibindo Render Preset, versão/override, resolução interna -> saída, HDR e AppID, e compara
-  com o preset SR escolhido na F8 (preserva a última leitura com horário em Alt+Tab).
-- Botões do topo: 'Configurar • F2', 'Controles' / 'Voltar ao painel' e 'Recarregar INIs'.
-- Em Controles:
-  * Driver NVIDIA ao vivo (SR/FG/Neural) + Restaurar driver sem alterar Engine.ini
-    (para recarregar o preset SR sem reiniciar, alterne DLSS -> outro -> DLSS no jogo).
-  * Switch Indicador DLSS na tela (ShowDlssIndicator=1024; requer Admin).
-  * Fila segura ('Aplicar ou agendar' / 'Cancelar fila' / 'Restaurar INI') com backup -live:
-    aguarda o AION 2 fechar antes de gravar perfis ou ajustes DLSS no Engine.ini.
-  * 'Liberar menu (INI)', cores ao vivo (Magnification.dll), comparador A/B e Medir CPU A/B.
-  * Auto Reload (2 s), atalhos globais opcionais (Ctrl+Alt: B cores, R reler INIs, T A/B)
-    e monitor 'Reaplicar perfil ativo ao editar a origem' (2 leituras estáveis, jogo fechado).""",
     "Steam Launch Options": f"""\
 Onde colar: Steam > AION 2 > Propriedades > Geral > Opções de inicialização
 
@@ -2171,7 +2140,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=f"{APP}: perfis do Engine.ini do AION 2 Global (Steam)")
     parser.add_argument("--ini", help="Caminho do Engine.ini (padrão: %%LOCALAPPDATA%%\\AION2\\Saved_Steam\\Config\\Windows)")
     parser.add_argument("--profiles", help="Pasta com os perfis (padrão: pasta do programa, pasta atual, embutidos)")
-    parser.add_argument("--live", action="store_true", help="Abre diretamente a aba Live (F8)")
     parser.add_argument("--win-check", action="store_true", help="Mostra diagnóstico de energia/Windows e sai")
     parser.add_argument("--win-apply", action="store_true", help="Aplica otimizações reversíveis do Windows (requer Admin)")
     parser.add_argument("--keep-hvci", action="store_true", help="Com --win-apply, mantém o Isolamento de Núcleo (HVCI)")
@@ -2293,9 +2261,9 @@ def main() -> int:
         except GameRunning:
             if astral_tui is None:
                 raise
-            message = "Jogo aberto: use F8. O backup será criado antes de aplicar os INIs."
+            message = "Jogo aberto: feche o AION 2 para aplicar INIs. O driver NVIDIA (F2) pode ser ajustado agora."
         if astral_tui is not None:
-            return astral_tui.run(manager, message, start_live=args.live)
+            return astral_tui.run(manager, message)
 
         sys.stdout.write("\x1b]0;Astral Vision\x07\x1b[?1049h\x1b[?25l\x1b[2J")
         try:
