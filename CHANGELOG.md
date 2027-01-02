@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.84 (02/01/2027)
+
+- **Geração de quadros até 6x, com vsync.** Com a caixa **Gerar quadros** marcada, o Astral passa a mostrar um quadro a cada atualização do monitor, sincronizado com ele, em vez de só dobrar os quadros do modelo. Entre dois quadros do modelo entram até 5 quadros gerados (6x). Em um monitor de 60 Hz, qualquer preset que entregue 10 quadros por segundo ou mais chega a 60 mostrados, inclusive o Qualidade máxima. Quanto mais quadros gerados por quadro do modelo, maior o atraso e mais visível o rastro em movimento rápido.
+
+---
+
 ## v1.0.83 (02/01/2027)
 
 - **DLSS 5 ao vivo mais rápido com o jogo aberto.** No teste dentro do AION 2, o jogo passava de 80 quadros por segundo e a janela do Astral mostrava cerca de 25, porque o jogo sozinho ocupa 99% da GPU. Medido com o jogo rodando, em 3840×2160 na RTX 5070: o preset Equilibrado (o ajuste da v1.0.82) mostra 31 quadros por segundo, o Desempenho (novo padrão) 45 e o Ultra desempenho 49. O monitor de 60 Hz limita a captura a 60. Pedir prioridade de GPU ao Windows não mudou nada nas medições e ficou de fora. Limitar o FPS do jogo a 60 libera GPU para o modelo. O registro ganha a cada 5 s uma linha `desempenho:`.

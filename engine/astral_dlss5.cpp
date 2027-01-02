@@ -406,11 +406,13 @@ float4 ComposePS(Screen i) : SV_Target {
     return float4(result, 1);
 }
 
-// Quadro gerado, a meio caminho entre dois quadros do modelo: T0 = o mais novo, T1 = o anterior,
-// T2 = movimento do novo para o anterior. A.xy = metade do movimento, em fração da imagem.
+// Quadro gerado entre dois quadros do modelo: T0 = o mais novo, T1 = o anterior, T2 = movimento do novo
+// para o anterior. A.xy = movimento em fração da imagem, A.z = ponto do caminho (0 = anterior, 1 = novo).
 float4 InterpPS(Screen i) : SV_Target {
-    float2 half_way = T2.SampleLevel(Lin, i.uv, 0).xy * A.xy;
-    return float4(0.5 * (T0.SampleLevel(Lin, i.uv - half_way, 0).rgb + T1.SampleLevel(Lin, i.uv + half_way, 0).rgb), 1);
+    float2 v = T2.SampleLevel(Lin, i.uv, 0).xy * A.xy;
+    float3 newer = T0.SampleLevel(Lin, i.uv - (1 - A.z) * v, 0).rgb;
+    float3 older = T1.SampleLevel(Lin, i.uv + A.z * v, 0).rgb;
+    return float4(lerp(older, newer, A.z), 1);
 }
 )hlsl";
 
@@ -422,7 +424,7 @@ constexpr int kPerPass = 5;  // 4 texturas de leitura + 1 de escrita por passe
 enum Pass {
     pPrepare, pZeroColor, pZeroMotion, pLuma, pDown1, pDown2, pDown3, pDiff, pSearch,
     pRefine0, pRefine1, pRefine2, pMedian, pFinish, pCompose,
-    pInterp0, pInterp1, pInterp2, pShow0, pShow1, pShow2, pCount
+    pInterp0, pInterp1, pInterp2, pCount
 };
 
 constexpr float kStillBonus = 0.004f;   // cerca de 1/255: abaixo disso é ruído, fica parado
@@ -575,18 +577,21 @@ struct Engine {
     float last_diff = 0, last_light = 1;
     double tick_ms = 0, gpu_ms = 0;  // gpu_ms = espera pela GPU no último quadro
     // Geração de quadros: os últimos quadros prontos ficam em `final` (com o movimento em `mkeep`) e vão à
-    // tela por uma fila própria, enquanto a fila principal já trabalha no quadro seguinte. `pending` = o
-    // quadro gerado já foi desenhado e falta mostrar ele e, em `held_at`, o quadro real `newest`.
+    // tela por uma fila própria, enquanto a fila principal já trabalha no quadro seguinte. Com `have_pair`,
+    // a cada `tick_step` a tela recebe um quadro no ponto do caminho entre o anterior e `newest` que o
+    // relógio indica, até chegar em `newest`: os quadros mostrados acompanham a taxa do monitor.
     com_ptr<ID3D12CommandQueue> queue2;
     com_ptr<ID3D12CommandAllocator> alloc2;
     com_ptr<ID3D12GraphicsCommandList> list2;
     com_ptr<ID3D12Fence> fence2;
     UINT64 value2 = 0;
     bool busy2 = false;
+    HANDLE fence2_event = nullptr;
     Tex final[3], mkeep[3];
-    int newest = 0, presented = 0;
-    bool have_final = false, pending = false, generating = false, made = false;
-    double period_ms = 0, refresh_ms = 1000.0 / 60, last_done = 0, held_at = 0;
+    int newest = 0, presented = 0, made = 0;  // mostrados e gerados desde a última leitura do laço
+    bool have_final = false, have_pair = false, generating = false;
+    double period_ms = 0, refresh_ms = 1000.0 / 60, last_done = 0;
+    double pair_start = 0, pair_ms = 0, tick_step = 0, next_tick = 0;
 
     HWND overlay = nullptr;
     bool shown = false;
@@ -628,6 +633,7 @@ struct Engine {
             if (FAILED(hr = dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(alloc2.put())))) return Fail(kDevice, hr, "alocador de tela");
             if (FAILED(hr = dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc2.get(), nullptr, IID_PPV_ARGS(list2.put())))) return Fail(kDevice, hr, "lista de tela");
             if (FAILED(hr = dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence2.put())))) return Fail(kDevice, hr, "fence de tela");
+            fence2_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         }
 
         D3D12_DESCRIPTOR_HEAP_DESC heap_desc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, pCount * kPerPass, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
@@ -747,7 +753,8 @@ struct Engine {
 
     bool WaitFence(UINT64 value, DWORD timeout_ms) {
         bool done = true;
-        if (fence->GetCompletedValue() < value) {
+        // Em laço: o evento pode ter ficado sinalizado por uma espera anterior.
+        while (done && fence->GetCompletedValue() < value) {
             fence->SetEventOnCompletion(value, fence_event);
             done = WaitForSingleObject(fence_event, timeout_ms) == WAIT_OBJECT_0;
         }
@@ -761,8 +768,8 @@ struct Engine {
         busy2 = false;
         bool done = true;
         if (fence2->GetCompletedValue() < value2) {
-            fence2->SetEventOnCompletion(value2, fence_event);
-            done = WaitForSingleObject(fence_event, 5000) == WAIT_OBJECT_0;
+            fence2->SetEventOnCompletion(value2, fence2_event);
+            done = WaitForSingleObject(fence2_event, 5000) == WAIT_OBJECT_0;
         }
         if (!done || fence2->GetCompletedValue() == UINT64_MAX) return Fail(kGpuLost, dev->GetDeviceRemovedReason(), "a GPU não respondeu");
         alloc2->Reset();
@@ -770,8 +777,11 @@ struct Engine {
         return true;
     }
 
-    // Desenha um quadro guardado (pShow) ou gerado (pInterp) no buffer atual da tela, pela fila de tela.
-    bool Draw2(int pass, float ax, float ay) {
+    // Desenha no buffer atual da tela, pela fila de tela, o quadro no ponto `at` do caminho entre o
+    // anterior e `newest` (1 = o próprio `newest`), espera e mostra.
+    bool Draw2(float at) {
+        const int pass = pInterp0 + newest;
+        const float ax = 1.0f / nw, ay = 1.0f / nh;
         if (!Settle2()) return false;
         const UINT index = swap->GetCurrentBackBufferIndex();
         D3D12_RESOURCE_BARRIER barrier{};
@@ -781,7 +791,7 @@ struct Engine {
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(index);
         D3D12_VIEWPORT viewport{0, 0, float(w), float(h), 0, 1};
         D3D12_RECT scissor{0, 0, LONG(w), LONG(h)};
-        const float constants[8] = {ax, ay};
+        const float constants[8] = {ax, ay, at};
         ID3D12DescriptorHeap* heaps[] = {heap.get()};
         list2->SetDescriptorHeaps(1, heaps);
         list2->SetGraphicsRootSignature(root.get());
@@ -801,25 +811,32 @@ struct Engine {
         queue2->ExecuteCommandLists(1, lists);
         queue2->Signal(fence2.get(), ++value2);
         busy2 = true;
+        // Sincronizado com o monitor (vsync): cada quadro fica na tela uma atualização inteira.
+        if (!Settle2() || !Show(1)) return false;
+        ++presented;
         return true;
     }
 
-    bool Show() {
-        HRESULT hr = swap->Present(0, 0);
-        return SUCCEEDED(hr) || Fail(kGpuLost, hr, "Present");
+    double NowMs() {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        return double(now.QuadPart) * tick_ms;
     }
 
-    // Mostra o quadro gerado que já foi desenhado e, meio período depois, o quadro real que veio com ele.
-    bool FlushPending(bool paced) {
-        pending = false;
-        if (!Settle2() || !Show()) return false;
-        if (paced) {
-            LARGE_INTEGER now;
-            QueryPerformanceCounter(&now);
-            const double wait_ms = held_at - double(now.QuadPart) * tick_ms;
-            if (wait_ms > 0) WaitForSingleObject(stop, DWORD(std::min(wait_ms, 100.0)));
-        }
-        return Draw2(pShow0 + newest, 0, 0) && Settle2() && Show();
+    // Na hora marcada, mostra o próximo quadro do caminho entre os dois últimos quadros do modelo.
+    bool Tick() {
+        const double now = NowMs();
+        if (!have_pair || now < next_tick) return true;
+        const float at = float(std::min(1.0, (now - pair_start) / pair_ms));
+        next_tick = std::max(next_tick + tick_step, now);
+        if (at >= 1) have_pair = false;  // chegou no quadro real: espera o próximo par
+        else ++made;
+        return Draw2(at);
+    }
+
+    bool Show(UINT sync = 0) {
+        HRESULT hr = swap->Present(sync, 0);
+        return SUCCEEDED(hr) || Fail(kGpuLost, hr, "Present");
     }
 
     bool Submit(DWORD timeout_ms) {
@@ -1094,7 +1111,7 @@ struct Engine {
         Bind(pMedian, {&luma[0], &prev[0], &mv[0]}, &median);
         Bind(pFinish, {&median, &diff}, &motion);
         Bind(pCompose, {&src, &color, &out}, nullptr);
-        have_final = pending = false;
+        have_final = have_pair = false;
         if (frame_gen) {
             if (!Settle2()) return false;
             for (int i = 0; i < 3; ++i) {
@@ -1103,10 +1120,7 @@ struct Engine {
                     return false;
                 dev->CreateRenderTargetView(final[i].res.get(), nullptr, Rtv(3 + i));
             }
-            for (int i = 0; i < 3; ++i) {
-                Bind(pInterp0 + i, {&final[i], &final[(i + 2) % 3], &mkeep[i]}, nullptr);
-                Bind(pShow0 + i, {&final[i], &final[i], &mkeep[i]}, nullptr);
-            }
+            for (int i = 0; i < 3; ++i) Bind(pInterp0 + i, {&final[i], &final[(i + 2) % 3], &mkeep[i]}, nullptr);
         }
 
         if (!ResizeSwapChain()) return false;
@@ -1363,10 +1377,13 @@ struct Engine {
         LARGE_INTEGER submitted, finished;
         QueryPerformanceCounter(&submitted);
         const UINT64 work_done = Execute();
-        presented = 0;
-        if (pending) {  // a GPU já trabalha neste quadro enquanto os dois anteriores vão à tela
-            if (!FlushPending(true)) return false;
-            presented = 2;
+        // A GPU já trabalha neste quadro enquanto os quadros do par anterior vão à tela.
+        while (have_pair && fence->GetCompletedValue() < work_done) {
+            fence->SetEventOnCompletion(work_done, fence_event);
+            const double wait_ms = std::clamp(next_tick - NowMs(), 0.0, 100.0);
+            if (WaitForSingleObject(fence_event, DWORD(wait_ms)) == WAIT_OBJECT_0) continue;
+            if (NowMs() - double(submitted.QuadPart) * tick_ms > 5000) break;
+            if (!Tick()) return false;
         }
         if (!WaitFence(work_done, 5000)) return false;
         alloc->Reset();
@@ -1394,26 +1411,28 @@ struct Engine {
         if (direct) {
             if (!Show()) return false;
             ++presented;
-            have_final = made = false;
+            have_final = false;
         } else {
             // Num corte de cena o quadro gerado misturaria duas imagens sem relação.
-            made = fg && have_final && last_diff <= kSceneCut;
+            have_pair = fg && have_final && last_diff <= kSceneCut;
             newest = next;
             have_final = true;
-            if (made) {
-                if (!Draw2(pInterp0 + newest, 0.5f / nw, 0.5f / nh)) return false;
-                pending = true;
-                held_at = now + period_ms / 2;
-            } else {
-                if (!Draw2(pShow0 + newest, 0, 0) || !Settle2() || !Show()) return false;
-                ++presented;
+            if (have_pair) {
+                // O caminho até este quadro dura um período do modelo; no máximo 6 quadros por período.
+                // Um pouco mais curto que o período: o caminho chega no quadro real antes do próximo par.
+                pair_start = now;
+                pair_ms = period_ms * 0.9;
+                // O vsync dita o ritmo; o relógio só segura o limite de 6x e a tela que não bloqueia.
+                tick_step = std::max(refresh_ms * 0.5, pair_ms / 6);
+                next_tick = now;
+            } else if (!Draw2(1)) {
+                return false;
             }
         }
-        // Só gera quando o modelo entrega bem menos do que o monitor mostra: acima disso os quadros
-        // gerados seriam descartados pela tela e só somariam atraso.
+        // Só gera quando o modelo entrega menos do que o monitor mostra.
         if (frame_gen && period_ms > 0) {
-            if (period_ms >= refresh_ms * 1.5) generating = true;
-            else if (period_ms < refresh_ms * 1.3) generating = false;
+            if (period_ms >= refresh_ms * 1.1) generating = true;
+            else if (period_ms < refresh_ms * 1.03) generating = false;
         }
         return true;
     }
@@ -1434,7 +1453,7 @@ struct Engine {
     void Idle() {
         Hide();
         SetState(kWaiting);
-        have_prev = have_final = pending = false;
+        have_prev = have_final = have_pair = false;
         last_diff = 0;
     }
 
@@ -1499,10 +1518,9 @@ struct Engine {
             }
 
             HANDLE handles[2] = {frame_event, stop};
-            const DWORD woke = MsgWaitForMultipleObjects(2, handles, FALSE, 100, QS_ALLINPUT);
-            if (woke != WAIT_OBJECT_0) {
-                // O jogo parou de mandar quadros: mostra o que falta.
-                if (woke == WAIT_TIMEOUT && pending && !FlushPending(false)) return;
+            const DWORD wait_ms = have_pair ? DWORD(std::clamp(next_tick - NowMs(), 0.0, 100.0)) : 100;
+            if (MsgWaitForMultipleObjects(2, handles, FALSE, wait_ms, QS_ALLINPUT) != WAIT_OBJECT_0) {
+                if (!Tick()) return;  // sem quadro novo do jogo, o par atual continua indo à tela
                 continue;
             }
             if (!TakeFrame(origin)) continue;
@@ -1534,6 +1552,7 @@ struct Engine {
             second_shown += presented;
             report_shown += presented;
             report_made += made;
+            presented = made = 0;
             if (GetTickCount64() - report_start >= 5000) {
                 // Mostra onde o tempo vai: "GPU" alto com poucos quadros do modelo = a placa não dá conta dos dois.
                 const double seconds = double(GetTickCount64() - report_start) / 1000.0;

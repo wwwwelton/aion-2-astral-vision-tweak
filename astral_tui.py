@@ -615,7 +615,7 @@ class AstralApp(App[None]):
                                         id="dlss5-live-preset",
                                         allow_blank=False,
                                     )
-                                    yield Checkbox("Gerar quadros (dobra os quadros mostrados)",
+                                    yield Checkbox("Gerar quadros (até 6x, na taxa do monitor)",
                                                    id="dlss5-live-fg", compact=True)
                                 with Horizontal(classes="toolbar"):
                                     yield Button("Ligar DLSS 5 ao vivo", id="dlss5-live-toggle",
